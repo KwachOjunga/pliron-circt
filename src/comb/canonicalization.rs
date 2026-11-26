@@ -43,30 +43,37 @@ pub enum CanonicalizationResult {
     Replaced(Value),
 }
 
+/// Read the two operands of a binary-shaped op.
+///
+/// Returns `None` when the op does not have exactly two operands, so callers
+/// skip the rewrite instead of panicking. The `Ref` is dropped before
+/// returning, so callers may mutate the op afterwards.
+fn binary_operands(ctx: &Context, op_ptr: Ptr<Operation>) -> Option<(Value, Value)> {
+    let op = op_ptr.deref(ctx);
+    if op.get_num_operands() != 2 {
+        return None;
+    }
+    Some((op.get_operand(0), op.get_operand(1)))
+}
+
 /// Normalize commutative operands: constants are placed on the right (index 1).
 pub fn canonicalize_commutative(ctx: &mut Context, op_ptr: Ptr<Operation>) -> bool {
-    let op = op_ptr.deref(ctx);
     let id = Operation::get_opid(op_ptr, ctx);
-    let dialect = id.dialect.as_ref();
-    let op_name: &str = id.name.as_ref();
-    let name = format!("{dialect}.{op_name}");
-    let is_commutative = matches!(
-        name.as_str(),
-        "comb.add" | "comb.mul" | "comb.and" | "comb.or" | "comb.xor"
-    );
-    if !is_commutative || op.get_num_operands() != 2 {
+    let is_commutative = id.dialect.as_ref() == "comb"
+        && matches!(id.name.as_ref(), "add" | "mul" | "and" | "or" | "xor");
+    if !is_commutative {
         return false;
     }
-
-    let opd0 = op.get_operand(0);
-    let opd1 = op.get_operand(1);
+    let Some((opd0, opd1)) = binary_operands(ctx, op_ptr) else {
+        return false;
+    };
     let c0 = get_constant_value(ctx, opd0);
     let c1 = get_constant_value(ctx, opd1);
 
     // If lhs is constant and rhs is not, swap them to place constant on the right
     if c0.is_some() && c1.is_none() {
-        Operation::insert_operand(op_ptr, ctx, 0, opd1);
-        Operation::insert_operand(op_ptr, ctx, 1, opd0);
+        Operation::replace_operand(op_ptr, ctx, 0, opd1);
+        Operation::replace_operand(op_ptr, ctx, 1, opd0);
         true
     } else {
         false
@@ -84,6 +91,9 @@ pub fn canonicalize_sub_to_add(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
     }
     let (lhs, rhs, res_ty) = {
         let op = op_ptr.clone().deref(ctx);
+        if op.get_num_operands() != 2 {
+            return None;
+        }
         (
             op.get_operand(0),
             op.get_operand(1),
@@ -160,10 +170,7 @@ pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
 
     match format!("{dialect}.{name_str}").as_str() {
         "comb.add" => {
-            let (lhs, rhs) = {
-                let op = op_ptr.clone().deref(ctx);
-                (op.get_operand(0), op.get_operand(1))
-            };
+            let (lhs, rhs) = binary_operands(ctx, op_ptr)?;
             if let Some(c) = get_constant_value(ctx, rhs)
                 && c.is_zero()
             {
@@ -176,10 +183,7 @@ pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
             }
         }
         "comb.mul" => {
-            let (lhs, rhs) = {
-                let op = op_ptr.clone().deref(ctx);
-                (op.get_operand(0), op.get_operand(1))
-            };
+            let (lhs, rhs) = binary_operands(ctx, op_ptr)?;
             let w = NonZero::new(
                 lhs.get_type(ctx)
                     .deref(ctx)
@@ -205,87 +209,70 @@ pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
             }
         }
         "comb.and" => {
-            let (lhs, rhs, num_operands) = {
-                let op = op_ptr.clone().deref(ctx);
-                (op.get_operand(0), op.get_operand(1), op.get_num_operands())
-            };
-            if num_operands == 2 {
-                let w = NonZero::new(
-                    lhs.get_type(ctx)
-                        .deref(ctx)
-                        .downcast_ref::<IntegerType>()?
-                        .width() as usize,
-                )?;
-                let all_ones = APInt::umax(w);
-                if let Some(c) = get_constant_value(ctx, rhs) {
-                    if c == all_ones {
-                        return Some(lhs);
-                    }
-                    if c.is_zero() {
-                        return Some(rhs);
-                    }
+            let (lhs, rhs) = binary_operands(ctx, op_ptr)?;
+            let w = NonZero::new(
+                lhs.get_type(ctx)
+                    .deref(ctx)
+                    .downcast_ref::<IntegerType>()?
+                    .width() as usize,
+            )?;
+            let all_ones = APInt::umax(w);
+            if let Some(c) = get_constant_value(ctx, rhs) {
+                if c == all_ones {
+                    return Some(lhs);
                 }
-                if let Some(c) = get_constant_value(ctx, lhs) {
-                    if c == all_ones {
-                        return Some(rhs);
-                    }
-                    if c.is_zero() {
-                        return Some(lhs);
-                    }
+                if c.is_zero() {
+                    return Some(rhs);
+                }
+            }
+            if let Some(c) = get_constant_value(ctx, lhs) {
+                if c == all_ones {
+                    return Some(rhs);
+                }
+                if c.is_zero() {
+                    return Some(lhs);
                 }
             }
         }
         "comb.or" => {
-            let (lhs, rhs, num_operands) = {
-                let op = op_ptr.clone().deref(ctx);
-                (op.get_operand(0), op.get_operand(1), op.get_num_operands())
-            };
-            if num_operands == 2 {
-                if let Some(c) = get_constant_value(ctx, rhs)
-                    && c.is_zero()
-                {
-                    return Some(lhs);
-                }
-
-                if let Some(c) = get_constant_value(ctx, lhs)
-                    && c.is_zero()
-                {
-                    return Some(rhs);
-                }
+            let (lhs, rhs) = binary_operands(ctx, op_ptr)?;
+            if let Some(c) = get_constant_value(ctx, rhs)
+                && c.is_zero()
+            {
+                return Some(lhs);
+            }
+            if let Some(c) = get_constant_value(ctx, lhs)
+                && c.is_zero()
+            {
+                return Some(rhs);
             }
         }
         "comb.xor" => {
-            let (lhs, rhs, num_operands) = {
-                let op = op_ptr.clone().deref(ctx);
-                (op.get_operand(0), op.get_operand(1), op.get_num_operands())
-            };
-            if num_operands == 2 {
-                // xor(x, x) -> 0
-                if lhs == rhs {
-                    let w = lhs
-                        .get_type(ctx)
-                        .deref(ctx)
-                        .downcast_ref::<IntegerType>()?
-                        .width();
-                    let zero_attr = IntegerAttr::new(
-                        IntegerType::get(ctx, w, Signedness::Signless),
-                        APInt::zero(NonZero::new(w as usize)?),
-                    );
-                    let zero_const = ConstantOp::new(ctx, zero_attr);
-                    zero_const.get_operation().insert_before(ctx, op_ptr);
-                    return Some(zero_const.result(ctx));
-                }
-                if let Some(c) = get_constant_value(ctx, rhs)
-                    && c.is_zero()
-                {
-                    return Some(lhs);
-                }
-
-                if let Some(c) = get_constant_value(ctx, lhs)
-                    && c.is_zero()
-                {
-                    return Some(rhs);
-                }
+            let (lhs, rhs) = binary_operands(ctx, op_ptr)?;
+            // xor(x, x) -> 0
+            if lhs == rhs {
+                let w = lhs
+                    .get_type(ctx)
+                    .deref(ctx)
+                    .downcast_ref::<IntegerType>()?
+                    .width();
+                let zero_attr = IntegerAttr::new(
+                    IntegerType::get(ctx, w, Signedness::Signless),
+                    APInt::zero(NonZero::new(w as usize)?),
+                );
+                let zero_const = ConstantOp::new(ctx, zero_attr);
+                zero_const.get_operation().insert_before(ctx, op_ptr);
+                return Some(zero_const.result(ctx));
+            }
+            if let Some(c) = get_constant_value(ctx, rhs)
+                && c.is_zero()
+            {
+                return Some(lhs);
+            }
+            if let Some(c) = get_constant_value(ctx, lhs)
+                && c.is_zero()
+            {
+                return Some(rhs);
             }
         }
         "comb.extract" => {
