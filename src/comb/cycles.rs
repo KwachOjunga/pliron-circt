@@ -30,17 +30,17 @@ enum VisitState {
 /// Combinational operations have zero clock latency and pass signals combinationally
 /// from inputs to outputs without an intervening sequential state boundary.
 pub fn is_combinational_op(ctx: &Context, op_ptr: Ptr<Operation>) -> bool {
-    let name = Operation::get_opid(op_ptr, ctx).name;
-    let name_str: &str = name.as_ref();
+    let id = Operation::get_opid(op_ptr, ctx);
+    let (dialect, op): (&str, &str) = (id.dialect.as_ref(), id.name.as_ref());
 
     // All comb dialect operations are combinational
-    if name_str.starts_with("comb.") {
+    if dialect == "comb" {
         return true;
     }
 
     // Combinational data-routing operations in hw
     matches!(
-        name_str,
+        format!("{dialect}.{op}").as_str(),
         "hw.concat"
             | "hw.slice"
             | "hw.bitcast"

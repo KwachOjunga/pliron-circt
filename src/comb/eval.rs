@@ -434,8 +434,9 @@ pub fn get_constant_value(ctx: &Context, val: Value) -> Option<APInt> {
 /// Returns `Ok(None)` if the operation has non-constant inputs or division/remainder by zero (undefined).
 pub fn fold_comb_op(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<APInt>, EvalError> {
     let op = op_ptr.deref(ctx);
-    let op_id = Operation::get_opid(op_ptr, ctx).name;
-    let name: &str = op_id.as_ref();
+    let op_id = Operation::get_opid(op_ptr, ctx);
+    let dialect_name = op_id.dialect.as_ref();
+    let op_name: &str = op_id.name.as_ref();
 
     // All comb ops require constant operands to fold
     let mut opd_values = Vec::with_capacity(op.get_num_operands());
@@ -446,7 +447,7 @@ pub fn fold_comb_op(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<APIn
         }
     }
 
-    match name {
+    match format!("{dialect_name}.{op_name}").as_str() {
         "comb.add" => {
             let r = eval_add(&opd_values[0], &opd_values[1])?;
             Ok(Some(r))
@@ -562,6 +563,8 @@ pub fn fold_comb_op(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<APIn
             let r = eval_replicate(&opd_values[0], count)?;
             Ok(Some(r))
         }
-        _ => Err(EvalError::UnsupportedOperation(name.to_string())),
+        _ => Err(EvalError::UnsupportedOperation(format!(
+            "{dialect_name}.{op_name} could not be constant folded"
+        ))),
     }
 }

@@ -46,9 +46,12 @@ pub enum CanonicalizationResult {
 /// Normalize commutative operands: constants are placed on the right (index 1).
 pub fn canonicalize_commutative(ctx: &mut Context, op_ptr: Ptr<Operation>) -> bool {
     let op = op_ptr.deref(ctx);
-    let name = Operation::get_opid(op_ptr, ctx).name;
+    let id = Operation::get_opid(op_ptr, ctx);
+    let dialect = id.dialect.as_ref();
+    let op_name: &str = id.name.as_ref();
+    let name = format!("{dialect}.{op_name}");
     let is_commutative = matches!(
-        name.as_ref(),
+        name.as_str(),
         "comb.add" | "comb.mul" | "comb.and" | "comb.or" | "comb.xor"
     );
     if !is_commutative || op.get_num_operands() != 2 {
@@ -72,10 +75,11 @@ pub fn canonicalize_commutative(ctx: &mut Context, op_ptr: Ptr<Operation>) -> bo
 
 /// Simplify subtraction of a constant: `sub(x, C) -> add(x, -C)`.
 pub fn canonicalize_sub_to_add(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Option<AddOp> {
-    let name = Operation::get_opid(op_ptr, ctx).name;
-    let name_str: &str = name.as_ref();
+    let id = Operation::get_opid(op_ptr, ctx);
+    let name_str: &str = id.name.as_ref();
+    let dialect = id.dialect.as_ref();
 
-    if name_str != "comb.sub" {
+    if name_str != "sub" || dialect != "comb" {
         return None;
     }
     let (lhs, rhs, res_ty) = {
@@ -150,10 +154,11 @@ pub fn canonicalize_mux(ctx: &mut Context, mux_op: MuxOp) -> Option<Value> {
 /// - `extract(x, 0, W) where W == x.width -> x`
 /// - `replicate(x, 1) -> x`
 pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Option<Value> {
-    let name = Operation::get_opid(op_ptr, ctx).name;
-    let name_str: &str = name.as_ref();
+    let id = Operation::get_opid(op_ptr, ctx);
+    let name_str: &str = id.name.as_ref();
+    let dialect = id.dialect.as_ref();
 
-    match name_str {
+    match format!("{dialect}.{name_str}").as_str() {
         "comb.add" => {
             let (lhs, rhs) = {
                 let op = op_ptr.clone().deref(ctx);
