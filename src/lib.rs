@@ -9,6 +9,8 @@ pub mod seq;
 #[cfg(feature = "sv")]
 pub mod sv;
 
+pub(crate) mod test_support;
+
 use pliron::context::Context;
 
 pub use pliron;

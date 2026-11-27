@@ -9,6 +9,9 @@ pub(crate) mod ops;
 pub(crate) mod types;
 mod utils;
 
+#[cfg(test)]
+mod eval_tests;
+
 // Re-exports
 pub use ops::*;
 pub use types::*;
