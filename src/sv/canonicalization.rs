@@ -33,7 +33,7 @@ pub fn eliminate_redundant_assign(
         Some(name) => name,
         None => return Ok(false),
     };
-    if assign.target(ctx).as_ref() != source_name.as_ref() {
+    if assign.target(ctx)?.as_ref() != source_name.as_ref() {
         return Ok(false);
     }
     rewriter.replace_operation_with_values(ctx, assign.get_operation(), vec![source]);

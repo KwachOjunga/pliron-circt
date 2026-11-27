@@ -34,6 +34,8 @@ use pliron::{
     verify_err,
 };
 
+use crate::attr_utils::{attr_u64, required};
+
 use super::types::{ArrayType, EnumType, InoutType, IntType, StructType, TypeAliasType, UnionType};
 
 /// Compute the total bitwidth of a hardware type, if statically known.
@@ -147,11 +149,10 @@ impl ModuleOp {
     }
 
     /// Get the body basic block of this module.
+    ///
+    /// `SingleBlockRegionInterface`'s verifier guarantees the block exists.
     pub fn get_body(&self, ctx: &Context) -> Ptr<BasicBlock> {
-        self.get_region(ctx)
-            .deref(ctx)
-            .get_entry_block()
-            .expect("hw.module has a body block")
+        <Self as SingleBlockRegionInterface>::get_body(self, ctx, 0)
     }
 
     /// Get an input port as an SSA value by index.
@@ -373,13 +374,23 @@ impl InstanceOp {
     }
 
     /// Get instance name attribute.
-    pub fn instance_name(&self, ctx: &Context) -> StringAttr {
-        self.get_attr_instance_name(ctx).unwrap().clone()
+    pub fn instance_name(&self, ctx: &Context) -> Result<StringAttr> {
+        required(
+            self.get_attr_instance_name(ctx),
+            self.loc(ctx),
+            "hw.instance",
+            "instance_name",
+        )
     }
 
     /// Get instantiated module name attribute.
-    pub fn module_name(&self, ctx: &Context) -> IdentifierAttr {
-        self.get_attr_module_name(ctx).unwrap().clone()
+    pub fn module_name(&self, ctx: &Context) -> Result<IdentifierAttr> {
+        required(
+            self.get_attr_module_name(ctx),
+            self.loc(ctx),
+            "hw.instance",
+            "module_name",
+        )
     }
 
     /// Get output results of the instance.
@@ -476,8 +487,8 @@ impl WireOp {
     }
 
     /// Get the net name attribute.
-    pub fn name(&self, ctx: &Context) -> StringAttr {
-        self.get_attr_name(ctx).unwrap().clone()
+    pub fn name(&self, ctx: &Context) -> Result<StringAttr> {
+        required(self.get_attr_name(ctx), self.loc(ctx), "hw.wire", "name")
     }
 
     /// Get the input value driving this wire.
@@ -575,7 +586,10 @@ impl Verify for ConcatOp {
         for i in 0..op.get_num_operands() {
             let opd_ty = op.get_operand(i).get_type(ctx);
             match compute_type_bitwidth(ctx, opd_ty) {
-                Some(w) => sum_w += w,
+                Some(w) => match sum_w.checked_add(w) {
+                    Some(sum) => sum_w = sum,
+                    None => return verify_err!(op.loc(), "hw.concat total bitwidth overflows"),
+                },
                 None => {
                     return verify_err!(op.loc(), "hw.concat operand {} has unknown bitwidth", i);
                 }
@@ -639,7 +653,12 @@ impl Verify for SliceOp {
             Some(a) => a,
             None => return verify_err!(op.loc(), "hw.slice requires low_bit attribute"),
         };
-        let low = low_attr.value().to_u64();
+        let Some(low) = attr_u64(ctx, &low_attr) else {
+            return verify_err!(
+                op.loc(),
+                "hw.slice low_bit must be a non-negative integer that fits in 64 bits"
+            );
+        };
         let in_ty = op.get_operand(0).get_type(ctx);
         let res_ty = op.get_result(0).get_type(ctx);
         if let (Some(w_in), Some(w_res)) = (
@@ -668,19 +687,7 @@ impl SliceOp {
         low_bit: IntegerAttr,
         result_type: TypeHandle,
     ) -> Self {
-        let in_ty = input.get_type(ctx);
-        let in_w = compute_type_bitwidth(ctx, in_ty);
-        let res_w = compute_type_bitwidth(ctx, result_type);
-        let low = low_bit.value().to_u64();
-        if let (Some(w_in), Some(w_res)) = (in_w, res_w) {
-            assert!(
-                low.checked_add(w_res).is_some_and(|sum| sum <= w_in),
-                "hw.slice low_bit ({}) + result width ({}) exceeds input width ({})",
-                low,
-                w_res,
-                w_in
-            );
-        }
+        // Bounds are checked by the verifier, which reads `low_bit` without truncation.
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -695,8 +702,13 @@ impl SliceOp {
     }
 
     /// Get the starting bit index attribute.
-    pub fn low_bit(&self, ctx: &Context) -> IntegerAttr {
-        self.get_attr_low_bit(ctx).unwrap().clone()
+    pub fn low_bit(&self, ctx: &Context) -> Result<IntegerAttr> {
+        required(
+            self.get_attr_low_bit(ctx),
+            self.loc(ctx),
+            "hw.slice",
+            "low_bit",
+        )
     }
 
     /// Get the extracted slice result.
@@ -921,7 +933,10 @@ impl Verify for ArrayConcatOp {
                     i
                 );
             }
-            total_size += opd_arr.size();
+            total_size = match total_size.checked_add(opd_arr.size()) {
+                Some(sum) => sum,
+                None => return verify_err!(op.loc(), "hw.array_concat total size overflows"),
+            };
         }
         if total_size != res_arr.size() {
             return verify_err!(

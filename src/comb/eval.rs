@@ -10,7 +10,6 @@
 #![allow(unused)]
 use core::num::NonZero;
 
-use awint::Awi;
 use pliron::{
     builtin::types::IntegerType,
     context::{Context, Ptr},
@@ -20,7 +19,10 @@ use pliron::{
     value::Value,
 };
 
+use pliron::builtin::attributes::IntegerAttr;
+
 use crate::{
+    attr_utils::attr_u64,
     comb::ops::{ExtractOp, ICmpOp, ICmpPredicate, ReplicateOp},
     hw::ops::ConstantOp,
 };
@@ -40,6 +42,10 @@ pub enum EvalError {
     OutOfBounds(String),
     /// An empty operand list was passed to a variadic operation.
     EmptyOperands,
+    /// The operation has the wrong number of operands for its kind.
+    OperandCount(String),
+    /// A required attribute is missing or malformed.
+    MissingAttribute(String),
     /// Unknown or unsupported operation.
     UnsupportedOperation(String),
 }
@@ -53,9 +59,70 @@ impl core::fmt::Display for EvalError {
             Self::ZeroWidth => write!(f, "bitwidth must be greater than zero"),
             Self::OutOfBounds(msg) => write!(f, "out of bounds: {}", msg),
             Self::EmptyOperands => write!(f, "empty operands list"),
+            Self::OperandCount(msg) => write!(f, "operand count: {}", msg),
+            Self::MissingAttribute(msg) => write!(f, "missing attribute: {}", msg),
             Self::UnsupportedOperation(name) => write!(f, "unsupported operation: {}", name),
         }
     }
+}
+
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
+
+fn width(w: usize) -> Result<NonZero<usize>, EvalError> {
+    NonZero::new(w).ok_or(EvalError::ZeroWidth)
+}
+
+fn one_bit(value: bool) -> APInt {
+    let w = NonZero::<usize>::MIN;
+    if value {
+        APInt::uone(w)
+    } else {
+        APInt::zero(w)
+    }
+}
+
+fn same_width(lhs: &APInt, rhs: &APInt, op: &str) -> Result<(), EvalError> {
+    if lhs.bw() == rhs.bw() {
+        Ok(())
+    } else {
+        Err(EvalError::BitWidthMismatch(format!(
+            "{op} operands must have equal width"
+        )))
+    }
+}
+
+/// `amount` as a `usize` if it is less than `val`'s width, otherwise `None`.
+///
+/// pliron's shifts read the amount with `to_usize()`, which truncates amounts
+/// that do not fit in a machine word. Comparing in `APInt` first avoids that.
+fn shift_amount(val: &APInt, amount: &APInt) -> Result<Option<usize>, EvalError> {
+    let bw = width(val.bw())?;
+    // `bw < 2^bw` for every `bw >= 1`, so the width always fits in itself.
+    let limit = APInt::from_usize(bw.get(), bw);
+    if amount.uge(&limit) {
+        Ok(None)
+    } else {
+        Ok(Some(amount.to_usize()))
+    }
+}
+
+/// `val` shifted left by `bits` and widened to `total`, used to place fields.
+fn place(val: &APInt, bits: usize, total: NonZero<usize>) -> APInt {
+    val.zext(total).shl(&APInt::from_usize(bits, total))
+}
+
+fn fold_bitwise(
+    inputs: &[&APInt],
+    op: &str,
+    f: impl Fn(&APInt, &APInt) -> APInt,
+) -> Result<APInt, EvalError> {
+    let (first, rest) = inputs.split_first().ok_or(EvalError::EmptyOperands)?;
+    rest.iter().try_fold((*first).clone(), |acc, opd| {
+        same_width(&acc, opd, op)?;
+        Ok(f(&acc, opd))
+    })
 }
 
 // -----------------------------------------------------------------------------
@@ -64,31 +131,19 @@ impl core::fmt::Display for EvalError {
 
 /// Evaluate `comb.add`: $(lhs + rhs) \pmod{2^W}$.
 pub fn eval_add(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "add operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "add")?;
     Ok(lhs.add(rhs))
 }
 
 /// Evaluate `comb.sub`: $(lhs - rhs) \pmod{2^W}$.
 pub fn eval_sub(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "sub operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "sub")?;
     Ok(lhs.sub(rhs))
 }
 
 /// Evaluate `comb.mul`: $(lhs \times rhs) \pmod{2^W}$.
 pub fn eval_mul(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "mul operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "mul")?;
     Ok(lhs.mul(rhs))
 }
 
@@ -96,11 +151,7 @@ pub fn eval_mul(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
 ///
 /// Returns `Err(EvalError::DivisionByZero)` if divisor is zero, preserving undefined behavior.
 pub fn eval_divu(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "divu operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "divu")?;
     if rhs.is_zero() {
         return Err(EvalError::DivisionByZero);
     }
@@ -110,12 +161,9 @@ pub fn eval_divu(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
 /// Evaluate `comb.divs`: Signed two's-complement division.
 ///
 /// Returns `Err(EvalError::DivisionByZero)` if divisor is zero, preserving undefined behavior.
+/// The overflow case `MIN / -1` wraps to `MIN`, as in SystemVerilog.
 pub fn eval_divs(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "divs operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "divs")?;
     if rhs.is_zero() {
         return Err(EvalError::DivisionByZero);
     }
@@ -126,11 +174,7 @@ pub fn eval_divs(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
 ///
 /// Returns `Err(EvalError::RemainderByZero)` if divisor is zero, preserving undefined behavior.
 pub fn eval_modu(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "modu operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "modu")?;
     if rhs.is_zero() {
         return Err(EvalError::RemainderByZero);
     }
@@ -141,11 +185,7 @@ pub fn eval_modu(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
 ///
 /// Returns `Err(EvalError::RemainderByZero)` if divisor is zero, preserving undefined behavior.
 pub fn eval_mods(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "mods operands must have equal width".into(),
-        ));
-    }
+    same_width(lhs, rhs, "mods")?;
     if rhs.is_zero() {
         return Err(EvalError::RemainderByZero);
     }
@@ -156,154 +196,85 @@ pub fn eval_mods(lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
 ///
 /// Shift amounts $\ge W$ produce zero.
 pub fn eval_shl(val: &APInt, shift: &APInt) -> Result<APInt, EvalError> {
-    if val.bw() != shift.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "shl operands must have equal width".into(),
-        ));
+    same_width(val, shift, "shl")?;
+    match shift_amount(val, shift)? {
+        Some(_) => Ok(val.shl(shift)),
+        None => Ok(APInt::zero(width(val.bw())?)),
     }
-    Ok(val.shl(shift))
 }
 
 /// Evaluate `comb.shru`: Logical shift right.
 ///
 /// Shift amounts $\ge W$ produce zero.
 pub fn eval_shru(val: &APInt, shift: &APInt) -> Result<APInt, EvalError> {
-    if val.bw() != shift.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "shru operands must have equal width".into(),
-        ));
+    same_width(val, shift, "shru")?;
+    match shift_amount(val, shift)? {
+        Some(_) => Ok(val.lshr(shift)),
+        None => Ok(APInt::zero(width(val.bw())?)),
     }
-    Ok(val.lshr(shift))
 }
 
 /// Evaluate `comb.shrs`: Arithmetic shift right.
 ///
 /// Shift amounts $\ge W$ fill with the sign bit.
 pub fn eval_shrs(val: &APInt, shift: &APInt) -> Result<APInt, EvalError> {
-    if val.bw() != shift.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "shrs operands must have equal width".into(),
-        ));
+    same_width(val, shift, "shrs")?;
+    let w = width(val.bw())?;
+    match shift_amount(val, shift)? {
+        Some(_) => Ok(val.ashr(shift)),
+        None if val.slt(&APInt::zero(w)) => Ok(APInt::umax(w)),
+        None => Ok(APInt::zero(w)),
     }
-    Ok(val.ashr(shift))
 }
 
 /// Evaluate `comb.and`: Bitwise AND across non-empty operands.
 pub fn eval_and(inputs: &[&APInt]) -> Result<APInt, EvalError> {
-    if inputs.is_empty() {
-        return Err(EvalError::EmptyOperands);
-    }
-    let mut acc = (*inputs[0]).clone();
-    for opd in &inputs[1..] {
-        if acc.bw() != opd.bw() {
-            return Err(EvalError::BitWidthMismatch(
-                "and operands must have equal width".into(),
-            ));
-        }
-        acc = acc.and(opd);
-    }
-    Ok(acc)
+    fold_bitwise(inputs, "and", |a, b| a.and(b))
 }
 
 /// Evaluate `comb.or`: Bitwise OR across non-empty operands.
 pub fn eval_or(inputs: &[&APInt]) -> Result<APInt, EvalError> {
-    if inputs.is_empty() {
-        return Err(EvalError::EmptyOperands);
-    }
-    let mut acc = (*inputs[0]).clone();
-    for opd in &inputs[1..] {
-        if acc.bw() != opd.bw() {
-            return Err(EvalError::BitWidthMismatch(
-                "or operands must have equal width".into(),
-            ));
-        }
-        acc = acc.or(opd);
-    }
-    Ok(acc)
+    fold_bitwise(inputs, "or", |a, b| a.or(b))
 }
 
 /// Evaluate `comb.xor`: Bitwise XOR across non-empty operands.
 pub fn eval_xor(inputs: &[&APInt]) -> Result<APInt, EvalError> {
-    if inputs.is_empty() {
-        return Err(EvalError::EmptyOperands);
-    }
-    let mut acc = (*inputs[0]).clone();
-    for opd in &inputs[1..] {
-        if acc.bw() != opd.bw() {
-            return Err(EvalError::BitWidthMismatch(
-                "xor operands must have equal width".into(),
-            ));
-        }
-        acc = acc.xor(opd);
-    }
-    Ok(acc)
+    fold_bitwise(inputs, "xor", |a, b| a.xor(b))
 }
 
 /// Evaluate `comb.not`: Bitwise inversion `~val`.
-pub fn eval_not(val: &APInt) -> APInt {
-    let w = NonZero::new(val.bw()).expect("non-zero width");
-    let all_ones = APInt::umax(w);
-    val.xor(&all_ones)
+pub fn eval_not(val: &APInt) -> Result<APInt, EvalError> {
+    Ok(val.xor(&APInt::umax(width(val.bw())?)))
 }
 
 /// Evaluate `comb.neg`: Two's-complement negation `-val = 0 - val`.
-pub fn eval_neg(val: &APInt) -> APInt {
-    let w = NonZero::new(val.bw()).expect("non-zero width");
-    let zero = APInt::zero(w);
-    zero.sub(val)
+pub fn eval_neg(val: &APInt) -> Result<APInt, EvalError> {
+    Ok(APInt::zero(width(val.bw())?).sub(val))
 }
 
 /// Evaluate `comb.any`: OR reduction. Returns 1-bit `1` if any bit is set, else `0`.
 pub fn eval_any(val: &APInt) -> APInt {
-    let one_bit = NonZero::new(1).unwrap();
-    if val.is_zero() {
-        APInt::zero(one_bit)
-    } else {
-        APInt::uone(one_bit)
-    }
+    one_bit(!val.is_zero())
 }
 
 /// Evaluate `comb.all`: AND reduction. Returns 1-bit `1` if all bits are set, else `0`.
-pub fn eval_all(val: &APInt) -> APInt {
-    let one_bit = NonZero::new(1).unwrap();
-    let w = NonZero::new(val.bw()).expect("non-zero width");
-    let all_ones = APInt::umax(w);
-    if val == &all_ones {
-        APInt::uone(one_bit)
-    } else {
-        APInt::zero(one_bit)
-    }
+pub fn eval_all(val: &APInt) -> Result<APInt, EvalError> {
+    Ok(one_bit(*val == APInt::umax(width(val.bw())?)))
 }
 
 /// Evaluate `comb.parity`: Parity reduction (XOR of all bits).
 /// Returns 1-bit `1` if the number of set bits is odd, else `0`.
 pub fn eval_parity(val: &APInt) -> APInt {
-    let one_bit = NonZero::new(1).unwrap();
-    // Count ones via awint bits
-    let awi = &val.to_u128(); // for general widths, let's count directly via bit tests
-    let mut ones = 0usize;
-    for i in 0..val.bw() {
-        let mask = APInt::uone(NonZero::new(val.bw()).unwrap())
-            .shl(&APInt::from_usize(i, NonZero::new(val.bw()).unwrap()));
-        if !val.and(&mask).is_zero() {
-            ones += 1;
-        }
-    }
-    if ones % 2 == 1 {
-        APInt::uone(one_bit)
-    } else {
-        APInt::zero(one_bit)
-    }
+    // `to_u8_slice` zeroes bits beyond the width, so whole bytes can be counted.
+    let mut bytes = vec![0u8; val.bw().div_ceil(8)];
+    val.to_u8_slice(&mut bytes);
+    let odd = bytes.iter().fold(0u32, |acc, b| acc ^ (b.count_ones() & 1));
+    one_bit(odd == 1)
 }
 
 /// Evaluate `comb.icmp`: Integer comparison according to predicate.
 pub fn eval_icmp(pred: ICmpPredicate, lhs: &APInt, rhs: &APInt) -> Result<APInt, EvalError> {
-    if lhs.bw() != rhs.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "icmp operands must have equal width".into(),
-        ));
-    }
-    let one_bit = NonZero::new(1).unwrap();
+    same_width(lhs, rhs, "icmp")?;
     let b = match pred {
         ICmpPredicate::EQ => lhs == rhs,
         ICmpPredicate::NE => lhs != rhs,
@@ -316,11 +287,7 @@ pub fn eval_icmp(pred: ICmpPredicate, lhs: &APInt, rhs: &APInt) -> Result<APInt,
         ICmpPredicate::UGT => lhs.ugt(rhs),
         ICmpPredicate::UGE => lhs.uge(rhs),
     };
-    if b {
-        Ok(APInt::uone(one_bit))
-    } else {
-        Ok(APInt::zero(one_bit))
-    }
+    Ok(one_bit(b))
 }
 
 /// Evaluate `comb.mux`: 2-to-1 Multiplexer.
@@ -330,11 +297,7 @@ pub fn eval_mux(cond: &APInt, true_val: &APInt, false_val: &APInt) -> Result<API
             "mux condition must be 1-bit".into(),
         ));
     }
-    if true_val.bw() != false_val.bw() {
-        return Err(EvalError::BitWidthMismatch(
-            "mux branch values must have equal width".into(),
-        ));
-    }
+    same_width(true_val, false_val, "mux branch")?;
     if !cond.is_zero() {
         Ok(true_val.clone())
     } else {
@@ -349,72 +312,58 @@ pub fn eval_concat(inputs: &[&APInt]) -> Result<APInt, EvalError> {
     if inputs.is_empty() {
         return Err(EvalError::EmptyOperands);
     }
-    let total_width: usize = inputs.iter().map(|x| x.bw()).sum();
-    let width_nz = NonZero::new(total_width).ok_or(EvalError::ZeroWidth)?;
-    let mut res = Awi::zero(width_nz);
-
-    let mut shift_offset = total_width;
-    for opd in inputs {
-        shift_offset -= opd.bw();
-        for b in 0..opd.bw() {
-            let mask = APInt::uone(NonZero::new(opd.bw()).unwrap())
-                .shl(&APInt::from_usize(b, NonZero::new(opd.bw()).unwrap()));
-            let bit_val = !opd.and(&mask).is_zero();
-            res.set(shift_offset + b, bit_val);
-        }
+    let total = inputs
+        .iter()
+        .try_fold(0usize, |acc, x| acc.checked_add(x.bw()))
+        .ok_or_else(|| EvalError::OutOfBounds("concat width overflows usize".into()))?;
+    let total = width(total)?;
+    // Walk from the last (lowest) operand up, tracking its bit offset.
+    let mut result = APInt::zero(total);
+    let mut offset = 0usize;
+    for opd in inputs.iter().rev() {
+        result = result.or(&place(opd, offset, total));
+        offset = offset
+            .checked_add(opd.bw())
+            .ok_or_else(|| EvalError::OutOfBounds("concat offset overflows usize".into()))?;
     }
-    Ok(
-        APInt::from_str(&res.to_string(), total_width, 10)
-            .unwrap_or_else(|_| APInt::zero(width_nz)),
-    )
+    Ok(result)
 }
 
 /// Evaluate `comb.extract`: Extract a bit slice `[low_bit + width - 1 : low_bit]`.
-pub fn eval_extract(val: &APInt, low_bit: usize, width: usize) -> Result<APInt, EvalError> {
-    if width == 0 {
-        return Err(EvalError::ZeroWidth);
-    }
-    if low_bit + width > val.bw() {
+pub fn eval_extract(val: &APInt, low_bit: usize, res_width: usize) -> Result<APInt, EvalError> {
+    let res_w = width(res_width)?;
+    let in_range = low_bit
+        .checked_add(res_width)
+        .is_some_and(|end| end <= val.bw());
+    if !in_range {
         return Err(EvalError::OutOfBounds(format!(
             "low_bit ({}) + width ({}) exceeds input width ({})",
             low_bit,
-            width,
+            res_width,
             val.bw()
         )));
     }
-    let width_nz = NonZero::new(width).unwrap();
-    let mut res = Awi::zero(width_nz);
-    for i in 0..width {
-        let mask = APInt::uone(NonZero::new(val.bw()).unwrap()).shl(&APInt::from_usize(
-            low_bit + i,
-            NonZero::new(val.bw()).unwrap(),
-        ));
-        let bit_val = !val.and(&mask).is_zero();
-        res.set(i, bit_val);
-    }
-    Ok(APInt::from_str(&res.to_string(), width, 10).unwrap_or_else(|_| APInt::zero(width_nz)))
+    let in_w = width(val.bw())?;
+    // In range implies `low_bit < bw`, so the amount fits in `bw` bits.
+    Ok(val.lshr(&APInt::from_usize(low_bit, in_w)).zext(res_w))
 }
 
 /// Evaluate `comb.replicate`: Replicate input `count` times.
 pub fn eval_replicate(val: &APInt, count: usize) -> Result<APInt, EvalError> {
-    if count == 0 {
-        return Err(EvalError::ZeroWidth);
+    let total = val
+        .bw()
+        .checked_mul(count)
+        .ok_or_else(|| EvalError::OutOfBounds("replicate width overflows usize".into()))?;
+    let total = width(total)?;
+    let mut result = APInt::zero(total);
+    let mut offset = 0usize;
+    for _ in 0..count {
+        result = result.or(&place(val, offset, total));
+        offset = offset
+            .checked_add(val.bw())
+            .ok_or_else(|| EvalError::OutOfBounds("replicate offset overflows usize".into()))?;
     }
-    let total_width = val.bw() * count;
-    let width_nz = NonZero::new(total_width).ok_or(EvalError::ZeroWidth)?;
-    let mut res = Awi::zero(width_nz);
-    for k in 0..count {
-        for i in 0..val.bw() {
-            let mask = APInt::uone(NonZero::new(val.bw()).unwrap())
-                .shl(&APInt::from_usize(i, NonZero::new(val.bw()).unwrap()));
-            let bit_val = !val.and(&mask).is_zero();
-            res.set(k * val.bw() + i, bit_val);
-        }
-    }
-    Ok(
-        APInt::from_str(&res.to_string(), total_width, 10)
-            .unwrap_or_else(|_| APInt::zero(width_nz)),
-    )
+    Ok(result)
 }
 
 // -----------------------------------------------------------------------------
@@ -428,143 +377,139 @@ pub fn get_constant_value(ctx: &Context, val: Value) -> Option<APInt> {
     Some(const_op.get_attr_value(ctx)?.value().clone())
 }
 
+fn unary<'a>(values: &'a [APInt], op: &str) -> Result<&'a APInt, EvalError> {
+    match values {
+        [a] => Ok(a),
+        _ => Err(EvalError::OperandCount(format!(
+            "{op} expects 1 operand, found {}",
+            values.len()
+        ))),
+    }
+}
+
+fn binary<'a>(values: &'a [APInt], op: &str) -> Result<(&'a APInt, &'a APInt), EvalError> {
+    match values {
+        [a, b] => Ok((a, b)),
+        _ => Err(EvalError::OperandCount(format!(
+            "{op} expects 2 operands, found {}",
+            values.len()
+        ))),
+    }
+}
+
+/// Read an integer attribute as a `usize`, rejecting values that do not fit.
+fn attr_usize(ctx: &Context, attr: &IntegerAttr, what: &str) -> Result<usize, EvalError> {
+    attr_u64(ctx, attr)
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| EvalError::OutOfBounds(format!("{what} does not fit in a usize")))
+}
+
+/// Treat division and remainder by zero as "do not fold".
+fn undefined_is_none(r: Result<APInt, EvalError>) -> Result<Option<APInt>, EvalError> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(EvalError::DivisionByZero | EvalError::RemainderByZero) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Attempt to constant fold a `comb` operation if all of its operands are known constants.
 ///
 /// Returns `Ok(Some(result_apint))` if folded successfully.
 /// Returns `Ok(None)` if the operation has non-constant inputs or division/remainder by zero (undefined).
 pub fn fold_comb_op(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<APInt>, EvalError> {
-    let op = op_ptr.deref(ctx);
     let op_id = Operation::get_opid(op_ptr, ctx);
     let dialect_name = op_id.dialect.as_ref();
     let op_name: &str = op_id.name.as_ref();
 
     // All comb ops require constant operands to fold
-    let mut opd_values = Vec::with_capacity(op.get_num_operands());
-    for opd in op.operands() {
+    let operands: Vec<Value> = op_ptr.deref(ctx).operands().collect();
+    let mut v = Vec::with_capacity(operands.len());
+    for opd in operands {
         match get_constant_value(ctx, opd) {
-            Some(v) => opd_values.push(v),
+            Some(c) => v.push(c),
             None => return Ok(None),
         }
     }
+    let refs: Vec<&APInt> = v.iter().collect();
 
-    match format!("{dialect_name}.{op_name}").as_str() {
-        "comb.add" => {
-            let r = eval_add(&opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
-        }
-        "comb.sub" => {
-            let r = eval_sub(&opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
-        }
-        "comb.mul" => {
-            let r = eval_mul(&opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
-        }
+    let result = match format!("{dialect_name}.{op_name}").as_str() {
+        "comb.add" => binary(&v, op_name).and_then(|(a, b)| eval_add(a, b))?,
+        "comb.sub" => binary(&v, op_name).and_then(|(a, b)| eval_sub(a, b))?,
+        "comb.mul" => binary(&v, op_name).and_then(|(a, b)| eval_mul(a, b))?,
         "comb.divu" => {
-            match eval_divu(&opd_values[0], &opd_values[1]) {
-                Ok(r) => Ok(Some(r)),
-                Err(EvalError::DivisionByZero) => Ok(None), // Division by zero is undefined; do not fold
-                Err(e) => Err(e),
+            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_divu(a, b)));
+        }
+        "comb.divs" => {
+            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_divs(a, b)));
+        }
+        "comb.modu" => {
+            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_modu(a, b)));
+        }
+        "comb.mods" => {
+            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_mods(a, b)));
+        }
+        "comb.shl" => binary(&v, op_name).and_then(|(a, b)| eval_shl(a, b))?,
+        "comb.shru" => binary(&v, op_name).and_then(|(a, b)| eval_shru(a, b))?,
+        "comb.shrs" => binary(&v, op_name).and_then(|(a, b)| eval_shrs(a, b))?,
+        "comb.and" => eval_and(&refs)?,
+        "comb.or" => eval_or(&refs)?,
+        "comb.xor" => eval_xor(&refs)?,
+        "comb.not" => eval_not(unary(&v, op_name)?)?,
+        "comb.neg" => eval_neg(unary(&v, op_name)?)?,
+        "comb.any" => eval_any(unary(&v, op_name)?),
+        "comb.all" => eval_all(unary(&v, op_name)?)?,
+        "comb.parity" => eval_parity(unary(&v, op_name)?),
+        "comb.mux" => match v.as_slice() {
+            [c, t, f] => eval_mux(c, t, f)?,
+            _ => {
+                return Err(EvalError::OperandCount(format!(
+                    "mux expects 3 operands, found {}",
+                    v.len()
+                )));
             }
-        }
-        "comb.divs" => match eval_divs(&opd_values[0], &opd_values[1]) {
-            Ok(r) => Ok(Some(r)),
-            Err(EvalError::DivisionByZero) => Ok(None),
-            Err(e) => Err(e),
         },
-        "comb.modu" => match eval_modu(&opd_values[0], &opd_values[1]) {
-            Ok(r) => Ok(Some(r)),
-            Err(EvalError::RemainderByZero) => Ok(None),
-            Err(e) => Err(e),
-        },
-        "comb.mods" => match eval_mods(&opd_values[0], &opd_values[1]) {
-            Ok(r) => Ok(Some(r)),
-            Err(EvalError::RemainderByZero) => Ok(None),
-            Err(e) => Err(e),
-        },
-        "comb.shl" => {
-            let r = eval_shl(&opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
-        }
-        "comb.shru" => {
-            let r = eval_shru(&opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
-        }
-        "comb.shrs" => {
-            let r = eval_shrs(&opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
-        }
-        "comb.and" => {
-            let refs: Vec<&APInt> = opd_values.iter().collect();
-            let r = eval_and(&refs)?;
-            Ok(Some(r))
-        }
-        "comb.or" => {
-            let refs: Vec<&APInt> = opd_values.iter().collect();
-            let r = eval_or(&refs)?;
-            Ok(Some(r))
-        }
-        "comb.xor" => {
-            let refs: Vec<&APInt> = opd_values.iter().collect();
-            let r = eval_xor(&refs)?;
-            Ok(Some(r))
-        }
-        "comb.not" => {
-            let r = eval_not(&opd_values[0]);
-            Ok(Some(r))
-        }
-        "comb.neg" => {
-            let r = eval_neg(&opd_values[0]);
-            Ok(Some(r))
-        }
-        "comb.any" => {
-            let r = eval_any(&opd_values[0]);
-            Ok(Some(r))
-        }
-        "comb.all" => {
-            let r = eval_all(&opd_values[0]);
-            Ok(Some(r))
-        }
-        "comb.parity" => {
-            let r = eval_parity(&opd_values[0]);
-            Ok(Some(r))
-        }
-        "comb.mux" => {
-            let r = eval_mux(&opd_values[0], &opd_values[1], &opd_values[2])?;
-            Ok(Some(r))
-        }
         "comb.icmp" => {
-            let icmp_op = Operation::get_op::<ICmpOp>(op_ptr, ctx).expect("icmp op");
-            let pred = icmp_op.predicate(ctx);
-            let r = eval_icmp(pred, &opd_values[0], &opd_values[1])?;
-            Ok(Some(r))
+            let icmp_op = Operation::get_op::<ICmpOp>(op_ptr, ctx)
+                .ok_or_else(|| EvalError::UnsupportedOperation("comb.icmp".into()))?;
+            let pred = icmp_op
+                .predicate(ctx)
+                .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
+            let (a, b) = binary(&v, op_name)?;
+            eval_icmp(pred, a, b)?
         }
-        "comb.concat" => {
-            let refs: Vec<&APInt> = opd_values.iter().collect();
-            let r = eval_concat(&refs)?;
-            Ok(Some(r))
-        }
+        "comb.concat" => eval_concat(&refs)?,
         "comb.extract" => {
-            let ext_op = Operation::get_op::<ExtractOp>(op_ptr, ctx).expect("extract op");
-            let low_bit = ext_op.low_bit(ctx).value().to_u64() as usize;
-            let res_w = ext_op
-                .result(ctx)
-                .get_type(ctx)
+            let ext_op = Operation::get_op::<ExtractOp>(op_ptr, ctx)
+                .ok_or_else(|| EvalError::UnsupportedOperation("comb.extract".into()))?;
+            let low_attr = ext_op
+                .low_bit(ctx)
+                .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
+            let low_bit = attr_usize(ctx, &low_attr, "extract low_bit")?;
+            let res_ty = ext_op.result(ctx).get_type(ctx);
+            let res_w = res_ty
                 .deref(ctx)
                 .downcast_ref::<IntegerType>()
-                .unwrap()
-                .width() as usize;
-            let r = eval_extract(&opd_values[0], low_bit, res_w)?;
-            Ok(Some(r))
+                .map(|t| t.width() as usize)
+                .ok_or_else(|| {
+                    EvalError::BitWidthMismatch("extract result must be an integer".into())
+                })?;
+            eval_extract(unary(&v, op_name)?, low_bit, res_w)?
         }
         "comb.replicate" => {
-            let rep_op = Operation::get_op::<ReplicateOp>(op_ptr, ctx).expect("replicate op");
-            let count = rep_op.count(ctx).value().to_u64() as usize;
-            let r = eval_replicate(&opd_values[0], count)?;
-            Ok(Some(r))
+            let rep_op = Operation::get_op::<ReplicateOp>(op_ptr, ctx)
+                .ok_or_else(|| EvalError::UnsupportedOperation("comb.replicate".into()))?;
+            let count_attr = rep_op
+                .count(ctx)
+                .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
+            let count = attr_usize(ctx, &count_attr, "replicate count")?;
+            eval_replicate(unary(&v, op_name)?, count)?
         }
-        _ => Err(EvalError::UnsupportedOperation(format!(
-            "{dialect_name}.{op_name} could not be constant folded"
-        ))),
-    }
+        _ => {
+            return Err(EvalError::UnsupportedOperation(format!(
+                "{dialect_name}.{op_name} could not be constant folded"
+            )));
+        }
+    };
+    Ok(Some(result))
 }

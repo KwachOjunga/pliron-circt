@@ -119,3 +119,67 @@ fn dfs_check_cycles(
     state.insert(current, VisitState::Visited);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    //! Regression tests for audit findings C1 and H6 (`docs/soundness_audit.md`).
+
+    use super::*;
+    use crate::{
+        comb::ops::AddOp,
+        hw::ops::{OutputOp, WireOp},
+        test_support::{arg, context, int_ty, module},
+    };
+    use pliron::{basic_block::BasicBlock, op::Op};
+
+    fn append(ctx: &Context, body: Ptr<BasicBlock>, op: &impl Op) {
+        op.get_operation().insert_at_back(body, ctx);
+    }
+
+    /// C1: classification used to return `false` for every op.
+    #[test]
+    fn comb_and_hw_routing_ops_are_classified_combinational() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (_m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let add = AddOp::new(&mut ctx, vec![x, x], i8t);
+        append(&ctx, body, &add);
+        assert!(is_combinational_op(&ctx, add.get_operation()));
+    }
+
+    #[test]
+    fn detects_a_direct_comb_self_loop() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let add = AddOp::new(&mut ctx, vec![x, x], i8t);
+        append(&ctx, body, &add);
+        let sum = add.result(&ctx);
+        Operation::replace_operand(add.get_operation(), &ctx, 1, sum);
+        let output = OutputOp::new(&mut ctx, vec![sum]);
+        append(&ctx, body, &output);
+        assert!(check_comb_cycles(&ctx, &m).is_err());
+    }
+
+    /// H6: `hw.wire` is missing from the allowlist, so the loop is not seen.
+    #[test]
+    #[ignore = "known bug H6 (docs/soundness_audit.md): cycles through hw.wire and other unlisted ops are not detected"]
+    fn detects_loop_through_hw_wire() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let add = AddOp::new(&mut ctx, vec![x, x], i8t);
+        append(&ctx, body, &add);
+        let sum = add.result(&ctx);
+        let wire = WireOp::new(&mut ctx, "w".to_string().into(), sum);
+        append(&ctx, body, &wire);
+        let looped = wire.result(&ctx);
+        Operation::replace_operand(add.get_operation(), &ctx, 1, looped);
+        let output = OutputOp::new(&mut ctx, vec![looped]);
+        append(&ctx, body, &output);
+        assert!(check_comb_cycles(&ctx, &m).is_err());
+    }
+}

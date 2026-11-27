@@ -24,6 +24,7 @@ use pliron::{
 
 use super::types::{CombOpExt, verify_i1, verify_integer_type};
 use super::utils::*;
+use crate::attr_utils::{attr_u64, required};
 
 /// Comparison predicate for `comb.icmp`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -122,7 +123,6 @@ impl CombOpExt for AddOp {
 impl AddOp {
     /// Create a new `comb.add`.
     pub fn new(ctx: &mut Context, args: Vec<Value>, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &args, res_ty, "comb.add");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -187,7 +187,6 @@ impl CombOpExt for SubOp {
 impl SubOp {
     /// Create a new `comb.sub`.
     pub fn new(ctx: &mut Context, lhs: Value, rhs: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[lhs, rhs], res_ty, "comb.sub");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -252,7 +251,6 @@ impl CombOpExt for MulOp {
 impl MulOp {
     /// Create a new `comb.mul`.
     pub fn new(ctx: &mut Context, args: Vec<Value>, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &args, res_ty, "comb.mul");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -317,7 +315,6 @@ impl CombOpExt for DivUOp {
 impl DivUOp {
     /// Create a new `comb.divu`.
     pub fn new(ctx: &mut Context, lhs: Value, rhs: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[lhs, rhs], res_ty, "comb.divu");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -385,7 +382,6 @@ impl CombOpExt for DivSOp {
 impl DivSOp {
     /// Create a new `comb.divs`.
     pub fn new(ctx: &mut Context, lhs: Value, rhs: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[lhs, rhs], res_ty, "comb.divs");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -450,7 +446,6 @@ impl CombOpExt for ModUOp {
 impl ModUOp {
     /// Create a new `comb.modu`.
     pub fn new(ctx: &mut Context, lhs: Value, rhs: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[lhs, rhs], res_ty, "comb.modu");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -518,7 +513,6 @@ impl CombOpExt for ModSOp {
 impl ModSOp {
     /// Create a new `comb.mods`.
     pub fn new(ctx: &mut Context, lhs: Value, rhs: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[lhs, rhs], res_ty, "comb.mods");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -583,7 +577,6 @@ impl CombOpExt for ShlOp {
 impl ShlOp {
     /// Create a new `comb.shl`.
     pub fn new(ctx: &mut Context, val: Value, shift: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[val, shift], res_ty, "comb.shl");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -648,7 +641,6 @@ impl CombOpExt for ShrUOp {
 impl ShrUOp {
     /// Create a new `comb.shru`.
     pub fn new(ctx: &mut Context, val: Value, shift: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[val, shift], res_ty, "comb.shru");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -716,7 +708,6 @@ impl CombOpExt for ShrSOp {
 impl ShrSOp {
     /// Create a new `comb.shrs`.
     pub fn new(ctx: &mut Context, val: Value, shift: Value, res_ty: TypeHandle) -> Self {
-        assert_binary_arithmetic(ctx, &[val, shift], res_ty, "comb.shrs");
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -1267,12 +1258,9 @@ pub struct ICmpOp;
 impl Verify for ICmpOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
-        let pred_attr = self
-            .get_attr_predicate(ctx)
-            .ok_or_else(|| -> Result<()> {
-                verify_err!(op.loc(), "comb.icmp missing required attribute predicate",)
-            })
-            .unwrap();
+        let Some(pred_attr) = self.get_attr_predicate(ctx) else {
+            return verify_err!(op.loc(), "comb.icmp missing required attribute predicate");
+        };
         let pred_str = pred_attr.as_ref();
         if ICmpPredicate::from_str(pred_str).is_none() {
             return verify_err!(op.loc(), "comb.icmp unknown predicate '{}'", pred_str);
@@ -1348,13 +1336,23 @@ impl ICmpOp {
     }
 
     /// Get comparison predicate.
-    pub fn predicate(&self, ctx: &Context) -> ICmpPredicate {
-        let pred_str = self
-            .get_attr_predicate(ctx)
-            .expect("verified predicate attribute")
-            .as_ref()
-            .to_string();
-        ICmpPredicate::from_str(&pred_str).expect("verified predicate")
+    ///
+    /// Fails if the attribute is missing or names an unknown predicate.
+    pub fn predicate(&self, ctx: &Context) -> Result<ICmpPredicate> {
+        let pred: StringAttr = required(
+            self.get_attr_predicate(ctx),
+            self.loc(ctx),
+            "comb.icmp",
+            "predicate",
+        )?;
+        match ICmpPredicate::from_str(pred.as_ref()) {
+            Some(p) => Ok(p),
+            None => verify_err!(
+                self.loc(ctx),
+                "comb.icmp unknown predicate '{}'",
+                pred.as_ref()
+            ),
+        }
     }
 }
 
@@ -1387,7 +1385,10 @@ impl Verify for ConcatOp {
                 opd.get_type(ctx),
                 &format!("comb.concat operand {}", i),
             )?;
-            sum_width += w as u64;
+            sum_width = match sum_width.checked_add(u64::from(w)) {
+                Some(sum) => sum,
+                None => return verify_err!(op.loc(), "comb.concat total width overflows"),
+            };
         }
         let res_w = verify_integer_type(
             &op,
@@ -1475,17 +1476,22 @@ impl Verify for ExtractOp {
             op.get_result(0).get_type(ctx),
             "comb.extract result",
         )?;
-        let low_bit_attr = self
-            .get_attr_extract_low_bit(ctx)
-            .ok_or_else(|| -> Result<()> {
-                verify_err!(
-                    op.loc(),
-                    "comb.extract missing required attribute extract_low_bit",
-                )
-            })
-            .unwrap();
-        let low_bit = low_bit_attr.value().to_u64();
-        if low_bit + (res_w as u64) > (in_w as u64) {
+        let Some(low_bit_attr) = self.get_attr_extract_low_bit(ctx) else {
+            return verify_err!(
+                op.loc(),
+                "comb.extract missing required attribute extract_low_bit"
+            );
+        };
+        let Some(low_bit) = attr_u64(ctx, &low_bit_attr) else {
+            return verify_err!(
+                op.loc(),
+                "comb.extract low_bit must be a non-negative integer that fits in 64 bits"
+            );
+        };
+        if low_bit
+            .checked_add(u64::from(res_w))
+            .is_none_or(|end| end > u64::from(in_w))
+        {
             return verify_err!(
                 op.loc(),
                 "comb.extract slice out of bounds: low_bit ({}) + result width ({}) exceeds input width ({})",
@@ -1544,10 +1550,13 @@ impl ExtractOp {
     }
 
     /// Get low bit attribute.
-    pub fn low_bit(&self, ctx: &Context) -> IntegerAttr {
-        self.get_attr_extract_low_bit(ctx)
-            .expect("verified extract_low_bit")
-            .clone()
+    pub fn low_bit(&self, ctx: &Context) -> Result<IntegerAttr> {
+        required(
+            self.get_attr_extract_low_bit(ctx),
+            self.loc(ctx),
+            "comb.extract",
+            "extract_low_bit",
+        )
     }
 }
 
@@ -1575,18 +1584,27 @@ impl Verify for ReplicateOp {
             op.get_result(0).get_type(ctx),
             "comb.replicate result",
         )?;
-        let count_attr = self
-            .get_attr_count(ctx)
-            .ok_or_else(|| -> Result<()> {
-                verify_err!(op.loc(), "comb.replicate missing required attribute count",)
-            })
-            .unwrap();
-        let count = count_attr.value().to_u64();
+        let Some(count_attr) = self.get_attr_count(ctx) else {
+            return verify_err!(op.loc(), "comb.replicate missing required attribute count");
+        };
+        let Some(count) = attr_u64(ctx, &count_attr) else {
+            return verify_err!(
+                op.loc(),
+                "comb.replicate count must be a non-negative integer that fits in 64 bits"
+            );
+        };
         if count == 0 {
             return verify_err!(op.loc(), "comb.replicate count must be positive, found 0");
         }
-        let expected_w = (in_w as u64) * count;
-        if res_w as u64 != expected_w {
+        let Some(expected_w) = u64::from(in_w).checked_mul(count) else {
+            return verify_err!(
+                op.loc(),
+                "comb.replicate result width overflows: input width {} * count {}",
+                in_w,
+                count
+            );
+        };
+        if u64::from(res_w) != expected_w {
             return verify_err!(
                 op.loc(),
                 "comb.replicate result width mismatch: expected {} (input width {} * count {}), found {}",
@@ -1646,8 +1664,13 @@ impl ReplicateOp {
     }
 
     /// Get count attribute.
-    pub fn count(&self, ctx: &Context) -> IntegerAttr {
-        self.get_attr_count(ctx).expect("verified count").clone()
+    pub fn count(&self, ctx: &Context) -> Result<IntegerAttr> {
+        required(
+            self.get_attr_count(ctx),
+            self.loc(ctx),
+            "comb.replicate",
+            "count",
+        )
     }
 }
 
