@@ -18,6 +18,7 @@ use pliron::{
 };
 
 use super::types::{ClockType, MemoryType, ResetType};
+use crate::attr_utils::required_attr;
 
 fn verify_clock(op: &Operation, ctx: &Context, index: usize) -> Result<()> {
     let expected: TypeHandle = ClockType::get(ctx).into();
@@ -141,9 +142,12 @@ impl Verify for FirRegOp {
                 "seq.firreg input and result must have the same type"
             );
         }
-        let polarity_attr = self
-            .get_attr_reset_polarity(ctx)
-            .expect("seq.firreg requires reset_polarity");
+        if self.get_attr_is_async_reset(ctx).is_none() {
+            return verify_err!(op.loc(), "seq.firreg requires is_async_reset");
+        }
+        let Some(polarity_attr) = self.get_attr_reset_polarity(ctx) else {
+            return verify_err!(op.loc(), "seq.firreg requires reset_polarity");
+        };
         let polarity = polarity_attr.as_ref();
         if polarity != "active_high" && polarity != "active_low" {
             return verify_err!(
@@ -208,18 +212,24 @@ impl FirRegOp {
     }
 
     /// Whether reset is asynchronous.
-    pub fn is_async_reset(&self, ctx: &Context) -> bool {
-        self.get_attr_is_async_reset(ctx)
-            .expect("seq.firreg requires is_async_reset")
-            .clone()
-            .into()
+    pub fn is_async_reset(&self, ctx: &Context) -> Result<bool> {
+        let attr: BoolAttr = required_attr(
+            self,
+            ctx,
+            self.get_attr_is_async_reset(ctx),
+            "is_async_reset",
+        )?;
+        Ok(attr.into())
     }
 
     /// Get the reset polarity attribute.
-    pub fn reset_polarity(&self, ctx: &Context) -> StringAttr {
-        self.get_attr_reset_polarity(ctx)
-            .expect("seq.firreg requires reset_polarity")
-            .clone()
+    pub fn reset_polarity(&self, ctx: &Context) -> Result<StringAttr> {
+        required_attr(
+            self,
+            ctx,
+            self.get_attr_reset_polarity(ctx),
+            "reset_polarity",
+        )
     }
 }
 
@@ -291,9 +301,9 @@ impl Verify for HLMemOp {
         if !memory {
             return verify_err!(op.loc(), "seq.hlmem result must have !seq.mem type");
         }
-        let policy_attr = self
-            .get_attr_read_during_write(ctx)
-            .expect("seq.hlmem requires read_during_write");
+        let Some(policy_attr) = self.get_attr_read_during_write(ctx) else {
+            return verify_err!(op.loc(), "seq.hlmem requires read_during_write");
+        };
         let policy = policy_attr.as_ref();
         if policy != "read-first" && policy != "write-first" && policy != "undefined" {
             return verify_err!(
@@ -332,10 +342,13 @@ impl HLMemOp {
     }
 
     /// Get the read-during-write policy.
-    pub fn read_during_write(&self, ctx: &Context) -> StringAttr {
-        self.get_attr_read_during_write(ctx)
-            .expect("seq.hlmem requires read_during_write")
-            .clone()
+    pub fn read_during_write(&self, ctx: &Context) -> Result<StringAttr> {
+        required_attr(
+            self,
+            ctx,
+            self.get_attr_read_during_write(ctx),
+            "read_during_write",
+        )
     }
 }
 
@@ -354,21 +367,14 @@ impl Verify for HLMemReadOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
         verify_clock(&op, ctx, 0)?;
-        if op
-            .get_operand(1)
-            .get_type(ctx)
-            .deref(ctx)
-            .downcast_ref::<MemoryType>()
-            .is_none()
-        {
+        let memory_type = op.get_operand(1).get_type(ctx);
+        let memory_type_ref = memory_type.deref(ctx);
+        let Some(memory) = memory_type_ref.downcast_ref::<MemoryType>() else {
             return verify_err!(
                 op.loc(),
                 "seq.hlmem_read memory operand must have !seq.mem type"
             );
-        }
-        let memory_type = op.get_operand(1).get_type(ctx);
-        let memory_type_ref = memory_type.deref(ctx);
-        let memory = memory_type_ref.downcast_ref::<MemoryType>().unwrap();
+        };
         if memory.element_type() != op.get_result(0).get_type(ctx) {
             return verify_err!(
                 op.loc(),

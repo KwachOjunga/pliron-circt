@@ -463,7 +463,7 @@ fn test_hw_wire_identity_and_bitcast_accessors() {
     bitcast.get_operation().insert_at_back(body, &ctx);
     output.get_operation().insert_at_back(body, &ctx);
 
-    assert_eq!(wire.name(&ctx).as_str(), "payload");
+    assert_eq!(wire.name(&ctx).unwrap().as_str(), "payload");
     assert_eq!(wire.input(&ctx), constant.result(&ctx));
     assert_eq!(bitcast.input(&ctx), wire.result(&ctx));
     assert_eq!(bitcast.result(&ctx).get_type(&ctx), i8);
@@ -489,8 +489,8 @@ fn test_hw_instance_and_external_module_metadata() {
         vec![i1],
     );
 
-    assert_eq!(instance.instance_name(&ctx).as_str(), "u_clock");
-    let instance_module: Identifier = instance.module_name(&ctx).into();
+    assert_eq!(instance.instance_name(&ctx).unwrap().as_str(), "u_clock");
+    let instance_module: Identifier = instance.module_name(&ctx).unwrap().into();
     assert_eq!(instance_module, name);
     assert_eq!(instance.results(&ctx).len(), 1);
     assert_eq!(external.get_operation().deref(&ctx).get_num_results(), 0);
