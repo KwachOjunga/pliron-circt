@@ -10,13 +10,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-
+  # The same checks as running ./pre-ci.sh locally: fmt, clippy with
+  # -D warnings, tarpaulin coverage, and the tests with -D warnings.
+  pre-ci:
     runs-on: ubuntu-latest
-
     steps:
     - uses: actions/checkout@v4
-    - name: Build
-      run: cargo build --verbose
-    - name: Run tests
-      run: cargo test --workspace --verbose
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-tarpaulin
+    - name: pre-ci.sh
+      run: ./pre-ci.sh
+      env:
+        # The feature-matrix job below covers these in parallel.
+        PRE_CI_SKIP_FEATURES: "1"
+
+  # Each dialect must build and pass its tests with only the features it
+  # declares in Cargo.toml (audit finding M11).
+  features:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [ "", "hw", "comb", "seq", "sv" ]
+    name: features (${{ matrix.features || 'none' }})
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy
+    - name: check-features.sh
+      run: ci/check-features.sh "${{ matrix.features }}"
