@@ -1,0 +1,10 @@
+hw.module @sv_ops [builtin_sym_name: builtin.identifier sv_ops, module_type: builtin.type hw.module_type <in(a:builtin.integer i8, b:builtin.integer i8),out(y:builtin.integer i8)>] 
+{
+  ^block3v1(a_v17: builtin.integer i8, b_v18: builtin.integer i8) !0:
+    v19 = sv.binary_expr (a_v17, b_v18) [] [binary_operator: builtin.string "+"]: <(builtin.integer i8, builtin.integer i8) -> (builtin.integer i8)>;
+    v20 = sv.assign (v19) [] [assign_target: builtin.string "y"]: <(builtin.integer i8) -> (builtin.integer i8)>;
+    hw.output (v20) [] []: <(builtin.integer i8) -> ()>
+}
+
+outlined_attributes:
+!0 = [builtin_given_names = builtin.given_names [a, b]]
