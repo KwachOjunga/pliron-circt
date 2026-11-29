@@ -16,6 +16,17 @@ pub(crate) mod test_support;
 #[cfg(any(feature = "hw", feature = "seq"))]
 mod attr_utils;
 
+/// Internal APIs exposed only to the fuzz targets in `fuzz/`
+/// (feature `fuzzing`). Not a stable API.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing {
+    /// `comb` constant evaluation, for differential fuzzing.
+    pub mod eval {
+        pub use crate::comb::eval::*;
+    }
+}
+
 pub mod state_boundary;
 pub mod type_class;
 

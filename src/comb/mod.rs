@@ -3,7 +3,7 @@
 //! Provides zero-latency arithmetic, logical, comparison, and bit-level operations.
 
 mod canonicalization;
-mod eval;
+pub(crate) mod eval;
 pub(crate) mod ops;
 pub(crate) mod types;
 mod utils;
