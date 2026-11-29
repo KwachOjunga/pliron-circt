@@ -10,8 +10,10 @@ module tb;
 
   alu #(.WIDTH(WIDTH)) dut (.clk, .op, .a, .b, .result);
 
-  initial clk = 1'b0;
-  always #5 clk = ~clk;
+  initial begin
+    clk = 1'b0;
+    forever #5 clk = ~clk;
+  end
 
   // Sign-extend a WIDTH-bit value into a 64-bit signed integer.
   function automatic longint sext(longint unsigned v);

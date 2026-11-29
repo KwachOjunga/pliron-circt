@@ -10,8 +10,10 @@ module tb;
 
   rv32_exec dut (.*);
 
-  initial clk = 1'b0;
-  always #5 clk = ~clk;
+  initial begin
+    clk = 1'b0;
+    forever #5 clk = ~clk;
+  end
 
   int unsigned regs[32];
 

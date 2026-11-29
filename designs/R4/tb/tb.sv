@@ -11,8 +11,10 @@ module tb;
 
   uart #(.CLKS_PER_BIT(CLKS_PER_BIT)) dut (.*, .rx(tx));
 
-  initial clk = 1'b0;
-  always #5 clk = ~clk;
+  initial begin
+    clk = 1'b0;
+    forever #5 clk = ~clk;
+  end
 
   int unsigned seed;
   string trace_path;

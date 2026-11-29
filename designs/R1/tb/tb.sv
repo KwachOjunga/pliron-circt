@@ -9,8 +9,10 @@ module tb;
 
   counter #(.WIDTH(WIDTH)) dut (.clk, .rst, .en, .count);
 
-  initial clk = 1'b0;
-  always #5 clk = ~clk;
+  initial begin
+    clk = 1'b0;
+    forever #5 clk = ~clk;
+  end
 
   int unsigned seed;
   string trace_path;
