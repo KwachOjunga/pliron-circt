@@ -5,6 +5,7 @@ use pliron::{
     common_traits::{Named, Verify},
     context::Context,
     linked_list::ContainsLinkedList,
+    location::Located,
     op::{Op, verify_op},
     operation::Operation,
     result::Result,
@@ -215,8 +216,39 @@ pub fn lower_module_registers(ctx: &mut Context, module: &ModuleOp) -> Result<us
     Ok(converted)
 }
 
+/// Fail unless every memory port reads or writes a `seq.hlmem` declared in
+/// this module. The verifier already guarantees this for verified IR; it is
+/// repeated here so that lowering fails before changing anything, instead of
+/// half-way through.
+fn check_memory_sources(ctx: &Context, module: &ModuleOp) -> Result<()> {
+    for op_ptr in module.get_body(ctx).deref(ctx).iter(ctx) {
+        let memory = if let Some(read) = Operation::get_op::<HLMemReadOp>(op_ptr, ctx) {
+            read.memory(ctx)
+        } else if let Some(write) = Operation::get_op::<HLMemWriteOp>(op_ptr, ctx) {
+            write.memory(ctx)
+        } else {
+            continue;
+        };
+        let declared = memory
+            .defining_op()
+            .is_some_and(|def| Operation::is_op::<HLMemOp>(def, ctx));
+        if !declared {
+            return verify_err!(
+                op_ptr.deref(ctx).loc(),
+                "SV lowering requires a declared source memory"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Lower all supported sequential register and memory port operations.
+///
+/// Lowering is all-or-nothing: every check runs before the module is
+/// changed, so an error leaves it exactly as it was (audit H11).
 pub fn lower_module(ctx: &mut Context, module: &ModuleOp) -> Result<usize> {
+    verify_op(module, ctx)?;
+    check_memory_sources(ctx, module)?;
     let registers = lower_module_registers(ctx, module)?;
     let body = module.get_body(ctx);
     let output = match body
