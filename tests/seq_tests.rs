@@ -181,3 +181,242 @@ fn test_seq_rejects_unknown_policy_attributes() {
 
     assert!(verify_op(&module, &ctx).is_err());
 }
+
+// -----------------------------------------------------------------------------
+// seq state contract (audit M5, rest of H12)
+// -----------------------------------------------------------------------------
+
+mod contract {
+    use core::num::NonZero;
+
+    use pliron::{
+        basic_block::BasicBlock,
+        builtin::{
+            attributes::IntegerAttr,
+            types::{IntegerType, Signedness},
+        },
+        context::{Context, Ptr},
+        op::{Op, verify_op},
+        r#type::TypeHandle,
+        utils::apint::APInt,
+        value::Value,
+    };
+    use pliron_circt::{
+        hw::{ConcatOp, ConstantOp, ModuleOp, ModuleType, OutputOp},
+        register_all,
+        seq::{ClockType, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp, MemoryType, ResetType},
+    };
+
+    fn ctx() -> Context {
+        let mut ctx = Context::new();
+        register_all(&mut ctx);
+        ctx
+    }
+
+    fn int(ctx: &Context, w: u32) -> TypeHandle {
+        IntegerType::get(ctx, w, Signedness::Signless).into()
+    }
+
+    fn mem(ctx: &Context, depth: u64, elem: TypeHandle) -> TypeHandle {
+        MemoryType::get(ctx, depth, elem).into()
+    }
+
+    fn constant(ctx: &mut Context, body: Ptr<BasicBlock>, w: u32, v: u64) -> Value {
+        let ty = IntegerType::get(ctx, w, Signedness::Signless);
+        let k = ConstantOp::new(
+            ctx,
+            IntegerAttr::new(ty, APInt::from_u64(v, NonZero::new(w as usize).unwrap())),
+        );
+        k.get_operation().insert_at_back(body, ctx);
+        k.result(ctx)
+    }
+
+    /// A module with ports `(clk, rst, d: i8, addr: <addr>)` and no outputs;
+    /// `build` fills in the body.
+    fn module(
+        ctx: &mut Context,
+        addr: TypeHandle,
+        build: impl FnOnce(&mut Context, Ptr<BasicBlock>, Vec<Value>),
+    ) -> ModuleOp {
+        let (clk, rst, i8t) = (
+            ClockType::get(ctx).into(),
+            ResetType::get(ctx).into(),
+            int(ctx, 8),
+        );
+        let sig = ModuleType::from_ports(
+            ctx,
+            &[("clk", clk), ("rst", rst), ("d", i8t), ("addr", addr)],
+            &[],
+        )
+        .unwrap();
+        let m = ModuleOp::new(ctx, "top".try_into().unwrap(), sig);
+        let body = m.get_body(ctx);
+        let args = (0..4).map(|i| m.get_input(ctx, i)).collect();
+        build(ctx, body, args);
+        let out = OutputOp::new(ctx, vec![]);
+        out.get_operation().insert_at_back(body, ctx);
+        m
+    }
+
+    fn firreg(
+        ctx: &mut Context,
+        body: Ptr<BasicBlock>,
+        a: &[Value],
+        reset_value: Value,
+        is_async: bool,
+    ) {
+        let t = int(ctx, 8);
+        let reg = FirRegOp::new(
+            ctx,
+            a[0],
+            a[2],
+            a[1],
+            reset_value,
+            t,
+            is_async,
+            "active_high",
+        );
+        reg.get_operation().insert_at_back(body, ctx);
+    }
+
+    fn error(ctx: &Context, m: &ModuleOp) -> String {
+        verify_op(m, ctx)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn async_reset_needs_a_constant_reset_value() {
+        let mut ctx = ctx();
+        let i4t = int(&ctx, 4);
+        let m = module(&mut ctx, i4t, |ctx, body, a| {
+            firreg(ctx, body, &a, a[2], true)
+        });
+        assert!(error(&ctx, &m).contains("requires a constant reset_value"));
+    }
+
+    #[test]
+    fn async_reset_accepts_constant_expressions() {
+        let mut ctx = ctx();
+        let i4t = int(&ctx, 4);
+        let m = module(&mut ctx, i4t, |ctx, body, a| {
+            let k = constant(ctx, body, 8, 0x5a);
+            firreg(ctx, body, &a, k, true);
+            // A concatenation of constants is also a constant.
+            let hi = constant(ctx, body, 4, 0xa);
+            let lo = constant(ctx, body, 4, 0x5);
+            let t = int(ctx, 8);
+            let cat = ConcatOp::new(ctx, vec![hi, lo], t);
+            cat.get_operation().insert_at_back(body, ctx);
+            firreg(ctx, body, &a, cat.result(ctx), true);
+        });
+        verify_op(&m, &ctx).unwrap();
+    }
+
+    #[test]
+    fn sync_reset_accepts_any_reset_value() {
+        let mut ctx = ctx();
+        let i4t = int(&ctx, 4);
+        let m = module(&mut ctx, i4t, |ctx, body, a| {
+            firreg(ctx, body, &a, a[2], false)
+        });
+        verify_op(&m, &ctx).unwrap();
+    }
+
+    /// A memory of `depth` entries with one read and one write port at `addr`.
+    fn memory_module(ctx: &mut Context, depth: u64, addr: TypeHandle) -> ModuleOp {
+        module(ctx, addr, |ctx, body, a| {
+            let i8t = int(ctx, 8);
+            let m = HLMemOp::new(ctx, mem(ctx, depth, i8t), "read-first");
+            m.get_operation().insert_at_back(body, ctx);
+            let handle = m.result(ctx);
+            let read = HLMemReadOp::new(ctx, a[0], handle, a[3], i8t);
+            read.get_operation().insert_at_back(body, ctx);
+            let en = constant(ctx, body, 1, 1);
+            let write = HLMemWriteOp::new(ctx, a[0], handle, a[3], a[2], en);
+            write.get_operation().insert_at_back(body, ctx);
+        })
+    }
+
+    #[test]
+    fn address_width_must_cover_the_depth() {
+        let mut ctx = ctx();
+        let (i3, i4, i8) = (int(&ctx, 3), int(&ctx, 4), int(&ctx, 8));
+        let narrow = memory_module(&mut ctx, 16, i3);
+        assert!(
+            error(&ctx, &narrow).contains("needs at least 4"),
+            "{}",
+            error(&ctx, &narrow)
+        );
+        verify_op(&memory_module(&mut ctx, 16, i4), &ctx).unwrap();
+        verify_op(&memory_module(&mut ctx, 16, i8), &ctx).unwrap();
+        // 17 entries need 5 bits; one entry still needs a 1-bit address.
+        let i1 = int(&ctx, 1);
+        let seventeen = memory_module(&mut ctx, 17, i4);
+        assert!(error(&ctx, &seventeen).contains("needs at least 5"));
+        verify_op(&memory_module(&mut ctx, 1, i1), &ctx).unwrap();
+    }
+
+    #[test]
+    fn address_must_be_a_signless_integer() {
+        let mut ctx = ctx();
+        let signed: TypeHandle = IntegerType::get(&ctx, 4, Signedness::Signed).into();
+        let m = memory_module(&mut ctx, 16, signed);
+        assert!(error(&ctx, &m).contains("signless integer"));
+    }
+
+    #[test]
+    fn depth_must_be_positive() {
+        let mut ctx = ctx();
+        let i4 = int(&ctx, 4);
+        let m = memory_module(&mut ctx, 0, i4);
+        assert!(error(&ctx, &m).contains("depth must be positive"));
+    }
+
+    #[test]
+    fn memory_operand_must_come_from_hlmem() {
+        let mut ctx = ctx();
+        // A memory handle that is a module port: rejected both by the port
+        // rule and by the memory-source rule on the read itself.
+        let (clk, i4t, i8t) = (ClockType::get(&ctx).into(), int(&ctx, 4), int(&ctx, 8));
+        let mem_ty = mem(&ctx, 16, i8t);
+        let sig = ModuleType::from_ports(&ctx, &[("clk", clk), ("m", mem_ty), ("addr", i4t)], &[])
+            .unwrap();
+        let m = ModuleOp::new(&mut ctx, "top".try_into().unwrap(), sig);
+        let body = m.get_body(&ctx);
+        let (c, port, addr) = (
+            m.get_input(&ctx, 0),
+            m.get_input(&ctx, 1),
+            m.get_input(&ctx, 2),
+        );
+        let read = HLMemReadOp::new(&mut ctx, c, port, addr, i8t);
+        read.get_operation().insert_at_back(body, &ctx);
+        let read_err = verify_op(&read, &ctx).unwrap_err().to_string();
+        assert!(
+            read_err.contains("must be the result of a seq.hlmem"),
+            "{read_err}"
+        );
+        let out = OutputOp::new(&mut ctx, vec![]);
+        out.get_operation().insert_at_back(body, &ctx);
+        // Nested ops are verified first, so the module reports the read's
+        // error; the port rule is covered by the next test.
+        assert!(!error(&ctx, &m).is_empty());
+    }
+
+    #[test]
+    fn memory_cannot_be_a_module_output() {
+        let mut ctx = ctx();
+        let i8t = int(&ctx, 8);
+        let mem_ty = mem(&ctx, 16, i8t);
+        let sig = ModuleType::from_ports(&ctx, &[], &[("m", mem_ty)]).unwrap();
+        let m = ModuleOp::new(&mut ctx, "top".try_into().unwrap(), sig);
+        let body = m.get_body(&ctx);
+        let hl = HLMemOp::new(&mut ctx, mem_ty, "read-first");
+        hl.get_operation().insert_at_back(body, &ctx);
+        let handle = hl.result(&ctx);
+        let out = OutputOp::new(&mut ctx, vec![handle]);
+        out.get_operation().insert_at_back(body, &ctx);
+        assert!(error(&ctx, &m).contains("memories cannot be module ports"));
+    }
+}

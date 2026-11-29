@@ -126,12 +126,23 @@ pub fn module_ports(ctx: &Context, op: Ptr<Operation>) -> Option<Result<Ports>> 
     }))
 }
 
-/// Fail unless every port name is unique across the inputs and outputs.
-fn verify_unique_port_names(op: &Operation, ports: &Ports) -> Result<()> {
+/// Fail unless every port name is unique across the inputs and outputs, and
+/// no port carries a storage handle. A `!seq.mem` names one storage
+/// resource created by `seq.hlmem`; passing it through a port would let two
+/// modules claim the same memory (audit H12, `docs/type_classes.md`).
+fn verify_ports(op: &Operation, ctx: &Context, ports: &Ports) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     for field in ports.inputs.iter().chain(&ports.outputs) {
         if !seen.insert(field.name.clone()) {
             return verify_err!(op.loc(), "duplicate port name '{}'", field.name);
+        }
+        if class_of(ctx, field.ty) == Some(TypeClass::Storage) {
+            return verify_err!(
+                op.loc(),
+                "port '{}' has storage type {}; memories cannot be module ports",
+                field.name,
+                field.ty.disp(ctx)
+            );
         }
     }
     Ok(())
@@ -199,7 +210,7 @@ impl Verify for ModuleOp {
             Some(ports) => ports?,
             None => return verify_err!(op.loc(), "hw.module is not a module"),
         };
-        verify_unique_port_names(&op, &ports)?;
+        verify_ports(&op, ctx, &ports)?;
 
         let region = self.get_region(ctx);
         let block_ptr = match region.deref(ctx).get_entry_block() {
@@ -682,7 +693,7 @@ impl Verify for ExternModuleOp {
             Some(ports) => ports?,
             None => return verify_err!(op.loc(), "hw.module_extern is not a module"),
         };
-        verify_unique_port_names(&op, &ports)
+        verify_ports(&op, ctx, &ports)
     }
 }
 

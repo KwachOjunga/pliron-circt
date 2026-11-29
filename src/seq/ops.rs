@@ -60,6 +60,93 @@ fn verify_same_type(op: &Operation, ctx: &Context, lhs: usize, rhs: usize) -> Re
     Ok(())
 }
 
+/// Number of address bits needed for `depth` entries: `ceil(log2(depth))`,
+/// and at least 1 so that a one-entry memory still has an address port.
+fn address_bits(depth: u64) -> u32 {
+    let bits = u64::BITS.saturating_sub(depth.saturating_sub(1).leading_zeros());
+    bits.max(1)
+}
+
+/// Check the operands every memory port shares: operand 1 is the memory and
+/// operand 2 the address.
+///
+/// - The memory must be the result of a `seq.hlmem` in the same design, not
+///   a port or any other value: a memory handle names one storage resource,
+///   and only `seq.hlmem` creates one (audit H12).
+/// - The address must be a signless integer of at least
+///   `ceil(log2(depth))` bits. A wider address is allowed; addresses at or
+///   above `depth` are out of bounds (see the `seq.hlmem` documentation).
+fn verify_memory_port(op: &Operation, ctx: &Context, name: &str, depth: u64) -> Result<()> {
+    let memory = op.get_operand(1);
+    let from_hlmem = memory
+        .defining_op()
+        .is_some_and(|def| Operation::is_op::<HLMemOp>(def, ctx));
+    if !from_hlmem {
+        return verify_err!(
+            op.loc(),
+            "{} memory operand must be the result of a seq.hlmem",
+            name
+        );
+    }
+    let address_ty = op.get_operand(2).get_type(ctx);
+    let width = address_ty
+        .deref(ctx)
+        .downcast_ref::<pliron::builtin::types::IntegerType>()
+        .filter(|t| t.signedness() == pliron::builtin::types::Signedness::Signless)
+        .map(|t| t.width());
+    let Some(width) = width else {
+        return verify_err!(op.loc(), "{} address must be a signless integer", name);
+    };
+    let needed = address_bits(depth);
+    if width < needed {
+        return verify_err!(
+            op.loc(),
+            "{} address has {} bits, but a depth of {} needs at least {}",
+            name,
+            width,
+            depth,
+            needed
+        );
+    }
+    Ok(())
+}
+
+/// Whether `value` is a compile-time constant: built only from
+/// `hw.constant` through bit-preserving `hw` ops (`bitcast`, `concat`,
+/// `struct_create`, `array_create`). Without the `hw` dialect no constant
+/// can be built, so the answer is always `false`.
+#[cfg(feature = "hw")]
+fn is_constant_value(ctx: &Context, value: Value) -> bool {
+    use crate::hw::ops::{ArrayCreateOp, BitcastOp, ConcatOp, ConstantOp, StructCreateOp};
+    let mut pending = vec![value];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(v) = pending.pop() {
+        let Some(def) = v.defining_op() else {
+            return false; // a block argument (port) is not a constant
+        };
+        if !seen.insert(def) {
+            continue;
+        }
+        if Operation::is_op::<ConstantOp>(def, ctx) {
+            continue;
+        }
+        let composite = Operation::is_op::<BitcastOp>(def, ctx)
+            || Operation::is_op::<ConcatOp>(def, ctx)
+            || Operation::is_op::<StructCreateOp>(def, ctx)
+            || Operation::is_op::<ArrayCreateOp>(def, ctx);
+        if !composite {
+            return false;
+        }
+        pending.extend(def.deref(ctx).operands());
+    }
+    true
+}
+
+#[cfg(not(feature = "hw"))]
+fn is_constant_value(_ctx: &Context, _value: Value) -> bool {
+    false
+}
+
 /// A register sampled on the active edge of `clock`.
 ///
 /// The operation has one cycle of state: its result is the current stored
@@ -156,8 +243,21 @@ impl Verify for FirRegOp {
             op.get_operand(1).get_type(ctx),
             "seq.firreg input",
         )?;
-        if self.get_attr_is_async_reset(ctx).is_none() {
+        let Some(is_async) = self
+            .get_attr_is_async_reset(ctx)
+            .map(|a| bool::from(a.clone()))
+        else {
             return verify_err!(op.loc(), "seq.firreg requires is_async_reset");
+        };
+        // An asynchronous reset loads reset_value at any instant, not at a
+        // clock edge, so the value must not depend on the design's state.
+        // Synthesis maps it to the set/clear pins of a flop, which need a
+        // constant.
+        if is_async && !is_constant_value(ctx, op.get_operand(3)) {
+            return verify_err!(
+                op.loc(),
+                "seq.firreg with an asynchronous reset requires a constant reset_value"
+            );
         }
         let Some(polarity_attr) = self.get_attr_reset_polarity(ctx) else {
             return verify_err!(op.loc(), "seq.firreg requires reset_polarity");
@@ -324,6 +424,15 @@ impl Verify for HLMemOp {
         if let Some(element_ty) = element_ty {
             verify_data(&op, ctx, element_ty, "seq.hlmem element type")?;
         }
+        let depth = op
+            .get_result(0)
+            .get_type(ctx)
+            .deref(ctx)
+            .downcast_ref::<MemoryType>()
+            .map_or(0, |m| m.depth());
+        if depth == 0 {
+            return verify_err!(op.loc(), "seq.hlmem depth must be positive");
+        }
         let Some(policy_attr) = self.get_attr_read_during_write(ctx) else {
             return verify_err!(op.loc(), "seq.hlmem requires read_during_write");
         };
@@ -404,7 +513,7 @@ impl Verify for HLMemReadOp {
                 "seq.hlmem_read result must match the memory element type"
             );
         }
-        Ok(())
+        verify_memory_port(&op, ctx, "seq.hlmem_read", memory.depth())
     }
 }
 
@@ -479,7 +588,7 @@ impl Verify for HLMemWriteOp {
                 "seq.hlmem_write data must match the memory element type"
             );
         }
-        Ok(())
+        verify_memory_port(&op, ctx, "seq.hlmem_write", memory.depth())
     }
 }
 

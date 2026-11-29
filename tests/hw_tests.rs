@@ -994,7 +994,9 @@ mod cycles {
 
     /// With an asynchronous reset the reset value reaches the output while
     /// reset is asserted, so a reset value computed from the output is a
-    /// combinational loop. With a synchronous reset it is sampled at the edge.
+    /// combinational loop (and, since the seq contract work, also a
+    /// non-constant asynchronous reset value). With a synchronous reset it is
+    /// sampled at the edge.
     #[test]
     fn async_reset_value_loop_is_rejected_sync_is_not() {
         for is_async in [true, false] {

@@ -650,7 +650,6 @@ fn printer_output_is_linear_in_ir_size() {
 }
 
 #[test]
-#[ignore = "known bug H11 (docs/soundness_audit.md): lower_module inserts register processes before a later check fails"]
 fn failed_lowering_leaves_the_module_unchanged() {
     let mut ctx = context();
     let (i1t, i4t, i8t, clk) = (int(&ctx, 1), int(&ctx, 4), int(&ctx, 8), clock(&ctx));
@@ -668,7 +667,9 @@ fn failed_lowering_leaves_the_module_unchanged() {
     );
     let reg = CompRegOp::new(&mut ctx, a[0], a[3], i8t);
     append(&ctx, body, &reg);
-    // The memory is a port, not an seq.hlmem, so lowering must fail.
+    // The memory is a port, not an seq.hlmem, so lowering must fail. Since the
+    // seq contract work the verifier rejects this first; lower_module also
+    // checks memory sources itself before changing the module.
     let write = HLMemWriteOp::new(&mut ctx, a[0], a[1], a[2], a[3], a[4]);
     append(&ctx, body, &write);
     finish(&mut ctx, body, vec![]);
