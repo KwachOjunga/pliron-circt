@@ -16,6 +16,7 @@ pub(crate) mod test_support;
 #[cfg(any(feature = "hw", feature = "seq"))]
 mod attr_utils;
 
+pub mod state_boundary;
 pub mod type_class;
 
 use pliron::context::Context;
