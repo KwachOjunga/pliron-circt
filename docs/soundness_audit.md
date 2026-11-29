@@ -52,13 +52,15 @@ regression tests now run without `#[ignore]`:
 | **H5, H8** | `TypeClassInterface` (`src/type_class.rs`, `docs/type_classes.md`) classifies every type as data, clock, reset, storage or reference. Bit-reinterpreting ops, aggregates, `comb.mux` and registers accept data only. `hw.constant` must be an integer type, and an unknown bitwidth is an error. |
 | **H12** (partly) | `comb.mux`, `hw.wire`, aggregates and registers reject `!seq.mem`. A memory handle can still be a module port or reach `hw.output`; that rule moves to the `seq` contract issue. |
 | **M3** | `hw.module` and `hw.module_extern` carry an `!hw.module_type` signature that names and types every port. `hw.output` must terminate an `hw.module` and match its outputs. `hw.instance` is checked against its callee through the nearest symbol table, and `validate_design` checks duplicates, unresolved callees, port types and recursive instantiation for modules and externs. |
+| **H6** | `hw.module`'s verifier rejects every combinational cycle (`src/hw/cycles.rs`). Ops are assumed combinational unless they implement `StateBoundaryInterface` (`src/state_boundary.rs`) and say the path through an operand stops there (registers, registered memory reads; an asynchronous reset does not stop it). The name-based allowlist is gone, so `hw.wire`, aggregates, `sv` expressions and every future op are covered. `hw.instance` is still treated as combinational from every input to every output. |
+| **H4** (partly) | The cycle search is iterative: a 100,000-op chain verifies and a 100,000-op cycle is reported without overflowing the stack. The SV printer's `render_expr` still recurses, but the verifier now rejects the cyclic `sv` expressions that made it loop forever. Deep acyclic expression chains remain for the printer issue (H10). |
 
 API changes: the attribute accessors on `comb`, `hw`, `seq` and `sv` ops
 (`predicate`, `low_bit`, `count`, `instance_name`, `module_name`, `name`,
 `target`, `operator`, `value`, `width`, `is_async_reset`, `reset_polarity`,
 `read_during_write`) now return `pliron::result::Result`. `comb` constructors
 no longer assert operand widths; the verifier is the single authority (M16).
-`cargo test -- --ignored` now lists 16 open tests.
+`cargo test -- --ignored` now lists 15 open tests.
 
 ## Pass 2 status summary
 
@@ -458,7 +460,7 @@ tests, at least one per open finding with a runtime symptom, and plain
 
 | Finding | Test | State |
 |---|---|---|
-| C1 | `comb::eval_tests::fold_dispatches_comb_ops`; `comb::canonicalization::tests::{commutative_ops_move_constants_to_the_right, add_of_zero_is_its_other_operand, sub_of_a_constant_becomes_add_of_its_negation, block_driver_simplifies_and_keeps_ir_valid}`; `comb::cycles::tests::{comb_and_hw_routing_ops_are_classified_combinational, detects_a_direct_comb_self_loop}` | passing |
+| C1 | `comb::eval_tests::fold_dispatches_comb_ops`; `comb::canonicalization::tests::{commutative_ops_move_constants_to_the_right, add_of_zero_is_its_other_operand, sub_of_a_constant_becomes_add_of_its_negation, block_driver_simplifies_and_keeps_ir_valid}`; `hw_tests::cycles::self_loop_is_rejected` (the name-based classification it guarded no longer exists) | passing |
 | M12 | `comb::canonicalization::tests::single_operand_bitwise_ops_do_not_panic`, plus the swap check in `commutative_ops_move_constants_to_the_right` | passing |
 | C2, C3, C4, C5, C6, C9 | `tests/soundness_tests.rs` (C4 also `lowered_memory_read_output_is_declared`) | ignored, failing |
 | C7 | `comb::eval_tests::bit_structure_ops_match_reference`, `fold_concat_on_real_ir` | ignored, failing |
@@ -467,7 +469,7 @@ tests, at least one per open finding with a runtime symptom, and plain
 | C11 | `declared_width_matches_assigned_value`, `assign_cannot_drive_an_input_port` | ignored, failing |
 | H1 | `tests/verifier_totality.rs` (23 ops in `KNOWN_PANICKING_OPS`) | passing (ratchet) |
 | H2, H3, H5, H7, M3 | `tests/soundness_tests.rs` | ignored, failing |
-| H6 | `comb::cycles::tests::detects_loop_through_hw_wire` | ignored, failing |
+| H6 | `hw_tests::cycles::*`: loop through `hw.wire`, `sv` expression loop, register-broken loop, async vs sync reset value, 100,000-op chain and cycle | passing |
 | H8 | `data_cannot_become_a_clock_or_reset` (all six routes in one test) | ignored, failing |
 | H9 | `wide_attributes_are_not_truncated`; `comb::canonicalization::tests::replicate_count_is_not_truncated` | ignored, failing |
 | H10 | `printer_output_is_linear_in_ir_size` | ignored, failing |

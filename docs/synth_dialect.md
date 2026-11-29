@@ -252,10 +252,10 @@ lowered to one of these:
 ## Combinational cycles
 
 A cycle in the `synth` graph that contains no `seq` register is **illegal**.
-The verifier for `synth` form runs a cycle check. Unlike the current
-`comb/cycles.rs`, it must classify ops through an interface
-(`CombinationalInterface`), not by name, so that `hw.wire`, `hw.instance` and
-future ops are covered (audit finding H6).
+The `hw.module` verifier already rejects such cycles (`src/hw/cycles.rs`).
+Ops are classified through `StateBoundaryInterface`, not by name, so `synth`
+ops are covered automatically: they are combinational, and only `seq`
+registers break a path.
 
 ## Relationship to 4-state logic
 

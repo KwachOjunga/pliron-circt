@@ -34,30 +34,30 @@ one step closer to that objective.
 
 | Range | Milestone | Stage |
 |---|---|---|
-| 001–002 | M1 | B. Core soundness on the downward path |
-| 003–009 | M1 | C. Frontend: Verilog → `hw`/`comb`/`seq`, gate G1 |
-| 010–017 | M1 | D. Synthesis: `synth` dialect, lowering, verification tools, AIGER, gate G2 |
-| 018–024 | M1 | E. Mapping and netlist: `netlist`, Liberty, ABC bridge, gate G3 |
-| 025–032 | M1 | F. Physical: toolchain image, SDC, ORFS, closure, gate G4, release |
-| 033–043 | M2 | Owning technology mapping (T0–T7) |
-| 044–056 | M3 | Industrial-scale epics (P1–P10, plus the debug SV printer) |
+| 001 | M1 | B. Core soundness on the downward path |
+| 002–008 | M1 | C. Frontend: Verilog → `hw`/`comb`/`seq`, gate G1 |
+| 009–016 | M1 | D. Synthesis: `synth` dialect, lowering, verification tools, AIGER, gate G2 |
+| 017–023 | M1 | E. Mapping and netlist: `netlist`, Liberty, ABC bridge, gate G3 |
+| 024–031 | M1 | F. Physical: toolchain image, SDC, ORFS, closure, gate G4, release |
+| 032–042 | M2 | Owning technology mapping (T0–T7) |
+| 043–055 | M3 | Industrial-scale epics (P1–P10, plus the debug SV printer) |
 
 Stage A (foundations) is complete.
 
-**Completed work is not listed.** Ten issues from the original set are done
+**Completed work is not listed.** Eleven issues from the original set are done
 and have been removed: making `pre-ci.sh` pass, gating `test_support`, total
 verifiers (audit H1), checked width arithmetic (H2, H9), deep
 `validate_module` (H3), the fold fixes (C7, C8), running `pre-ci.sh` in CI
 with a feature matrix (M11, PR #10), the reference design corpus
 (`designs/R1`–`R5`), type classification (H5, H8 and part of H12,
-[docs/type_classes.md](../docs/type_classes.md)), and module signatures with
-instance checking (M3). See the follow-up sections of
+[docs/type_classes.md](../docs/type_classes.md)), module signatures with
+instance checking (M3), and combinational-cycle checking (H6). See the follow-up sections of
 [docs/soundness_audit.md](../docs/soundness_audit.md).
 
-**Tools arrive when they are first needed.** Until issue 015 the only external
-tool is Verilator. Issue 015 adds the small verification set (Yosys, ABC,
+**Tools arrive when they are first needed.** Until issue 014 the only external
+tool is Verilator. Issue 014 adds the small verification set (Yosys, ABC,
 `eqy`, the `sky130_fd_sc_hd` cell library). The full place-and-route image
-(about 10 GB, issue 025) is only needed from SDC generation onward, and is
+(about 10 GB, issue 024) is only needed from SDC generation onward, and is
 built in CI. Its draft is parked on branch `toolchain-pin`.
 
 **Ordering rule.** An issue depends only on lower-numbered issues, so the
