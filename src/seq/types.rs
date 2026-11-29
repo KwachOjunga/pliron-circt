@@ -2,7 +2,7 @@
 
 use pliron::{
     context::Context,
-    derive::pliron_type,
+    derive::{pliron_type, type_interface_impl},
     r#type::{Type, TypeHandle},
 };
 
@@ -55,4 +55,29 @@ pub fn register(ctx: &mut Context) {
     ClockType::register(ctx);
     ResetType::register(ctx);
     MemoryType::register(ctx);
+}
+
+// Type classes (docs/type_classes.md).
+
+use crate::type_class::{TypeClass, TypeClassInterface};
+
+#[type_interface_impl]
+impl TypeClassInterface for ClockType {
+    fn type_class(&self, _ctx: &Context) -> TypeClass {
+        TypeClass::Clock
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for ResetType {
+    fn type_class(&self, _ctx: &Context) -> TypeClass {
+        TypeClass::Reset
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for MemoryType {
+    fn type_class(&self, _ctx: &Context) -> TypeClass {
+        TypeClass::Storage
+    }
 }

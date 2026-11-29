@@ -12,7 +12,7 @@
 
 use pliron::{
     context::Context,
-    derive::{format, pliron_type},
+    derive::{format, pliron_type, type_interface_impl},
     identifier::Identifier,
     r#type::{Type, TypeHandle},
 };
@@ -288,4 +288,65 @@ pub fn register(ctx: &mut Context) {
     TypeAliasType::register(ctx);
     EnumType::register(ctx);
     ModuleType::register(ctx);
+}
+
+// -----------------------------------------------------------------------------
+// Type classes (docs/type_classes.md)
+// -----------------------------------------------------------------------------
+
+use crate::type_class::{TypeClass, TypeClassInterface, class_of, combined_class};
+
+/// The class of an aggregate, or `Reference` when its elements have no class,
+/// so it is never treated as data.
+fn aggregate_class(ctx: &Context, elems: impl IntoIterator<Item = TypeHandle>) -> TypeClass {
+    combined_class(ctx, elems).unwrap_or(TypeClass::Reference)
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for IntType {
+    fn type_class(&self, _ctx: &Context) -> TypeClass {
+        TypeClass::Data
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for InoutType {
+    fn type_class(&self, _ctx: &Context) -> TypeClass {
+        TypeClass::Reference
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for ArrayType {
+    fn type_class(&self, ctx: &Context) -> TypeClass {
+        aggregate_class(ctx, [self.element_type])
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for StructType {
+    fn type_class(&self, ctx: &Context) -> TypeClass {
+        aggregate_class(ctx, self.fields.iter().map(|f| f.ty))
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for UnionType {
+    fn type_class(&self, ctx: &Context) -> TypeClass {
+        aggregate_class(ctx, self.fields.iter().map(|f| f.ty))
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for TypeAliasType {
+    fn type_class(&self, ctx: &Context) -> TypeClass {
+        class_of(ctx, self.inner_type).unwrap_or(TypeClass::Reference)
+    }
+}
+
+#[type_interface_impl]
+impl TypeClassInterface for EnumType {
+    fn type_class(&self, ctx: &Context) -> TypeClass {
+        aggregate_class(ctx, [self.underlying_type])
+    }
 }
