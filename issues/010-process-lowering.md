@@ -1,8 +1,8 @@
-# 012: Lower `always` processes into `comb` and `seq`
+# 010: Lower `always` processes into `comb` and `seq`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `frontend`, `core`
-- **Depends on:** #010 `elaboration`, #011 `four-state-policy`, #007 `seq-contract`, #006 `cycle-verifier`
+- **Depends on:** #008 `elaboration`, #009 `four-state-policy`, #005 `seq-contract`, #004 `cycle-verifier`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-4`
 
 ## Context

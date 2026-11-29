@@ -1,8 +1,8 @@
-# 009: Decide between `v-parser` and slang, then integrate the chosen parser
+# 007: Decide between `v-parser` and slang, then integrate the chosen parser
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `frontend`, `decision`
-- **Depends on:** #008 `frontend-subset-spec`
+- **Depends on:** #006 `frontend-subset-spec`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-2, risk register`
 
 ## Context

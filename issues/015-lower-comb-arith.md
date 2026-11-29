@@ -1,8 +1,8 @@
-# 017: Lower `comb` arithmetic, shift and compare ops to `synth`
+# 015: Lower `comb` arithmetic, shift and compare ops to `synth`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `synth`, `lowering`
-- **Depends on:** #016 `lower-comb-bitwise`
+- **Depends on:** #014 `lower-comb-bitwise`
 - **References:** `docs/synth_dialect.md (Lowering table)`; `docs/plans/gdsii_flow_workplan.md S-2`
 
 ## Context

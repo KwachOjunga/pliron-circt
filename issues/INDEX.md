@@ -4,36 +4,36 @@ Generated from the work plans. The order is the recommended solving order. Every
 
 | # | Title | Milestone | Depends on |
 |---|---|---|---|
-| [001](001-ci-pre-ci-and-feature-matrix.md) | Run pre-ci in GitHub Actions and add a feature-flag matrix (audit M11) | M1 | – |
-| [002](002-toolchain-pin.md) | Pin the physical-design toolchain and provide a container | M1 | 001 |
-| [003](003-reference-corpus.md) | Add reference designs R1–R5 with testbenches | M1 | 002 |
-| [004](004-type-classification.md) | Add a type-classification interface and stop clock, reset and memory laundering (audit H5, H8, H12) | M1 | – |
-| [005](005-module-signatures.md) | Give `hw.module` an output signature and check instances against it (audit M3) | M1 | – |
-| [006](006-cycle-verifier.md) | Make combinational-cycle detection an iterative, interface-based module verifier (audit H4, H6) | M1 | 004 |
-| [007](007-seq-contract.md) | Tighten the `seq` state contract: async reset values and memory addressing (audit M5) | M1 | 004 |
-| [008](008-frontend-subset-spec.md) | Write the supported Verilog/SV frontend subset spec | M1 | 003 |
-| [009](009-parser-decision.md) | Decide between `v-parser` and slang, then integrate the chosen parser | M1 | 008 |
-| [010](010-elaboration.md) | Elaborate parameters and generate blocks, and flatten hierarchy (v1) | M1 | 009, 005 |
-| [011](011-four-state-policy.md) | Implement the 4-state → 2-state import policy | M1 | 008 |
-| [012](012-process-lowering.md) | Lower `always` processes into `comb` and `seq` | M1 | 010, 011, 007, 006 |
-| [013](013-memory-import.md) | Import memories as `seq.hlmem` with explicit conflict policies | M1 | 012 |
-| [014](014-ir-sim-gate-g1.md) | Build an IR cycle simulator and the G1 co-simulation gate | M1 | 012, 013 |
-| [015](015-synth-dialect.md) | Implement the `synth` dialect (`and_inv`, verifiers, form checks) | M1 | 004, 006 |
-| [016](016-lower-comb-bitwise.md) | Lower `comb` bitwise, mux and reduction ops to `synth` | M1 | 015 |
-| [017](017-lower-comb-arith.md) | Lower `comb` arithmetic, shift and compare ops to `synth` | M1 | 016 |
-| [018](018-memory-to-flops.md) | Lower `seq.hlmem` to flops that implement its policies | M1 | 013, 016 |
-| [019](019-bitblast-strash.md) | Add bit-blasting, the strict-AIG pass, structural hashing and constant propagation | M1 | 017, 018 |
-| [020](020-aiger-io.md) | Write and read AIGER for `synth` | M1 | 019 |
-| [021](021-gate-g2.md) | G2: prove `synth` equivalent to the source RTL | M1 | 020, 014 |
-| [022](022-netlist-dialect.md) | Implement the `netlist` dialect | M1 | 015 |
-| [023](023-liberty-reader.md) | Read a Liberty subset into `netlist.cell_def` | M1 | 022 |
-| [024](024-abc-bridge.md) | Map combinational logic through ABC and import the result into `netlist` | M1 | 023, 020 |
-| [025](025-register-mapping.md) | Map `seq` registers to library flops in-house | M1 | 023, 007 |
-| [026](026-ties-buffering.md) | Add tie cells, constant outputs and basic fanout buffering | M1 | 024, 025 |
-| [027](027-netlist-emitter.md) | Emit gate-level Verilog from `netlist` | M1 | 026 |
-| [028](028-gate-g3.md) | G3: prove the mapped netlist equivalent to `synth` and to the source | M1 | 027, 021 |
-| [029](029-sdc-generation.md) | Generate SDC from `seq` clock information | M1 | 028 |
-| [030](030-orfs-integration.md) | Integrate with OpenROAD-flow-scripts using our netlist | M1 | 029, 002 |
+| [001](001-reference-corpus.md) | Add reference designs R1–R5 with testbenches | M1 | – |
+| [002](002-type-classification.md) | Add a type-classification interface and stop clock, reset and memory laundering (audit H5, H8, H12) | M1 | – |
+| [003](003-module-signatures.md) | Give `hw.module` an output signature and check instances against it (audit M3) | M1 | – |
+| [004](004-cycle-verifier.md) | Make combinational-cycle detection an iterative, interface-based module verifier (audit H4, H6) | M1 | 002 |
+| [005](005-seq-contract.md) | Tighten the `seq` state contract: async reset values and memory addressing (audit M5) | M1 | 002 |
+| [006](006-frontend-subset-spec.md) | Write the supported Verilog/SV frontend subset spec | M1 | 001 |
+| [007](007-parser-decision.md) | Decide between `v-parser` and slang, then integrate the chosen parser | M1 | 006 |
+| [008](008-elaboration.md) | Elaborate parameters and generate blocks, and flatten hierarchy (v1) | M1 | 007, 003 |
+| [009](009-four-state-policy.md) | Implement the 4-state → 2-state import policy | M1 | 006 |
+| [010](010-process-lowering.md) | Lower `always` processes into `comb` and `seq` | M1 | 008, 009, 005, 004 |
+| [011](011-memory-import.md) | Import memories as `seq.hlmem` with explicit conflict policies | M1 | 010 |
+| [012](012-ir-sim-gate-g1.md) | Build an IR cycle simulator and the G1 co-simulation gate | M1 | 010, 011 |
+| [013](013-synth-dialect.md) | Implement the `synth` dialect (`and_inv`, verifiers, form checks) | M1 | 002, 004 |
+| [014](014-lower-comb-bitwise.md) | Lower `comb` bitwise, mux and reduction ops to `synth` | M1 | 013 |
+| [015](015-lower-comb-arith.md) | Lower `comb` arithmetic, shift and compare ops to `synth` | M1 | 014 |
+| [016](016-memory-to-flops.md) | Lower `seq.hlmem` to flops that implement its policies | M1 | 011, 014 |
+| [017](017-bitblast-strash.md) | Add bit-blasting, the strict-AIG pass, structural hashing and constant propagation | M1 | 015, 016 |
+| [018](018-verification-tools.md) | Pin the lightweight verification tools: Yosys, ABC, eqy and the sky130 HD cell library | M1 | – |
+| [019](019-aiger-io.md) | Write and read AIGER for `synth` | M1 | 017, 018 |
+| [020](020-gate-g2.md) | G2: prove `synth` equivalent to the source RTL | M1 | 019, 012 |
+| [021](021-netlist-dialect.md) | Implement the `netlist` dialect | M1 | 013 |
+| [022](022-liberty-reader.md) | Read a Liberty subset into `netlist.cell_def` | M1 | 021, 018 |
+| [023](023-abc-bridge.md) | Map combinational logic through ABC and import the result into `netlist` | M1 | 022, 019 |
+| [024](024-register-mapping.md) | Map `seq` registers to library flops in-house | M1 | 022, 005 |
+| [025](025-ties-buffering.md) | Add tie cells, constant outputs and basic fanout buffering | M1 | 023, 024 |
+| [026](026-netlist-emitter.md) | Emit gate-level Verilog from `netlist` | M1 | 025 |
+| [027](027-gate-g3.md) | G3: prove the mapped netlist equivalent to `synth` and to the source | M1 | 026, 020 |
+| [028](028-toolchain-pin.md) | Pin the physical-design toolchain and provide a container | M1 | – |
+| [029](029-sdc-generation.md) | Generate SDC from `seq` clock information | M1 | 027, 028 |
+| [030](030-orfs-integration.md) | Integrate with OpenROAD-flow-scripts using our netlist | M1 | 029, 028 |
 | [031](031-floorplan-pdn.md) | Floorplan and power-grid defaults for the corpus | M1 | 030 |
 | [032](032-timing-closure.md) | Close timing at every sky130 corner | M1 | 031 |
 | [033](033-gate-g4.md) | G4: signoff with DRC, LVS, antenna and density checks | M1 | 032 |

@@ -1,8 +1,8 @@
-# 015: Implement the `synth` dialect (`and_inv`, verifiers, form checks)
+# 013: Implement the `synth` dialect (`and_inv`, verifiers, form checks)
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `synth`, `dialect`
-- **Depends on:** #004 `type-classification`, #006 `cycle-verifier`
+- **Depends on:** #002 `type-classification`, #004 `cycle-verifier`
 - **References:** `docs/synth_dialect.md`; `docs/plans/gdsii_flow_workplan.md S-1`
 
 ## Context

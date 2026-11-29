@@ -1,8 +1,8 @@
-# 006: Make combinational-cycle detection an iterative, interface-based module verifier (audit H4, H6)
+# 004: Make combinational-cycle detection an iterative, interface-based module verifier (audit H4, H6)
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `soundness`, `comb`
-- **Depends on:** #004 `type-classification`
+- **Depends on:** #002 `type-classification`
 - **References:** `docs/soundness_audit.md H4, H6`; `docs/plans/gdsii_flow_workplan.md C-4`
 
 ## Context

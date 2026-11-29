@@ -1,8 +1,8 @@
-# 014: Build an IR cycle simulator and the G1 co-simulation gate
+# 012: Build an IR cycle simulator and the G1 co-simulation gate
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `verification`, `ci`
-- **Depends on:** #012 `process-lowering`, #013 `memory-import`
+- **Depends on:** #010 `process-lowering`, #011 `memory-import`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-7, section 4`
 
 ## Context

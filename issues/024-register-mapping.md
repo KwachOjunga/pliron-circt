@@ -1,8 +1,8 @@
-# 025: Map `seq` registers to library flops in-house
+# 024: Map `seq` registers to library flops in-house
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `mapping`, `seq`
-- **Depends on:** #023 `liberty-reader`, #007 `seq-contract`
+- **Depends on:** #022 `liberty-reader`, #005 `seq-contract`
 - **References:** `docs/plans/gdsii_flow_workplan.md M-2`
 
 ## Context

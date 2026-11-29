@@ -1,8 +1,8 @@
-# 011: Implement the 4-state → 2-state import policy
+# 009: Implement the 4-state → 2-state import policy
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `frontend`, `semantics`
-- **Depends on:** #008 `frontend-subset-spec`
+- **Depends on:** #006 `frontend-subset-spec`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-5`; `docs/synth_dialect.md (Relationship to 4-state logic)`
 
 ## Context

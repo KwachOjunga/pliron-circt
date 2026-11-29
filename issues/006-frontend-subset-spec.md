@@ -1,8 +1,8 @@
-# 008: Write the supported Verilog/SV frontend subset spec
+# 006: Write the supported Verilog/SV frontend subset spec
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `frontend`, `docs`
-- **Depends on:** #003 `reference-corpus`
+- **Depends on:** #001 `reference-corpus`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-1`
 
 ## Context

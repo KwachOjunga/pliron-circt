@@ -1,8 +1,8 @@
-# 026: Add tie cells, constant outputs and basic fanout buffering
+# 025: Add tie cells, constant outputs and basic fanout buffering
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `mapping`
-- **Depends on:** #024 `abc-bridge`, #025 `register-mapping`
+- **Depends on:** #023 `abc-bridge`, #024 `register-mapping`
 - **References:** `docs/plans/gdsii_flow_workplan.md M-3`
 
 ## Context

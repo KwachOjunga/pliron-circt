@@ -1,4 +1,4 @@
-# 004: Add a type-classification interface and stop clock, reset and memory laundering (audit H5, H8, H12)
+# 002: Add a type-classification interface and stop clock, reset and memory laundering (audit H5, H8, H12)
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `soundness`, `design`

@@ -1,8 +1,8 @@
-# 023: Read a Liberty subset into `netlist.cell_def`
+# 022: Read a Liberty subset into `netlist.cell_def`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `netlist`, `interop`
-- **Depends on:** #022 `netlist-dialect`
+- **Depends on:** #021 `netlist-dialect`, #018 `verification-tools`
 - **References:** `docs/plans/gdsii_flow_workplan.md N-2`
 
 ## Context

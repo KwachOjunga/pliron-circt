@@ -1,8 +1,8 @@
-# 022: Implement the `netlist` dialect
+# 021: Implement the `netlist` dialect
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `netlist`, `dialect`
-- **Depends on:** #015 `synth-dialect`
+- **Depends on:** #013 `synth-dialect`
 - **References:** `docs/netlist_dialect.md`; `docs/plans/gdsii_flow_workplan.md N-1`
 
 ## Context

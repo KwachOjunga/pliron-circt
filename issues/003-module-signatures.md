@@ -1,4 +1,4 @@
-# 005: Give `hw.module` an output signature and check instances against it (audit M3)
+# 003: Give `hw.module` an output signature and check instances against it (audit M3)
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `soundness`, `hw`, `design`

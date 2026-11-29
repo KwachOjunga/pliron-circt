@@ -1,8 +1,8 @@
-# 007: Tighten the `seq` state contract: async reset values and memory addressing (audit M5)
+# 005: Tighten the `seq` state contract: async reset values and memory addressing (audit M5)
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `soundness`, `seq`, `design`
-- **Depends on:** #004 `type-classification`
+- **Depends on:** #002 `type-classification`
 - **References:** `docs/soundness_audit.md M5`; `docs/plans/gdsii_flow_workplan.md C-7`
 
 ## Context

@@ -1,8 +1,8 @@
-# 021: G2: prove `synth` equivalent to the source RTL
+# 020: G2: prove `synth` equivalent to the source RTL
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `verification`, `ci`
-- **Depends on:** #020 `aiger-io`, #014 `ir-sim-gate-g1`
+- **Depends on:** #019 `aiger-io`, #012 `ir-sim-gate-g1`
 - **References:** `docs/plans/gdsii_flow_workplan.md S-6, section 4`
 
 ## Context

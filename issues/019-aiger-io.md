@@ -1,8 +1,8 @@
-# 020: Write and read AIGER for `synth`
+# 019: Write and read AIGER for `synth`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `synth`, `interop`
-- **Depends on:** #019 `bitblast-strash`
+- **Depends on:** #017 `bitblast-strash`, #018 `verification-tools`
 - **References:** `docs/plans/gdsii_flow_workplan.md S-5`
 
 ## Context

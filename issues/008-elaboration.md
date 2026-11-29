@@ -1,8 +1,8 @@
-# 010: Elaborate parameters and generate blocks, and flatten hierarchy (v1)
+# 008: Elaborate parameters and generate blocks, and flatten hierarchy (v1)
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `frontend`
-- **Depends on:** #009 `parser-decision`, #005 `module-signatures`
+- **Depends on:** #007 `parser-decision`, #003 `module-signatures`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-3`
 
 ## Context

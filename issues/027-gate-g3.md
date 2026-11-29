@@ -1,8 +1,8 @@
-# 028: G3: prove the mapped netlist equivalent to `synth` and to the source
+# 027: G3: prove the mapped netlist equivalent to `synth` and to the source
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `verification`, `ci`
-- **Depends on:** #027 `netlist-emitter`, #021 `gate-g2`
+- **Depends on:** #026 `netlist-emitter`, #020 `gate-g2`
 - **References:** `docs/plans/gdsii_flow_workplan.md N-4`
 
 ## Context

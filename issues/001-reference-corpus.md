@@ -1,8 +1,8 @@
-# 003: Add reference designs R1–R5 with testbenches
+# 001: Add reference designs R1–R5 with testbenches
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `flow`, `test`
-- **Depends on:** #002 `toolchain-pin`
+- **Depends on:** none
 - **References:** `docs/plans/gdsii_flow_workplan.md section 1, I-2`
 
 ## Context

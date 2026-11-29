@@ -1,8 +1,8 @@
-# 016: Lower `comb` bitwise, mux and reduction ops to `synth`
+# 014: Lower `comb` bitwise, mux and reduction ops to `synth`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `synth`, `lowering`
-- **Depends on:** #015 `synth-dialect`
+- **Depends on:** #013 `synth-dialect`
 - **References:** `docs/synth_dialect.md (Lowering table)`; `docs/plans/gdsii_flow_workplan.md S-2`
 
 ## Context

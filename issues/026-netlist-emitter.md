@@ -1,8 +1,8 @@
-# 027: Emit gate-level Verilog from `netlist`
+# 026: Emit gate-level Verilog from `netlist`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `netlist`, `backend`
-- **Depends on:** #026 `ties-buffering`
+- **Depends on:** #025 `ties-buffering`
 - **References:** `docs/plans/gdsii_flow_workplan.md N-3`; `docs/netlist_dialect.md (Lowering: out of netlist)`
 
 ## Context

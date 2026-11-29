@@ -1,8 +1,8 @@
-# 013: Import memories as `seq.hlmem` with explicit conflict policies
+# 011: Import memories as `seq.hlmem` with explicit conflict policies
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `frontend`, `seq`
-- **Depends on:** #012 `process-lowering`
+- **Depends on:** #010 `process-lowering`
 - **References:** `docs/plans/gdsii_flow_workplan.md F-6`; `docs/soundness_audit.md C6, C10, M6`
 
 ## Context

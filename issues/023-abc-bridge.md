@@ -1,8 +1,8 @@
-# 024: Map combinational logic through ABC and import the result into `netlist`
+# 023: Map combinational logic through ABC and import the result into `netlist`
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `mapping`
-- **Depends on:** #023 `liberty-reader`, #020 `aiger-io`
+- **Depends on:** #022 `liberty-reader`, #019 `aiger-io`
 - **References:** `docs/plans/gdsii_flow_workplan.md M-1`
 
 ## Context

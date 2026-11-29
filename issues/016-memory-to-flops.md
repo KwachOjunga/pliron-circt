@@ -1,8 +1,8 @@
-# 018: Lower `seq.hlmem` to flops that implement its policies
+# 016: Lower `seq.hlmem` to flops that implement its policies
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `synth`, `seq`
-- **Depends on:** #013 `memory-import`, #016 `lower-comb-bitwise`
+- **Depends on:** #011 `memory-import`, #014 `lower-comb-bitwise`
 - **References:** `docs/plans/gdsii_flow_workplan.md S-3`
 
 ## Context
