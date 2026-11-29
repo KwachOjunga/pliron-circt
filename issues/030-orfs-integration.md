@@ -2,7 +2,7 @@
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `flow`
-- **Depends on:** #029 `sdc-generation`, #002 `toolchain-pin`
+- **Depends on:** #029 `sdc-generation`, #028 `toolchain-pin`
 - **References:** `docs/plans/gdsii_flow_workplan.md P-2`
 
 ## Context

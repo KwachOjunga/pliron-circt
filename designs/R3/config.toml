@@ -1,0 +1,10 @@
+# R3: 16x8 synchronous FIFO with a flop memory.
+name = "R3"
+top = "fifo"
+description = "16-entry, 8-bit synchronous FIFO; registered read data; flop memory with no reset"
+exercises = ["memory to flops", "read-during-write policy", "full/empty logic"]
+clock = "clk"
+clock_period_ns = 10.0
+reset = "rst"
+reset_kind = "sync"
+reset_polarity = "active_high"

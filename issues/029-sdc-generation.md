@@ -2,7 +2,7 @@
 
 - **Milestone:** M1: First GDSII (open PDK)
 - **Labels:** `flow`, `timing`
-- **Depends on:** #028 `gate-g3`
+- **Depends on:** #027 `gate-g3`, #028 `toolchain-pin`
 - **References:** `docs/plans/gdsii_flow_workplan.md P-1`
 
 ## Context

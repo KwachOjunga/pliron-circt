@@ -34,21 +34,27 @@ one step closer to that objective.
 
 | Range | Milestone | Stage |
 |---|---|---|
-| 001–003 | M1 | A. Foundations: CI gate, toolchain, corpus |
-| 004–007 | M1 | B. Core soundness on the downward path |
-| 008–014 | M1 | C. Frontend: Verilog → `hw`/`comb`/`seq`, gate G1 |
-| 015–021 | M1 | D. Synthesis: `synth` dialect, lowering, AIGER, gate G2 |
-| 022–028 | M1 | E. Mapping and netlist: `netlist`, Liberty, ABC bridge, gate G3 |
-| 029–035 | M1 | F. Physical: SDC, ORFS, closure, gate G4, release |
+| 001 | M1 | A. Foundations: reference corpus |
+| 002–005 | M1 | B. Core soundness on the downward path |
+| 006–012 | M1 | C. Frontend: Verilog → `hw`/`comb`/`seq`, gate G1 |
+| 013–020 | M1 | D. Synthesis: `synth` dialect, lowering, verification tools, AIGER, gate G2 |
+| 021–027 | M1 | E. Mapping and netlist: `netlist`, Liberty, ABC bridge, gate G3 |
+| 028–035 | M1 | F. Physical: toolchain image, SDC, ORFS, closure, gate G4, release |
 | 036–046 | M2 | Owning technology mapping (T0–T7) |
 | 047–059 | M3 | Industrial-scale epics (P1–P10, plus the debug SV printer) |
 
-**Completed work is not listed.** Six issues from the original set were
-finished by the lint cleanup and have been removed: making `pre-ci.sh` pass,
-gating `test_support`, total verifiers (audit H1), checked width arithmetic
-(H2, H9), deep `validate_module` (H3) and the fold fixes (C7, C8). See the
-"Follow-up: lint cleanup" section of
-[docs/soundness_audit.md](../docs/soundness_audit.md).
+**Completed work is not listed.** Seven issues from the original set are done
+and have been removed: making `pre-ci.sh` pass, gating `test_support`, total
+verifiers (audit H1), checked width arithmetic (H2, H9), deep
+`validate_module` (H3), the fold fixes (C7, C8), and running `pre-ci.sh` in
+CI with a feature matrix (M11, PR #10). See the "Follow-up: lint cleanup"
+section of [docs/soundness_audit.md](../docs/soundness_audit.md).
+
+**Tools arrive when they are first needed.** Until issue 018 the only external
+tool is Verilator. Issue 018 adds the small verification set (Yosys, ABC,
+`eqy`, the `sky130_fd_sc_hd` cell library). The full place-and-route image
+(about 10 GB, issue 028) is only needed from SDC generation onward, and is
+built in CI. Its draft is parked on branch `toolchain-pin`.
 
 **Ordering rule.** An issue depends only on lower-numbered issues, so the
 numbers are a valid order to solve them in. Issues whose dependencies are all
