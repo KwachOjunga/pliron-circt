@@ -1,0 +1,10 @@
+# R5: RV32I execute datapath with a 32x32 register file.
+name = "R5"
+top = "rv32_exec"
+description = "RV32I OP, OP-IMM and LUI execution with a 32-entry register file built with generate"
+exercises = ["realistic datapath", "parameters", "generate", "register file", "hierarchy"]
+clock = "clk"
+clock_period_ns = 20.0
+reset = "rst"
+reset_kind = "sync"
+reset_polarity = "active_high"

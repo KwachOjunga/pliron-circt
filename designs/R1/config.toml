@@ -1,0 +1,10 @@
+# R1: 8-bit counter with synchronous reset and enable.
+name = "R1"
+top = "counter"
+description = "8-bit counter, synchronous active-high reset with priority over enable"
+exercises = ["registers", "reset priority", "adder"]
+clock = "clk"
+clock_period_ns = 10.0
+reset = "rst"
+reset_kind = "sync"
+reset_polarity = "active_high"

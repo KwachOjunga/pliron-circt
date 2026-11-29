@@ -1,0 +1,10 @@
+# R4: UART transmitter and receiver (8N1).
+name = "R4"
+top = "uart"
+description = "8N1 UART TX and RX state machines, 8 clocks per bit, two-flop rx synchronizer, two submodules"
+exercises = ["case to mux", "state machines", "asynchronous reset", "hierarchy"]
+clock = "clk"
+clock_period_ns = 10.0
+reset = "rst_n"
+reset_kind = "async"
+reset_polarity = "active_low"

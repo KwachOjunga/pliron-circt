@@ -1,0 +1,7 @@
+# R2: 16-bit ALU with a registered result.
+name = "R2"
+top = "alu"
+description = "16-bit ALU (add, sub, and, or, xor, shifts, signed/unsigned compare, equality), registered result, no reset"
+exercises = ["every comb lowering", "signed comparison", "shifts", "register without reset"]
+clock = "clk"
+clock_period_ns = 10.0

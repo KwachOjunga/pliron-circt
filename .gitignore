@@ -2,3 +2,6 @@ target/
 node_modules/
 dist/
 mutants.out/
+
+# Reference design build output
+designs/build/
