@@ -1,4 +1,5 @@
 use awint::bw;
+use pliron::r#type::TypedHandle;
 use pliron::{
     basic_block::BasicBlock,
     builtin::{
@@ -10,6 +11,7 @@ use pliron::{
     r#type::{TypeHandle, Typed},
     utils::apint::APInt,
 };
+use pliron_circt::hw::ModuleType;
 use pliron_circt::{
     comb::{
         AddOp, AllOp, AndOp, AnyOp, ConcatOp, DivUOp, ExtractOp, ICmpOp, ICmpPredicate, ModUOp,
@@ -20,6 +22,14 @@ use pliron_circt::{
     register_all,
 };
 
+/// A module signature with inputs `in0`, `in1`, ... of `types` and no outputs
+/// (outputs are declared later with `declare_numbered_outputs`).
+fn signature(ctx: &Context, types: Vec<TypeHandle>) -> TypedHandle<ModuleType> {
+    let names: Vec<String> = (0..types.len()).map(|i| format!("in{i}")).collect();
+    let ports: Vec<(&str, TypeHandle)> = names.iter().map(String::as_str).zip(types).collect();
+    ModuleType::from_ports(ctx, &ports, &[]).unwrap()
+}
+
 fn int_attr(ctx: &mut Context, width: u32, val: u64) -> IntegerAttr {
     let ty = IntegerType::get(ctx, width, Signedness::Signless);
     IntegerAttr::new(ty, APInt::from_u64(val, bw(width as usize)))
@@ -27,7 +37,7 @@ fn int_attr(ctx: &mut Context, width: u32, val: u64) -> IntegerAttr {
 
 fn create_test_module(ctx: &mut Context, name: &str) -> (ModuleOp, Ptr<BasicBlock>) {
     let mod_name = name.try_into().unwrap();
-    let module = ModuleOp::new(ctx, mod_name, vec![]);
+    let module = ModuleOp::new(ctx, mod_name, signature(ctx, vec![]));
     let body = module.get_body(ctx);
     (module, body)
 }
@@ -88,6 +98,8 @@ fn test_comb_arithmetic_ops() {
     let out = OutputOp::new(&mut ctx, vec![add_res]);
     out.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("comb arithmetic in module should verify");
 }
 
@@ -146,6 +158,8 @@ fn test_comb_logical_and_selection_ops() {
     let out = OutputOp::new(&mut ctx, vec![mux_op_res]);
     out.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("comb logical and selection in module should verify");
 }
 
@@ -194,6 +208,8 @@ fn test_comb_bit_manipulations() {
     let out = OutputOp::new(&mut ctx, vec![concat_res]);
     out.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("comb bit manipulations in module should verify");
 }
 
@@ -227,5 +243,6 @@ fn test_comb_unary_and_reduction_ops() {
     let not_result = not.result(&ctx);
     let output = OutputOp::new(&mut ctx, vec![not_result]);
     output.get_operation().insert_at_back(body, &ctx);
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("comb unary and reduction ops should verify");
 }
