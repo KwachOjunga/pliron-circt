@@ -16,10 +16,12 @@ description = "An MLIR-based compiler infrastructure spanning multiple abstracti
 
 [features]
 default = ["sv", "hw", "comb", "seq"]
-sv = []
 hw = []
-comb = []
 seq = []
+# `comb` folds and canonicalizes through `hw.constant`, and checks cycles in `hw.module`.
+comb = ["hw"]
+# `sv` lowers `seq` state inside `hw.module`s.
+sv = ["hw", "seq"]
 
 [dependencies]
 pliron.workspace = true
@@ -48,3 +50,28 @@ awint = "0"
 
 [profile.release]
 overflow-checks = true
+
+# The integration tests build IR from every dialect.
+[[test]]
+name = "comb_tests"
+required-features = ["hw", "comb", "seq", "sv"]
+
+[[test]]
+name = "hw_tests"
+required-features = ["hw", "comb", "seq", "sv"]
+
+[[test]]
+name = "seq_tests"
+required-features = ["hw", "comb", "seq", "sv"]
+
+[[test]]
+name = "soundness_tests"
+required-features = ["hw", "comb", "seq", "sv"]
+
+[[test]]
+name = "verifier_totality"
+required-features = ["hw", "comb", "seq", "sv"]
+
+[[test]]
+name = "xdsl_parity_tests"
+required-features = ["hw", "comb", "seq", "sv"]

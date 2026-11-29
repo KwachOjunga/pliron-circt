@@ -1,16 +1,19 @@
 //! Shared helpers for reading attributes without panicking.
 
-use core::{num::NonZero, ops::Deref};
+use core::ops::Deref;
 
+use pliron::{location::Location, result::Result, verify_error};
+
+#[cfg(feature = "hw")]
+use core::num::NonZero;
+#[cfg(feature = "hw")]
 use pliron::{
     builtin::{attributes::IntegerAttr, types::Signedness},
     context::Context,
-    location::Location,
-    op::Op,
-    result::Result,
     utils::apint::APInt,
-    verify_error,
 };
+#[cfg(feature = "seq")]
+use pliron::{context::Context as OpContext, op::Op};
 
 /// Clone a required attribute out of an op, or report which op lacks it.
 ///
@@ -32,6 +35,7 @@ pub(crate) fn required<T: Clone, R: Deref<Target = T>>(
 /// `APInt::to_u64` keeps only the low 64 bits, so a 128-bit `2^64 + 1` would
 /// read as `1`. A negative value of a signed attribute type is also rejected,
 /// so `-1 : si64` cannot turn into `u64::MAX`.
+#[cfg(feature = "hw")]
 pub(crate) fn attr_u64(ctx: &Context, attr: &IntegerAttr) -> Option<u64> {
     let value = attr.value();
     let w = NonZero::new(value.bw())?;
@@ -46,9 +50,10 @@ pub(crate) fn attr_u64(ctx: &Context, attr: &IntegerAttr) -> Option<u64> {
 }
 
 /// [`required`] for an op accessor, naming the op from its `OpId`.
+#[cfg(feature = "seq")]
 pub(crate) fn required_attr<T: Clone, R: Deref<Target = T>>(
     op: &impl Op,
-    ctx: &Context,
+    ctx: &OpContext,
     attr: Option<R>,
     attr_name: &str,
 ) -> Result<T> {

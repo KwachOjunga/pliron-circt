@@ -4,6 +4,8 @@
 
 pub(crate) mod ops;
 pub(crate) mod types;
+/// SV-emission legality checks; they read `seq` and `sv` ops.
+#[cfg(feature = "sv")]
 pub mod validation;
 
 use pliron::context::Context;
@@ -12,6 +14,7 @@ use pliron::context::Context;
 pub use ops::*;
 pub use types::*;
 
+#[cfg(feature = "sv")]
 #[doc(inline)]
 pub use validation::*;
 
