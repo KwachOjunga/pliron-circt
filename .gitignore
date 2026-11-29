@@ -5,3 +5,9 @@ mutants.out/
 
 # Reference design build output
 designs/build/
+
+# Fuzzing: growing corpus, crash artifacts and coverage (seeds are committed)
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
+mutants.out.old/

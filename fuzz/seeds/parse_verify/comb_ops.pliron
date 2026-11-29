@@ -1,0 +1,13 @@
+hw.module @comb_ops [builtin_sym_name: builtin.identifier comb_ops, module_type: builtin.type hw.module_type <in(a:builtin.integer i8, b:builtin.integer i8),out(y:builtin.integer i8, lt:builtin.integer i1, lo:builtin.integer i4)>] 
+{
+  ^block1v1(a_v0: builtin.integer i8, b_v1: builtin.integer i8) !0:
+    v2 = comb.add (a_v0, b_v1) [] []: <(builtin.integer i8, builtin.integer i8) -> (builtin.integer i8)>;
+    v3 = comb.icmp (a_v0, b_v1) [] [predicate: builtin.string "slt"]: <(builtin.integer i8, builtin.integer i8) -> (builtin.integer i1)>;
+    v4 = comb.mux (v3, v2, b_v1) [] []: <(builtin.integer i1, builtin.integer i8, builtin.integer i8) -> (builtin.integer i8)>;
+    v5 = comb.extract (a_v0) [] [extract_low_bit: builtin.integer <2: i64>]: <(builtin.integer i8) -> (builtin.integer i4)>;
+    v6 = hw.wire (v4) [] [name: builtin.string "sum"]: <(builtin.integer i8) -> (builtin.integer i8)>;
+    hw.output (v6, v3, v5) [] []: <(builtin.integer i8, builtin.integer i1, builtin.integer i4) -> ()>
+}
+
+outlined_attributes:
+!0 = [builtin_given_names = builtin.given_names [a, b]]

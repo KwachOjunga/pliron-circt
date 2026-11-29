@@ -43,7 +43,9 @@ pub(crate) fn attr_u64(ctx: &Context, attr: &IntegerAttr) -> Option<u64> {
     if signed && value.slt(&APInt::zero(w)) {
         return None;
     }
-    if value.bw() > 64 && value.ugt(&APInt::from_u64(u64::MAX, w)) {
+    // For widths of 64 bits or less, `from_u64` truncates `u64::MAX` to
+    // all-ones, so nothing compares greater and every value fits.
+    if value.ugt(&APInt::from_u64(u64::MAX, w)) {
         return None;
     }
     Some(value.to_u64())

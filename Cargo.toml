@@ -22,6 +22,9 @@ seq = []
 comb = ["hw"]
 # `sv` lowers `seq` state inside `hw.module`s.
 sv = ["hw", "seq"]
+# Exposes internal APIs (`pliron_circt::fuzzing`) to the fuzz targets in
+# `fuzz/`. Not a stable API; see docs/testing.md.
+fuzzing = ["comb"]
 
 [dependencies]
 pliron.workspace = true

@@ -1,0 +1,34 @@
+# Fuzz targets for pliron-circt, run locally with cargo-fuzz (see
+# docs/testing.md). This is its own workspace, so ordinary `cargo` commands
+# and pre-ci.sh at the repository root do not build it.
+[package]
+name = "pliron-circt-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+pliron = "0.18.0"
+pliron-circt = { path = "..", features = ["fuzzing"] }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse_verify"
+path = "fuzz_targets/parse_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "eval_diff"
+path = "fuzz_targets/eval_diff.rs"
+test = false
+doc = false
+bench = false

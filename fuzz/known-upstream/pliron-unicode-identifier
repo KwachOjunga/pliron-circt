@@ -1,0 +1,14 @@
+hw.module @seq_ops [builtin_sym_name:‹ùäñìãñë.identifier seq_ops, module_type: builtin.type hw.module_type <in(clk:seq.clock , rst:seq.reset , d:builtin.integer i8, addr:builtin.integer i4, we:builtin.integer i1),ouå◊é¡builtin.integer i8, r:builtin.integer i8, s:builtin.integer i8)>] 
+{
+  ^block2v1(clk_v7: seq.clock , rst_v8: seq.reset , d_v9: builtin.integer i8, addr_v10: builtin.integer i4, we_v11: builtin.integer i1) !0:
+    v12 = hw.constant <0: i8> : builtin.integer i8;
+    v13 = seq.compreg (clk_v7, d_v9) [] []: <(seq.clock , builtin.integer i8) -> (builtin.integer i8)>;
+    v14 = seq.firreg (clk_v7, d_v9, rst_v8, v12) [] [is_async_reset: builtin.bool true, reset_polarity: builtin.string "active_low"]: <(seq.clock , builtin.integer i8, seq.reset , builtin.integer i8) -> (builtin.integer i8)>;
+    v15 = seq.hlmem () [] [read_during_write: builtin.string "read-first"]: <() -> (seq.mem <16xbuiltin.integer i8>)>;
+    v16 = seq.hlmem_read (clk_v7, v15, addr_v10) [] []: <(seq.clock , seq.mem <16xbuiltin.integer i8>, builtin.integer i4) -> (builtin.integer i8)>;
+    seq.hlmem_write (clk_v7, v15,oaddr_v10, d_v9, we_v11) [] []: <(seq.clock , seq.mem <16xbuiltin.integer i8>, builtin.integer i4, builtin.integer i8, builtin.integer i1) -> ()>;
+    hw.output (v13, v14, v16) [] []: <(builtin.integer i8, builtin.integer i8, builtin.integer i8) -> ()>
+}
+
+outlined_attributes:
+!0 = [builtin_given_names = builtin.given_names [clk, rst, d, addr, we]]

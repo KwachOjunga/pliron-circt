@@ -1,0 +1,15 @@
+# cargo-mutants configuration (https://mutants.rs). Run locally; see
+# docs/testing.md and scripts/mutants.sh.
+
+# The SV printer is a debug-only backend with known open findings (audit
+# C2-C5, C9-C11, H10, M13), so its survivors are not yet actionable.
+# test_support only exists in test builds.
+exclude_globs = ["src/sv/printer.rs", "src/test_support.rs"]
+
+# A few tests verify 100,000-op modules and take several seconds, so give
+# each mutant's test run extra headroom over the unmutated baseline.
+timeout_multiplier = 3.0
+
+# Skip git-ignored files when copying the tree for each run: build output
+# (target/, fuzz/target/), the fuzz corpus and artifacts, and old results.
+gitignore = true
