@@ -10,39 +10,49 @@ pub mod seq;
 pub mod sv;
 
 #[cfg(test)]
+#[cfg(feature = "hw")]
 pub(crate) mod test_support;
 
+#[cfg(any(feature = "hw", feature = "seq"))]
 mod attr_utils;
 
 use pliron::context::Context;
 
 pub use pliron;
 
-#[cfg(all(feature = "comb", not(feature = "default")))]
+/// Register the `comb` dialect (and the `hw` dialect it builds on) in [Context].
+#[cfg(feature = "comb")]
 pub fn register_comb(ctx: &mut Context) {
     comb::register(ctx);
 }
 
-#[cfg(all(feature = "hw", not(feature = "default")))]
+/// Register the `hw` dialect in [Context].
+#[cfg(feature = "hw")]
 pub fn register_hw(ctx: &mut Context) {
     hw::register(ctx);
 }
 
-#[cfg(all(feature = "seq", not(feature = "default")))]
+/// Register the `seq` dialect in [Context].
+#[cfg(feature = "seq")]
 pub fn register_seq(ctx: &mut Context) {
     seq::register(ctx);
 }
 
-#[cfg(all(feature = "sv", not(feature = "default")))]
+/// Register the `sv` dialect in [Context].
+#[cfg(feature = "sv")]
 pub fn register_sv(ctx: &mut Context) {
     sv::register(ctx);
 }
 
-#[cfg(feature = "default")]
-/// Register all hardware dialects in the given [Context].
+/// Register every hardware dialect enabled by this build's features.
 pub fn register_all(ctx: &mut Context) {
+    #[cfg(feature = "hw")]
     hw::register(ctx);
+    #[cfg(feature = "comb")]
     comb::register(ctx);
+    #[cfg(feature = "seq")]
     seq::register(ctx);
+    #[cfg(feature = "sv")]
     sv::register(ctx);
+    let _ = ctx;
 }
