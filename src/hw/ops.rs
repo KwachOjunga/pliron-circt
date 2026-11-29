@@ -222,9 +222,14 @@ impl Verify for ModuleOp {
         )?;
 
         match block.get_terminator(ctx) {
-            Some(term) if Operation::is_op::<OutputOp>(term, ctx) => Ok(()),
-            _ => verify_err!(op.loc(), "hw.module body must end with hw.output"),
+            Some(term) if Operation::is_op::<OutputOp>(term, ctx) => {}
+            _ => return verify_err!(op.loc(), "hw.module body must end with hw.output"),
         }
+        drop(block);
+
+        // The body is a graph region, so loops are expressible. One with no
+        // state element on it has no hardware meaning (audit H6).
+        super::cycles::check_comb_cycles(ctx, block_ptr)
     }
 }
 
