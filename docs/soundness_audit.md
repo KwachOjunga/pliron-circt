@@ -54,13 +54,15 @@ regression tests now run without `#[ignore]`:
 | **M3** | `hw.module` and `hw.module_extern` carry an `!hw.module_type` signature that names and types every port. `hw.output` must terminate an `hw.module` and match its outputs. `hw.instance` is checked against its callee through the nearest symbol table, and `validate_design` checks duplicates, unresolved callees, port types and recursive instantiation for modules and externs. |
 | **H6** | `hw.module`'s verifier rejects every combinational cycle (`src/hw/cycles.rs`). Ops are assumed combinational unless they implement `StateBoundaryInterface` (`src/state_boundary.rs`) and say the path through an operand stops there (registers, registered memory reads; an asynchronous reset does not stop it). The name-based allowlist is gone, so `hw.wire`, aggregates, `sv` expressions and every future op are covered. `hw.instance` is still treated as combinational from every input to every output. |
 | **H4** (partly) | The cycle search is iterative: a 100,000-op chain verifies and a 100,000-op cycle is reported without overflowing the stack. The SV printer's `render_expr` still recurses, but the verifier now rejects the cyclic `sv` expressions that made it loop forever. Deep acyclic expression chains remain for the printer issue (H10). |
+| **H12** (rest), **M5** (partly) | `seq.hlmem_read` and `seq.hlmem_write` take their memory directly from a `seq.hlmem`, and no module or extern port may carry a `!seq.mem`, so a memory handle always names one memory. Addresses must be signless and at least `ceil(log2(depth))` bits, depth must be positive, and out-of-bounds accesses are defined (`docs/seq_dialect.md`). `seq.firreg` with an asynchronous reset requires a constant reset value. Still open in M5: initial values, enables and cross-clock port checks. |
+| **H11** | `lower_module` runs every check before changing the module, so a failed lowering leaves it unchanged. |
 
 API changes: the attribute accessors on `comb`, `hw`, `seq` and `sv` ops
 (`predicate`, `low_bit`, `count`, `instance_name`, `module_name`, `name`,
 `target`, `operator`, `value`, `width`, `is_async_reset`, `reset_polarity`,
 `read_during_write`) now return `pliron::result::Result`. `comb` constructors
 no longer assert operand widths; the verifier is the single authority (M16).
-`cargo test -- --ignored` now lists 15 open tests.
+`cargo test -- --ignored` now lists 14 open tests.
 
 ## Pass 2 status summary
 

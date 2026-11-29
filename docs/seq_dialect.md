@@ -62,12 +62,16 @@ violations. The following rules are enforced:
 
 | Construct | Permitted | Rejected |
 |---|---|---|
-| `seq.compreg` | A `!seq.clock` operand and an input/result type match | Data used as a clock; mismatched input/result types |
-| `seq.firreg` | A `!seq.clock`, a `!seq.reset`, matching input/reset-value/result types, and `active_high` or `active_low` polarity | Wrong clock/reset types; mismatched value types; unknown polarity |
+| `seq.compreg` | A `!seq.clock` operand and an input/result type match; the value is a data type | Data used as a clock; mismatched input/result types; registering a clock, reset or memory |
+| `seq.firreg` | A `!seq.clock`, a `!seq.reset`, matching input/reset-value/result data types, `is_async_reset`, and `active_high` or `active_low` polarity. With an asynchronous reset, `reset_value` must be a constant expression | Wrong clock/reset types; mismatched value types; unknown polarity; missing `is_async_reset`; a non-constant asynchronous reset value |
 | `seq.clock_gate` | A `!seq.clock`, an `i1` enable, and a `!seq.clock` result | Data clock; non-boolean enable; non-clock result |
-| `seq.hlmem` | A `!seq.mem` result and `read-first`, `write-first`, or `undefined` policy | Any other result type or collision policy |
-| `seq.hlmem_read` | A clock, memory handle, and result matching the memory element type | Non-clock or non-memory operands; wrong result element type |
-| `seq.hlmem_write` | A clock, memory handle, data matching the memory element type, and `i1` enable | Non-clock/non-memory operands; wrong data type; non-boolean enable |
+| `seq.hlmem` | A `!seq.mem` result with positive depth and a data element type, and `read-first`, `write-first`, or `undefined` policy | Any other result type or collision policy; depth 0 |
+| `seq.hlmem_read` | A clock, a memory that is the result of a `seq.hlmem`, a signless address of at least `ceil(log2(depth))` bits, and a result matching the memory element type | Non-clock clock; a memory from a port or any other value; a narrow or non-signless address; wrong result element type |
+| `seq.hlmem_write` | A clock, a memory that is the result of a `seq.hlmem`, a signless address of at least `ceil(log2(depth))` bits, data matching the memory element type, and an `i1` enable | Same as `seq.hlmem_read`, plus wrong data type or a non-boolean enable |
+
+A `!seq.mem` value may also not be a module port (input or output), so a
+memory handle always names exactly one `seq.hlmem` in one module
+(see `docs/type_classes.md`).
 
 These checks make illegal local states difficult to represent and allow later
 passes to rely on the basic temporal and storage contracts. They do not yet
@@ -277,7 +281,12 @@ part of the functional contract.
 - Synchronous semantics: at the active edge, reset loads `reset_value`; when
   reset is inactive, input is loaded.
 - Asynchronous semantics: asserting reset updates state independently of the
-  clock; reset remains higher priority than input.
+  clock; reset remains higher priority than input. `reset_value` must be a
+  constant expression (`hw.constant`, possibly combined with `hw.bitcast`,
+  `hw.concat`, `hw.struct_create` or `hw.array_create`). A value computed
+  from the design's state would be loaded at any instant rather than at a
+  clock edge, and flops implement an asynchronous reset with set/clear pins
+  that need a constant.
 
 For an active-high synchronous reset, a lowering has this shape:
 
@@ -346,6 +355,14 @@ macro without changing the IR's address space.
 - Result: one memory handle.
 - Attribute: `read_during_write`, normally `"read-first"`, `"write-first"`,
   or `"undefined"`.
+- The depth must be positive and the element type must be data.
+- **Addresses.** Ports use a signless integer address of at least
+  `ceil(log2(depth))` bits (at least 1). A wider address is allowed. An
+  address at or above `depth` is **out of bounds**: an out-of-bounds write
+  changes nothing, and an out-of-bounds read returns an unspecified value of
+  the element type. A lowering may refine "unspecified" to any concrete
+  value (for example the value at `address mod depth`), but must not assume
+  out-of-bounds accesses never happen.
 
 ### `seq.hlmem_read`
 

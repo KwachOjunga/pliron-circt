@@ -1,7 +1,7 @@
 # Type classes: data, clock, reset, storage, reference
 
-Status: implemented (`src/type_class.rs`). Closes audit findings H5, H8 and the
-muxing part of H12.
+Status: implemented (`src/type_class.rs`). Closes audit findings H5 and H8;
+with the `seq` contract rules it also closes H12.
 
 ## Problem
 
@@ -58,10 +58,9 @@ emission dialect, and its clock and reset checks remain in `validate_module`.
 
 - **Clock identity and domains** (audit M4). All clocks still share one type.
   This note only separates clocks from data.
-- **Where memory handles come from** (rest of H12). A `!seq.mem` can still be
-  a module port or reach `hw.output`. Requiring `seq.hlmem_read` and
-  `seq.hlmem_write` to take their memory directly from `seq.hlmem` belongs with
-  the `seq` contract work (issue `seq-contract`).
+- **Where memory handles come from** (rest of H12) is now covered by the `seq`
+  contract: `seq.hlmem_read` and `seq.hlmem_write` take their memory directly
+  from a `seq.hlmem`, and no module or extern port may have a storage type.
 - **Type verifiers** (audit M1). An aggregate type that contains a clock can
   still be *named*, for example as a port type. Ops just cannot create,
   read or reinterpret it.
