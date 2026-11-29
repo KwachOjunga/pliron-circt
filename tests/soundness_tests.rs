@@ -593,6 +593,36 @@ fn data_cannot_become_a_clock_or_reset() {
     );
 }
 
+/// A signed (`si64`) integer attribute holding `value`.
+fn signed_attr(ctx: &Context, value: i64) -> IntegerAttr {
+    let ty = IntegerType::get(ctx, 64, Signedness::Signed);
+    IntegerAttr::new(
+        ty,
+        APInt::from_i64(value, core::num::NonZero::new(64).unwrap()),
+    )
+}
+
+/// H9: a negative signed attribute must be rejected as negative, not read
+/// as a huge unsigned number (`-1 : si64` as `u64::MAX`). A non-negative
+/// signed attribute is an ordinary value.
+#[test]
+fn signed_attributes_are_read_by_value() {
+    let mut ctx = context();
+    let (i1t, i8t) = (int(&ctx, 1), int(&ctx, 8));
+    let (_m, body, a) = module(&mut ctx, "top", &[("x", i8t)]);
+
+    let minus_one = signed_attr(&ctx, -1);
+    let ext = ExtractOp::new(&mut ctx, a[0], minus_one, i1t);
+    append(&ctx, body, &ext);
+    let err = verify_op(&ext, &ctx).unwrap_err().to_string();
+    assert!(err.contains("non-negative"), "{err}");
+
+    let two = signed_attr(&ctx, 2);
+    let ext = ExtractOp::new(&mut ctx, a[0], two, i1t);
+    append(&ctx, body, &ext);
+    verify_op(&ext, &ctx).unwrap();
+}
+
 #[test]
 fn wide_attributes_are_not_truncated() {
     let mut ctx = context();
