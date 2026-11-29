@@ -34,7 +34,10 @@ use pliron::{
     verify_err,
 };
 
-use crate::attr_utils::{attr_u64, required};
+use crate::{
+    attr_utils::{attr_u64, required},
+    type_class::{TypeClass, class_of, verify_all_data},
+};
 
 use super::types::{ArrayType, EnumType, InoutType, IntType, StructType, TypeAliasType, UnionType};
 
@@ -276,17 +279,30 @@ impl Verify for ConstantOp {
             Some(attr) => attr,
             None => return verify_err!(op.loc(), "hw.constant requires value attribute"),
         };
+        // A constant is an integer value: never a clock, reset or handle.
         let res_ty = op.get_result(0).get_type(ctx);
-        if let Some(int_ty) = res_ty.deref(ctx).downcast_ref::<IntegerType>() {
-            let attr_w = val_attr.get_type().deref(ctx).width();
-            if attr_w != int_ty.width() {
+        let res_w = {
+            let res_ref = res_ty.deref(ctx);
+            if let Some(int_ty) = res_ref.downcast_ref::<IntegerType>() {
+                int_ty.width()
+            } else if let Some(int_ty) = res_ref.downcast_ref::<IntType>() {
+                int_ty.width()
+            } else {
                 return verify_err!(
                     op.loc(),
-                    "hw.constant attribute width ({}) does not match result type width ({})",
-                    attr_w,
-                    int_ty.width()
+                    "hw.constant result must be an integer type, found {}",
+                    res_ty.disp(ctx)
                 );
             }
+        };
+        let attr_w = val_attr.get_type().deref(ctx).width();
+        if attr_w != res_w {
+            return verify_err!(
+                op.loc(),
+                "hw.constant attribute width ({}) does not match result type width ({})",
+                attr_w,
+                res_w
+            );
         }
         Ok(())
     }
@@ -455,6 +471,18 @@ impl Verify for WireOp {
             return verify_err!(op.loc(), "hw.wire name cannot be empty");
         }
         let in_ty = op.get_operand(0).get_type(ctx);
+        // A wire names a data, clock or reset net. Storage handles and
+        // references are not nets (docs/type_classes.md).
+        if !matches!(
+            class_of(ctx, in_ty),
+            Some(TypeClass::Data | TypeClass::Clock | TypeClass::Reset)
+        ) {
+            return verify_err!(
+                op.loc(),
+                "hw.wire must carry a data, clock or reset value, found {}",
+                in_ty.disp(ctx)
+            );
+        }
         let res_ty = op.get_result(0).get_type(ctx);
         if in_ty != res_ty {
             return verify_err!(
@@ -513,21 +541,29 @@ pub struct BitcastOp;
 impl Verify for BitcastOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Reinterpreting bits is only meaningful for data (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.bitcast")?;
         let in_ty = op.get_operand(0).get_type(ctx);
         let res_ty = op.get_result(0).get_type(ctx);
-        let in_w = compute_type_bitwidth(ctx, in_ty);
-        let res_w = compute_type_bitwidth(ctx, res_ty);
-        if let (Some(w_in), Some(w_res)) = (in_w, res_w)
-            && w_in != w_res
-        {
+        let (Some(w_in), Some(w_res)) = (
+            compute_type_bitwidth(ctx, in_ty),
+            compute_type_bitwidth(ctx, res_ty),
+        ) else {
             return verify_err!(
                 op.loc(),
-                "hw.bitcast input bitwidth ({}) must equal result bitwidth ({}); use comb.zext/sext/trunc for width changes",
+                "hw.bitcast requires both bitwidths to be known: input {}, result {}",
+                in_ty.disp(ctx),
+                res_ty.disp(ctx)
+            );
+        };
+        if w_in != w_res {
+            return verify_err!(
+                op.loc(),
+                "hw.bitcast input bitwidth ({}) must equal result bitwidth ({}); change widths with comb.concat, comb.extract or comb.replicate",
                 w_in,
                 w_res
             );
         }
-
         Ok(())
     }
 }
@@ -535,17 +571,7 @@ impl Verify for BitcastOp {
 impl BitcastOp {
     /// Create a new `hw.bitcast` casting `input` to `result_type`.
     pub fn new(ctx: &mut Context, input: Value, result_type: TypeHandle) -> Self {
-        let in_ty = input.get_type(ctx);
-        if let (Some(w_in), Some(w_res)) = (
-            compute_type_bitwidth(ctx, in_ty),
-            compute_type_bitwidth(ctx, result_type),
-        ) {
-            assert_eq!(
-                w_in, w_res,
-                "hw.bitcast input bitwidth ({}) must equal result bitwidth ({}); width conversions belong in comb",
-                w_in, w_res
-            );
-        }
+        // Widths and type classes are checked by the verifier.
         let op = Operation::new(
             ctx,
             Self::get_concrete_op_info(),
@@ -579,6 +605,8 @@ pub struct ConcatOp;
 impl Verify for ConcatOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.concat")?;
         if op.get_num_operands() == 0 {
             return verify_err!(op.loc(), "hw.concat requires at least one operand");
         }
@@ -659,13 +687,22 @@ impl Verify for SliceOp {
                 "hw.slice low_bit must be a non-negative integer that fits in 64 bits"
             );
         };
+        // Reinterpreting bits is only meaningful for data (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.slice")?;
         let in_ty = op.get_operand(0).get_type(ctx);
         let res_ty = op.get_result(0).get_type(ctx);
-        if let (Some(w_in), Some(w_res)) = (
+        let (Some(w_in), Some(w_res)) = (
             compute_type_bitwidth(ctx, in_ty),
             compute_type_bitwidth(ctx, res_ty),
-        ) && low.checked_add(w_res).is_none_or(|sum| sum > w_in)
-        {
+        ) else {
+            return verify_err!(
+                op.loc(),
+                "hw.slice requires both bitwidths to be known: input {}, result {}",
+                in_ty.disp(ctx),
+                res_ty.disp(ctx)
+            );
+        };
+        if low.checked_add(w_res).is_none_or(|sum| sum > w_in) {
             return verify_err!(
                 op.loc(),
                 "hw.slice out of bounds: low_bit ({}) + result width ({}) > input width ({})",
@@ -728,6 +765,8 @@ pub struct ArrayCreateOp;
 impl Verify for ArrayCreateOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.array_create")?;
         let res_ty = op.get_result(0).get_type(ctx);
         let res_ty_ref = res_ty.deref(ctx);
         let arr_ty = match res_ty_ref.downcast_ref::<ArrayType>() {
@@ -794,6 +833,8 @@ pub struct ArrayGetOp;
 impl Verify for ArrayGetOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.array_get")?;
         let arr_ty_handle = op.get_operand(0).get_type(ctx);
         let arr_ty_ref = arr_ty_handle.deref(ctx);
         let arr_ty = match arr_ty_ref.downcast_ref::<ArrayType>() {
@@ -850,6 +891,8 @@ pub struct ArraySliceOp;
 impl Verify for ArraySliceOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.array_slice")?;
         let arr_ty_handle = op.get_operand(0).get_type(ctx);
         let arr_ty_ref = arr_ty_handle.deref(ctx);
         let arr_ty = match arr_ty_ref.downcast_ref::<ArrayType>() {
@@ -903,6 +946,8 @@ pub struct ArrayConcatOp;
 impl Verify for ArrayConcatOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.array_concat")?;
         if op.get_num_operands() == 0 {
             return verify_err!(op.loc(), "hw.array_concat requires at least one operand");
         }
@@ -985,6 +1030,8 @@ pub struct ArrayInjectOp;
 impl Verify for ArrayInjectOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.array_inject")?;
         let arr_ty_handle = op.get_operand(0).get_type(ctx);
         let arr_ty_ref = arr_ty_handle.deref(ctx);
         let arr_ty = match arr_ty_ref.downcast_ref::<ArrayType>() {
@@ -1046,6 +1093,8 @@ pub struct StructCreateOp;
 impl Verify for StructCreateOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.struct_create")?;
         let res_ty = op.get_result(0).get_type(ctx);
         let res_ty_ref = res_ty.deref(ctx);
         let st_ty = match res_ty_ref.downcast_ref::<StructType>() {
@@ -1106,6 +1155,8 @@ pub struct StructExtractOp;
 impl Verify for StructExtractOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.struct_extract")?;
         let f_name = match self.get_attr_field_name(ctx) {
             Some(f) => f,
             None => {
@@ -1189,6 +1240,8 @@ pub struct StructInjectOp;
 impl Verify for StructInjectOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.struct_inject")?;
         let f_name = match self.get_attr_target_field(ctx) {
             Some(f) => f,
             None => {
@@ -1281,6 +1334,8 @@ pub struct StructExplodeOp;
 impl Verify for StructExplodeOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.struct_explode")?;
         let st_val_ty = op.get_operand(0).get_type(ctx);
         let st_val_ty_ref = st_val_ty.deref(ctx);
         let st_ty = match st_val_ty_ref.downcast_ref::<StructType>() {
@@ -1374,6 +1429,8 @@ pub struct UnionCreateOp;
 impl Verify for UnionCreateOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.union_create")?;
         let tag = match self.get_attr_union_tag(ctx) {
             Some(t) => t,
             None => return verify_err!(op.loc(), "hw.union_create requires union_tag attribute"),
@@ -1456,6 +1513,8 @@ pub struct UnionExtractOp;
 impl Verify for UnionExtractOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        // Aggregates and bit routing carry data only (docs/type_classes.md).
+        verify_all_data(&op, ctx, "hw.union_extract")?;
         let tag = match self.get_attr_extract_tag(ctx) {
             Some(t) => t,
             None => {

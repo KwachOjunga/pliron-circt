@@ -49,13 +49,15 @@ regression tests now run without `#[ignore]`:
 | **C8** | Shift amounts are compared with the width in `APInt` before shifting. |
 | **M17** | `test_support` is `#[cfg(test)]`. |
 | **M11** | `comb` declares `hw`, and `sv` declares `hw` and `seq`, as feature dependencies. `hw::validation` needs `sv`. Every single-feature build passes clippy and tests (`ci/check-features.sh`, run by `pre-ci.sh` and by a CI matrix job). |
+| **H5, H8** | `TypeClassInterface` (`src/type_class.rs`, `docs/type_classes.md`) classifies every type as data, clock, reset, storage or reference. Bit-reinterpreting ops, aggregates, `comb.mux` and registers accept data only. `hw.constant` must be an integer type, and an unknown bitwidth is an error. |
+| **H12** (partly) | `comb.mux`, `hw.wire`, aggregates and registers reject `!seq.mem`. A memory handle can still be a module port or reach `hw.output`; that rule moves to the `seq` contract issue. |
 
 API changes: the attribute accessors on `comb`, `hw`, `seq` and `sv` ops
 (`predicate`, `low_bit`, `count`, `instance_name`, `module_name`, `name`,
 `target`, `operator`, `value`, `width`, `is_async_reset`, `reset_polarity`,
 `read_during_write`) now return `pliron::result::Result`. `comb` constructors
 no longer assert operand widths; the verifier is the single authority (M16).
-`cargo test -- --ignored` now lists 20 open tests.
+`cargo test -- --ignored` now lists 17 open tests.
 
 ## Pass 2 status summary
 

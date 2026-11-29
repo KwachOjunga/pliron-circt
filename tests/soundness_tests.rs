@@ -347,7 +347,6 @@ fn validate_modules_rejects_duplicate_symbols() {
 }
 
 #[test]
-#[ignore = "known bug H5 (docs/soundness_audit.md): hw.bitcast skips the width check when one side has no width, so a clock can become data"]
 fn clock_cannot_be_bitcast_to_data() {
     let mut ctx = context();
     let (i1t, clk) = (int(&ctx, 1), clock(&ctx));
@@ -525,7 +524,6 @@ fn assign_cannot_drive_an_input_port() {
 }
 
 #[test]
-#[ignore = "known bug H8 (docs/soundness_audit.md): clocks, resets and clock state can be fabricated from data"]
 fn data_cannot_become_a_clock_or_reset() {
     let mut ctx = context();
     let (i1t, i8t, clk, rst) = (int(&ctx, 1), int(&ctx, 8), clock(&ctx), reset(&ctx));
@@ -685,7 +683,6 @@ fn failed_lowering_leaves_the_module_unchanged() {
 }
 
 #[test]
-#[ignore = "known bug H12 (docs/soundness_audit.md): memory handles are ordinary SSA values and can be muxed"]
 fn memory_handles_cannot_be_muxed() {
     let mut ctx = context();
     let (i1t, i8t) = (int(&ctx, 1), int(&ctx, 8));
