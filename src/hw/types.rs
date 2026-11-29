@@ -14,7 +14,7 @@ use pliron::{
     context::Context,
     derive::{format, pliron_type, type_interface_impl},
     identifier::Identifier,
-    r#type::{Type, TypeHandle},
+    r#type::{Type, TypeHandle, TypedHandle},
 };
 
 /// Arbitrary-width bitvector hardware wire / bus type: `hw.int<width>`.
@@ -257,6 +257,32 @@ pub struct ModuleType {
 }
 
 impl ModuleType {
+    /// Build a module signature from `(name, type)` pairs for the input and
+    /// output ports, in port order. Fails if a name is not a valid identifier.
+    pub fn from_ports(
+        ctx: &Context,
+        inputs: &[(&str, TypeHandle)],
+        outputs: &[(&str, TypeHandle)],
+    ) -> pliron::result::Result<TypedHandle<ModuleType>> {
+        let fields = |ports: &[(&str, TypeHandle)]| {
+            ports
+                .iter()
+                .map(|(name, ty)| Ok(StructField::new(Identifier::try_from(*name)?, *ty)))
+                .collect::<pliron::result::Result<Vec<_>>>()
+        };
+        Ok(ModuleType::get(ctx, fields(inputs)?, fields(outputs)?))
+    }
+
+    /// Types of the input ports, in order.
+    pub fn input_types(&self) -> Vec<TypeHandle> {
+        self.inputs.iter().map(|f| f.ty).collect()
+    }
+
+    /// Types of the output ports, in order.
+    pub fn output_types(&self) -> Vec<TypeHandle> {
+        self.outputs.iter().map(|f| f.ty).collect()
+    }
+
     /// List of input port identifiers and types.
     pub fn inputs(&self) -> &[StructField] {
         &self.inputs

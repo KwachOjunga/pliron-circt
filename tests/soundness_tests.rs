@@ -7,6 +7,7 @@
 //! every open soundness bug. When a bug is fixed, delete its `#[ignore]` line
 //! and the test becomes a permanent regression guard.
 
+use pliron_circt::hw::ModuleType;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use pliron::common_traits::Verify;
@@ -15,7 +16,6 @@ use pliron::{
     basic_block::BasicBlock,
     builtin::{
         attributes::IntegerAttr,
-        given_names::set_block_arg_name,
         types::{IntegerType, Signedness},
     },
     context::{Context, Ptr},
@@ -61,12 +61,9 @@ fn module(
     name: &str,
     ports: &[(&str, TypeHandle)],
 ) -> (ModuleOp, Ptr<BasicBlock>, Vec<Value>) {
-    let types = ports.iter().map(|(_, ty)| *ty).collect();
-    let module = ModuleOp::new(ctx, name.try_into().unwrap(), types);
+    let signature = ModuleType::from_ports(ctx, ports, &[]).unwrap();
+    let module = ModuleOp::new(ctx, name.try_into().unwrap(), signature);
     let body = module.get_body(ctx);
-    for (index, (port, _)) in ports.iter().enumerate() {
-        set_block_arg_name(ctx, body, index, Some((*port).try_into().unwrap()));
-    }
     let args = (0..ports.len())
         .map(|i| body.deref(ctx).get_argument(i))
         .collect();
@@ -80,6 +77,9 @@ fn append(ctx: &Context, body: Ptr<BasicBlock>, op: &impl Op) {
 fn finish(ctx: &mut Context, body: Ptr<BasicBlock>, outputs: Vec<Value>) {
     let out = OutputOp::new(ctx, outputs);
     append(ctx, body, &out);
+    let parent = body.deref(ctx).get_parent_op(ctx).unwrap();
+    let module = Operation::get_op::<ModuleOp>(parent, ctx).unwrap();
+    module.declare_numbered_outputs(ctx).unwrap();
 }
 
 fn render(ctx: &Context, module: &ModuleOp) -> String {
@@ -336,7 +336,6 @@ fn validate_module_reports_malformed_ops_without_panicking() {
 }
 
 #[test]
-#[ignore = "known bug M3 (docs/soundness_audit.md): duplicate module symbols are accepted"]
 fn validate_modules_rejects_duplicate_symbols() {
     let mut ctx = context();
     let (first, body1, _) = module(&mut ctx, "top", &[]);

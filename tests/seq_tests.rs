@@ -1,9 +1,11 @@
+use pliron::r#type::TypedHandle;
 use pliron::{
     builtin::types::{IntegerType, Signedness},
     context::Context,
     op::{Op, verify_op},
     r#type::{TypeHandle, Typed},
 };
+use pliron_circt::hw::ModuleType;
 use pliron_circt::{
     hw::{ModuleOp, OutputOp},
     register_all,
@@ -12,6 +14,14 @@ use pliron_circt::{
         MemoryType, ResetType,
     },
 };
+
+/// A module signature with inputs `in0`, `in1`, ... of `types` and no outputs
+/// (outputs are declared later with `declare_numbered_outputs`).
+fn signature(ctx: &Context, types: Vec<TypeHandle>) -> TypedHandle<ModuleType> {
+    let names: Vec<String> = (0..types.len()).map(|i| format!("in{i}")).collect();
+    let ports: Vec<(&str, TypeHandle)> = names.iter().map(String::as_str).zip(types).collect();
+    ModuleType::from_ports(ctx, &ports, &[]).unwrap()
+}
 
 #[test]
 // Proves that clock gating and an ordinary register compose with explicit
@@ -27,11 +37,9 @@ fn test_seq_clock_gate_and_compreg() {
     assert_ne!(clock_ty, reset_ty);
     assert_ne!(clock_ty, i1_ty);
 
-    let module = ModuleOp::new(
-        &mut ctx,
-        "seq_test".try_into().unwrap(),
-        vec![clock_ty, i8_ty, i1_ty],
-    );
+    let sig = signature(&ctx, vec![clock_ty, i8_ty, i1_ty]);
+
+    let module = ModuleOp::new(&mut ctx, "seq_test".try_into().unwrap(), sig);
     let body = module.get_body(&ctx);
     let clock = module.get_input(&ctx, 0);
     let input = module.get_input(&ctx, 1);
@@ -48,6 +56,7 @@ fn test_seq_clock_gate_and_compreg() {
 
     assert_eq!(gate.result(&ctx).get_type(&ctx), clock_ty);
     assert_eq!(reg.result(&ctx).get_type(&ctx), i8_ty);
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("seq operations should compose in an hw.module");
 }
 
@@ -65,11 +74,9 @@ fn test_seq_reset_register_and_memory_operations() {
     let i8_ty: TypeHandle = IntegerType::get(&ctx, 8, Signedness::Signless).into();
     let memory_ty: TypeHandle = MemoryType::get(&ctx, 16, i8_ty).into();
 
-    let module = ModuleOp::new(
-        &mut ctx,
-        "seq_memory_test".try_into().unwrap(),
-        vec![clock_ty, reset_ty, i8_ty, i8_ty, i4_ty, i1_ty],
-    );
+    let sig = signature(&ctx, vec![clock_ty, reset_ty, i8_ty, i8_ty, i4_ty, i1_ty]);
+
+    let module = ModuleOp::new(&mut ctx, "seq_memory_test".try_into().unwrap(), sig);
     let body = module.get_body(&ctx);
     let clock = module.get_input(&ctx, 0);
     let reset = module.get_input(&ctx, 1);
@@ -110,6 +117,7 @@ fn test_seq_reset_register_and_memory_operations() {
     assert_eq!(memory.element_type(), i8_ty);
     assert_eq!(register.result(&ctx).get_type(&ctx), i8_ty);
     assert_eq!(read.result(&ctx).get_type(&ctx), i8_ty);
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("complete seq operation graph should verify");
 }
 
@@ -121,11 +129,8 @@ fn test_seq_rejects_non_clock_register_input() {
 
     let clock_ty: TypeHandle = ClockType::get(&ctx).into();
     let i8_ty: TypeHandle = IntegerType::get(&ctx, 8, Signedness::Signless).into();
-    let module = ModuleOp::new(
-        &mut ctx,
-        "seq_invalid_clock".try_into().unwrap(),
-        vec![i8_ty, i8_ty],
-    );
+    let sig = signature(&ctx, vec![i8_ty, i8_ty]);
+    let module = ModuleOp::new(&mut ctx, "seq_invalid_clock".try_into().unwrap(), sig);
     let body = module.get_body(&ctx);
     let invalid_clock = module.get_input(&ctx, 0);
     let input = module.get_input(&ctx, 1);
@@ -136,6 +141,7 @@ fn test_seq_rejects_non_clock_register_input() {
     output.get_operation().insert_at_back(body, &ctx);
 
     assert_ne!(invalid_clock.get_type(&ctx), clock_ty);
+    module.declare_numbered_outputs(&ctx).unwrap();
     assert!(verify_op(&module, &ctx).is_err());
 }
 
@@ -149,11 +155,8 @@ fn test_seq_rejects_unknown_policy_attributes() {
     let clock_ty: TypeHandle = ClockType::get(&ctx).into();
     let reset_ty: TypeHandle = ResetType::get(&ctx).into();
     let i8_ty: TypeHandle = IntegerType::get(&ctx, 8, Signedness::Signless).into();
-    let module = ModuleOp::new(
-        &mut ctx,
-        "seq_invalid_policy".try_into().unwrap(),
-        vec![clock_ty, reset_ty, i8_ty, i8_ty],
-    );
+    let sig = signature(&ctx, vec![clock_ty, reset_ty, i8_ty, i8_ty]);
+    let module = ModuleOp::new(&mut ctx, "seq_invalid_policy".try_into().unwrap(), sig);
     let body = module.get_body(&ctx);
     let clock = module.get_input(&ctx, 0);
     let reset = module.get_input(&ctx, 1);
@@ -173,6 +176,8 @@ fn test_seq_rejects_unknown_policy_attributes() {
     let output = OutputOp::new(&mut ctx, vec![register_value]);
     register.get_operation().insert_at_back(body, &ctx);
     output.get_operation().insert_at_back(body, &ctx);
+
+    module.declare_numbered_outputs(&ctx).unwrap();
 
     assert!(verify_op(&module, &ctx).is_err());
 }

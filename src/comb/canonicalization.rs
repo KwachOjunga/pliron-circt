@@ -443,6 +443,7 @@ mod tests {
         let out = wire.result(&ctx);
         let output = OutputOp::new(&mut ctx, vec![out]);
         append(&ctx, body, &output);
+        m.declare_numbered_outputs(&ctx).unwrap();
         assert!(canonicalize_block(&mut ctx, body).unwrap() > 0);
         assert_eq!(wire.input(&ctx), x);
         assert!(pliron::op::verify_op(&m, &ctx).is_ok());

@@ -20,7 +20,7 @@ use pliron::{
     value::Value,
 };
 
-use crate::hw::{ConstantOp, ModuleOp};
+use crate::hw::{ConstantOp, ModuleOp, ModuleType};
 
 /// A fresh context with every dialect registered.
 pub(crate) fn context() -> Context {
@@ -45,7 +45,10 @@ pub(crate) fn module(
     name: &str,
     inputs: Vec<TypeHandle>,
 ) -> (ModuleOp, Ptr<BasicBlock>) {
-    let module = ModuleOp::new(ctx, name.try_into().expect("valid identifier"), inputs);
+    let names: Vec<String> = (0..inputs.len()).map(|i| format!("in{i}")).collect();
+    let ports: Vec<(&str, TypeHandle)> = names.iter().map(String::as_str).zip(inputs).collect();
+    let signature = ModuleType::from_ports(ctx, &ports, &[]).expect("valid port names");
+    let module = ModuleOp::new(ctx, name.try_into().expect("valid identifier"), signature);
     let body = module.get_body(ctx);
     (module, body)
 }

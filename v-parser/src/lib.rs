@@ -36,7 +36,7 @@ use sv_parser::{RefNode, SyntaxTree, parse_sv_str, unwrap_node};
 // self-defined dependencies
 use core::*;
 use pliron_circt::{
-    hw::{ModuleOp, OutputOp},
+    hw::{ModuleOp, ModuleType, OutputOp},
     seq::{ClockType, MemoryType, ResetType},
     sv::{
         AlwaysCombOp, AlwaysFfNoResetOp, AlwaysFfOp, AssignOp, BinaryExprOp, ConcatExprOp,

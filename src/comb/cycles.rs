@@ -160,6 +160,7 @@ mod tests {
         Operation::replace_operand(add.get_operation(), &ctx, 1, sum);
         let output = OutputOp::new(&mut ctx, vec![sum]);
         append(&ctx, body, &output);
+        m.declare_numbered_outputs(&ctx).unwrap();
         assert!(check_comb_cycles(&ctx, &m).is_err());
     }
 
@@ -180,6 +181,7 @@ mod tests {
         Operation::replace_operand(add.get_operation(), &ctx, 1, looped);
         let output = OutputOp::new(&mut ctx, vec![looped]);
         append(&ctx, body, &output);
+        m.declare_numbered_outputs(&ctx).unwrap();
         assert!(check_comb_cycles(&ctx, &m).is_err());
     }
 }

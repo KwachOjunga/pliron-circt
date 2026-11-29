@@ -11,14 +11,16 @@ aggregate types, aliases, enums, parameters, and hierarchical paths. It does
 not yet provide enough executable semantics to serve as a complete RTL or
 netlist interchange format.
 
+Module signatures (`!hw.module_type` on `hw.module` and `hw.module_extern`),
+`hw.output` checking and instance port compatibility are modelled; see
+`docs/soundness_audit.md` (M3).
+
 In particular, the IR does not currently model:
 
 - clock and reset domains;
 - registers, latches, or explicit state transitions;
 - combinational process boundaries or scheduling;
-- port direction and output signatures on `hw.module`;
 - resolved multi-driver nets and tri-state behavior for `hw.inout`;
-- instance interface lookup and port compatibility;
 - target-independent timing, latency, or resource constraints; or
 - a formal distinction between a signal, a storage location, and an ordinary
   SSA value beyond documentation.

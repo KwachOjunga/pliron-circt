@@ -104,7 +104,28 @@ impl<'a> SvModuleLowerer<'a> {
                 mod_name
             )
         })?;
-        let module = ModuleOp::new(self.ctx, module_ident, input_types);
+        // The signature names every port. Outputs are plain integers of the
+        // declared width; the module verifier checks the driven values
+        // against them.
+        let inputs: Vec<(&str, TypeHandle)> = self
+            .ports
+            .iter()
+            .filter(|p| p.is_input)
+            .map(|p| p.name.as_str())
+            .zip(input_types)
+            .collect();
+        let outputs: Vec<(&str, TypeHandle)> = self
+            .ports
+            .iter()
+            .filter(|p| p.is_output)
+            .map(|p| {
+                let ty: TypeHandle =
+                    IntegerType::get(self.ctx, p.bit_width, Signedness::Signless).into();
+                (p.name.as_str(), ty)
+            })
+            .collect();
+        let signature = ModuleType::from_ports(self.ctx, &inputs, &outputs)?;
+        let module = ModuleOp::new(self.ctx, module_ident, signature);
         let body = module.get_body(self.ctx);
 
         // Bind input arguments to scope

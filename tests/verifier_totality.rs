@@ -142,7 +142,14 @@ fn fixture(ctx: &mut Context) -> (Ptr<BasicBlock>, Vec<TypeHandle>) {
     let reset: TypeHandle = seq::ResetType::get(ctx).into();
     let memory: TypeHandle = seq::MemoryType::get(ctx, 4, i8).into();
     let types = vec![i1, i8, clock, reset, memory];
-    let module = hw::ModuleOp::new(ctx, "fixture".try_into().unwrap(), types.clone());
+    let names: Vec<String> = (0..types.len()).map(|i| format!("in{i}")).collect();
+    let ports: Vec<(&str, TypeHandle)> = names
+        .iter()
+        .map(String::as_str)
+        .zip(types.clone())
+        .collect();
+    let signature = hw::ModuleType::from_ports(ctx, &ports, &[]).unwrap();
+    let module = hw::ModuleOp::new(ctx, "fixture".try_into().unwrap(), signature);
     (module.get_body(ctx), types)
 }
 

@@ -8,6 +8,7 @@
 //! - Combinational logic, comparison predicates, and bit slicing
 
 use awint::bw;
+use pliron::r#type::TypedHandle;
 use pliron::{
     basic_block::BasicBlock,
     builtin::{
@@ -20,12 +21,21 @@ use pliron::{
     r#type::{TypeHandle, Typed},
     utils::apint::APInt,
 };
+use pliron_circt::hw::ModuleType;
 use pliron_circt::{
     comb::{AddOp, AndOp, ExtractOp, ICmpOp, ICmpPredicate},
     hw::{ArrayCreateOp, ArrayGetOp, ArrayType, ConstantOp, InstanceOp, ModuleOp, OutputOp},
     register_all,
     seq::{ClockGateOp, ClockType, CompRegOp, FirRegOp, ResetType},
 };
+
+/// A module signature with inputs `in0`, `in1`, ... of `types` and no outputs
+/// (outputs are declared later with `declare_numbered_outputs`).
+fn signature(ctx: &Context, types: Vec<TypeHandle>) -> TypedHandle<ModuleType> {
+    let names: Vec<String> = (0..types.len()).map(|i| format!("in{i}")).collect();
+    let ports: Vec<(&str, TypeHandle)> = names.iter().map(String::as_str).zip(types).collect();
+    ModuleType::from_ports(ctx, &ports, &[]).unwrap()
+}
 
 fn int_attr(ctx: &mut Context, width: u32, val: u64) -> IntegerAttr {
     let ty = IntegerType::get(ctx, width, Signedness::Signless);
@@ -38,7 +48,7 @@ fn create_test_module(
     inputs: Vec<TypeHandle>,
 ) -> (ModuleOp, Ptr<BasicBlock>) {
     let mod_name: Identifier = name.try_into().unwrap();
-    let module = ModuleOp::new(ctx, mod_name, inputs);
+    let module = ModuleOp::new(ctx, mod_name, signature(ctx, inputs));
     let body = module.get_body(ctx);
     (module, body)
 }
@@ -60,6 +70,8 @@ fn test_xdsl_instance_port_parity() {
     let bar = target_mod.get_input(&ctx, 1);
     let out_op = OutputOp::new(&mut ctx, vec![foo, bar]);
     out_op.get_operation().insert_at_back(body, &ctx);
+
+    target_mod.declare_numbered_outputs(&ctx).unwrap();
 
     verify_op(&target_mod, &ctx).expect("target module must verify");
 
@@ -126,6 +138,8 @@ fn test_xdsl_array_ops_roundtrip() {
     let out_op = OutputOp::new(&mut ctx, vec![final_res]);
     out_op.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("module with array ops should verify");
 }
 
@@ -182,6 +196,8 @@ fn test_xdsl_comb_operations_parity() {
     let out_op = OutputOp::new(&mut ctx, vec![final_res]);
     out_op.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("comb module should verify");
 }
 
@@ -228,6 +244,8 @@ fn test_xdsl_seq_register_parity() {
     let final_res = reg_plain.result(&ctx);
     let out_op = OutputOp::new(&mut ctx, vec![final_res]);
     out_op.get_operation().insert_at_back(body, &ctx);
+
+    module.declare_numbered_outputs(&ctx).unwrap();
 
     verify_op(&module, &ctx).expect("seq module should verify");
 }

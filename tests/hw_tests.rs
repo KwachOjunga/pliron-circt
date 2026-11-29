@@ -1,4 +1,5 @@
 use awint::bw;
+use pliron::r#type::TypedHandle;
 use pliron::{
     basic_block::BasicBlock,
     builtin::{
@@ -13,6 +14,7 @@ use pliron::{
     r#type::{TypeHandle, Typed},
     utils::apint::APInt,
 };
+use pliron_circt::hw::ModuleType;
 use pliron_circt::{
     hw::{
         ArrayCreateOp, ArrayGetOp, ArrayInjectOp, ArrayType, BitcastOp, ConcatOp, ConstantOp,
@@ -24,6 +26,14 @@ use pliron_circt::{
     register_all,
 };
 
+/// A module signature with inputs `in0`, `in1`, ... of `types` and no outputs
+/// (outputs are declared later with `declare_numbered_outputs`).
+fn signature(ctx: &Context, types: Vec<TypeHandle>) -> TypedHandle<ModuleType> {
+    let names: Vec<String> = (0..types.len()).map(|i| format!("in{i}")).collect();
+    let ports: Vec<(&str, TypeHandle)> = names.iter().map(String::as_str).zip(types).collect();
+    ModuleType::from_ports(ctx, &ports, &[]).unwrap()
+}
+
 fn int_attr(ctx: &mut Context, width: u32, val: u64) -> IntegerAttr {
     let ty = IntegerType::get(ctx, width, Signedness::Signless);
     IntegerAttr::new(ty, APInt::from_u64(val, bw(width as usize)))
@@ -31,7 +41,7 @@ fn int_attr(ctx: &mut Context, width: u32, val: u64) -> IntegerAttr {
 
 fn create_test_module(ctx: &mut Context, name: &str) -> (ModuleOp, Ptr<BasicBlock>) {
     let mod_name = name.try_into().unwrap();
-    let module = ModuleOp::new(ctx, mod_name, vec![]);
+    let module = ModuleOp::new(ctx, mod_name, signature(ctx, vec![]));
     let body = module.get_body(ctx);
     (module, body)
 }
@@ -46,7 +56,10 @@ fn test_hw_module_creation_and_graph_region() {
     let i32: TypeHandle = IntegerType::get(&ctx, 32, Signedness::Signless).into();
 
     let module_name = "alu".try_into().unwrap();
-    let module = ModuleOp::new(&mut ctx, module_name, vec![i32, i32, i1]);
+    let module = {
+        let sig = signature(&ctx, vec![i32, i32, i1]);
+        ModuleOp::new(&mut ctx, module_name, sig)
+    };
 
     // Check module properties
     assert_eq!(module.num_inputs(&ctx), 3);
@@ -68,6 +81,7 @@ fn test_hw_module_creation_and_graph_region() {
     output_op.get_operation().insert_at_back(body, &ctx);
 
     // Verify the entire module IR
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("hw.module should verify successfully");
 
     // Print representation
@@ -104,6 +118,8 @@ fn test_hw_wire_and_bitcast() {
     wire_op.get_operation().insert_at_back(body, &ctx);
     bitcast_op.get_operation().insert_at_back(body, &ctx);
     out_op.get_operation().insert_at_back(body, &ctx);
+
+    module.declare_numbered_outputs(&ctx).unwrap();
 
     verify_op(&module, &ctx).expect("hw.module should verify");
 }
@@ -142,6 +158,8 @@ fn test_hw_concat_and_slice() {
     concat_op.get_operation().insert_at_back(body, &ctx);
     slice_op.get_operation().insert_at_back(body, &ctx);
     out_op.get_operation().insert_at_back(body, &ctx);
+
+    module.declare_numbered_outputs(&ctx).unwrap();
 
     verify_op(&module, &ctx).expect("hw.module should verify");
 }
@@ -201,6 +219,8 @@ fn test_hw_array_operations() {
     new_elem.get_operation().insert_at_back(body, &ctx);
     arr_inject.get_operation().insert_at_back(body, &ctx);
     out_op.get_operation().insert_at_back(body, &ctx);
+
+    module.declare_numbered_outputs(&ctx).unwrap();
 
     verify_op(&module, &ctx).expect("hw.module should verify");
 }
@@ -271,6 +291,8 @@ fn test_hw_struct_operations() {
     explode.get_operation().insert_at_back(body, &ctx);
     out_op.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("hw.module should verify");
 }
 
@@ -280,11 +302,11 @@ fn test_hw_extern_module_and_instance() {
     let mut ctx = Context::new();
     register_all(&mut ctx);
 
-    let ext_name: Identifier = "pll_clk_gen".try_into().unwrap();
-    let extern_mod = ExternModuleOp::new(&mut ctx, ext_name.clone());
-    verify_op(&extern_mod, &ctx).expect("hw.module_extern should verify");
-
     let i1: TypeHandle = IntegerType::get(&ctx, 1, Signedness::Signless).into();
+    let ext_name: Identifier = "pll_clk_gen".try_into().unwrap();
+    let ext_sig = ModuleType::from_ports(&ctx, &[("ref_clk", i1)], &[("clk", i1)]).unwrap();
+    let extern_mod = ExternModuleOp::new(&mut ctx, ext_name.clone(), ext_sig);
+    verify_op(&extern_mod, &ctx).expect("hw.module_extern should verify");
     let a_clk = int_attr(&mut ctx, 1, 1);
     let clk_in = ConstantOp::new(&mut ctx, a_clk);
 
@@ -389,6 +411,8 @@ fn test_hw_union_operations() {
     union_extract.get_operation().insert_at_back(body, &ctx);
     out_op.get_operation().insert_at_back(body, &ctx);
 
+    module.declare_numbered_outputs(&ctx).unwrap();
+
     verify_op(&module, &ctx).expect("hw.module with union ops should verify");
 }
 
@@ -428,7 +452,10 @@ fn test_hw_module_ports_and_output_accessors() {
 
     let i8: TypeHandle = IntegerType::get(&ctx, 8, Signedness::Signless).into();
     let i1: TypeHandle = IntegerType::get(&ctx, 1, Signedness::Signless).into();
-    let module = ModuleOp::new(&mut ctx, "ports".try_into().unwrap(), vec![i8, i1]);
+    let module = {
+        let sig = signature(&ctx, vec![i8, i1]);
+        ModuleOp::new(&mut ctx, "ports".try_into().unwrap(), sig)
+    };
     let body = module.get_body(&ctx);
     let input = module.get_input(&ctx, 0);
     let output = OutputOp::new(&mut ctx, vec![input]);
@@ -439,6 +466,7 @@ fn test_hw_module_ports_and_output_accessors() {
     assert_eq!(module.get_input(&ctx, 1).get_type(&ctx), i1);
     assert_eq!(output.get_num_outputs(&ctx), 1);
     assert_eq!(output.get_output(&ctx, 0).get_type(&ctx), i8);
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("module ports and output should verify");
 }
 
@@ -467,6 +495,7 @@ fn test_hw_wire_identity_and_bitcast_accessors() {
     assert_eq!(wire.input(&ctx), constant.result(&ctx));
     assert_eq!(bitcast.input(&ctx), wire.result(&ctx));
     assert_eq!(bitcast.result(&ctx).get_type(&ctx), i8);
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("wire identity graph should verify");
 }
 
@@ -477,7 +506,8 @@ fn test_hw_instance_and_external_module_metadata() {
     register_all(&mut ctx);
     let i1: TypeHandle = IntegerType::get(&ctx, 1, Signedness::Signless).into();
     let name: Identifier = "clock_source".try_into().unwrap();
-    let external = ExternModuleOp::new(&mut ctx, name.clone());
+    let ext_sig = ModuleType::from_ports(&ctx, &[("enable", i1)], &[("clk", i1)]).unwrap();
+    let external = ExternModuleOp::new(&mut ctx, name.clone(), ext_sig);
     let input_attr = int_attr(&mut ctx, 1, 1);
     let input = ConstantOp::new(&mut ctx, input_attr);
     let input_result = input.result(&ctx);
@@ -532,6 +562,7 @@ fn test_hw_array_shape_and_index_operations() {
     output.get_operation().insert_at_back(body, &ctx);
     assert_eq!(get.result(&ctx).get_type(&ctx), i8);
     assert_eq!(i2, index.result(&ctx).get_type(&ctx));
+    module.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&module, &ctx).expect("array shape graph should verify");
 }
 
@@ -598,4 +629,233 @@ fn test_hw_module_type_and_printed_ir() {
     assert!(signature_text.contains("hw.module_type"));
     assert_eq!(signature.deref(&ctx).num_inputs(), 1);
     assert_eq!(signature.deref(&ctx).num_outputs(), 1);
+}
+
+// -----------------------------------------------------------------------------
+// Module signatures and instance checking (audit M3)
+// -----------------------------------------------------------------------------
+
+mod signatures {
+    use pliron::{
+        builtin::{
+            op_interfaces::{OneRegionInterface, SingleBlockRegionInterface},
+            ops::ModuleOp as TopOp,
+            types::{IntegerType, Signedness},
+        },
+        combine::Parser,
+        context::Context,
+        identifier::Identifier,
+        irfmt::parsers::spaced,
+        location::Source,
+        op::{Op, verify_op},
+        operation::Operation,
+        parsable::{State, state_stream_from_iterator},
+        printable::Printable,
+        r#type::TypeHandle,
+        value::Value,
+    };
+    use pliron_circt::{
+        hw::{self, ExternModuleOp, InstanceOp, ModuleOp, ModuleType, OutputOp},
+        register_all,
+    };
+
+    fn ctx() -> Context {
+        let mut ctx = Context::new();
+        register_all(&mut ctx);
+        ctx
+    }
+
+    fn i8(ctx: &Context) -> TypeHandle {
+        IntegerType::get(ctx, 8, Signedness::Signless).into()
+    }
+
+    fn i1(ctx: &Context) -> TypeHandle {
+        IntegerType::get(ctx, 1, Signedness::Signless).into()
+    }
+
+    /// `module @name(a: i8) -> (y: i8)` whose body is `y = a`, or, when
+    /// `callee` is given, `y = callee(a)` with `y` of the instance's claimed
+    /// result type, so only the instance itself can disagree with the callee.
+    fn passthrough(ctx: &mut Context, name: &str, callee: Option<(&str, TypeHandle)>) -> ModuleOp {
+        let t = i8(ctx);
+        let out_ty = callee.map_or(t, |(_, ty)| ty);
+        let sig = ModuleType::from_ports(ctx, &[("a", t)], &[("y", out_ty)]).unwrap();
+        let module = ModuleOp::new(ctx, name.try_into().unwrap(), sig);
+        let body = module.get_body(ctx);
+        let a = module.get_input(ctx, 0);
+        let y: Value = match callee {
+            None => a,
+            Some((callee, result_ty)) => {
+                let inst = InstanceOp::new(
+                    ctx,
+                    format!("u_{callee}").into(),
+                    Identifier::try_from(callee).unwrap().into(),
+                    vec![a],
+                    vec![result_ty],
+                );
+                inst.get_operation().insert_at_back(body, ctx);
+                inst.results(ctx)[0]
+            }
+        };
+        let out = OutputOp::new(ctx, vec![y]);
+        out.get_operation().insert_at_back(body, ctx);
+        module
+    }
+
+    #[test]
+    fn module_records_its_ports() {
+        let mut ctx = ctx();
+        let m = passthrough(&mut ctx, "top", None);
+        verify_op(&m, &ctx).unwrap();
+        let ports = m.ports(&ctx).unwrap();
+        assert_eq!(ports.inputs.len(), 1);
+        assert_eq!(ports.outputs.len(), 1);
+        assert_eq!(ports.outputs[0].name.to_string(), "y");
+    }
+
+    #[test]
+    fn output_must_match_declared_outputs() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let sig = ModuleType::from_ports(&ctx, &[("a", t)], &[("y", t), ("z", t)]).unwrap();
+        let m = ModuleOp::new(&mut ctx, "top".try_into().unwrap(), sig);
+        let a = m.get_input(&ctx, 0);
+        let out = OutputOp::new(&mut ctx, vec![a]);
+        out.get_operation().insert_at_back(m.get_body(&ctx), &ctx);
+        let err = verify_op(&m, &ctx).unwrap_err().to_string();
+        assert!(err.contains("hw.output operand count (1)"), "{err}");
+    }
+
+    #[test]
+    fn output_type_must_match_port_type() {
+        let mut ctx = ctx();
+        let (t8, t1) = (i8(&ctx), i1(&ctx));
+        let sig = ModuleType::from_ports(&ctx, &[("a", t8)], &[("y", t1)]).unwrap();
+        let m = ModuleOp::new(&mut ctx, "top".try_into().unwrap(), sig);
+        let a = m.get_input(&ctx, 0);
+        let out = OutputOp::new(&mut ctx, vec![a]);
+        out.get_operation().insert_at_back(m.get_body(&ctx), &ctx);
+        let err = verify_op(&m, &ctx).unwrap_err().to_string();
+        assert!(err.contains("port 'y'"), "{err}");
+    }
+
+    #[test]
+    fn module_must_end_with_output() {
+        let mut ctx = ctx();
+        let sig = ModuleType::from_ports(&ctx, &[], &[]).unwrap();
+        let m = ModuleOp::new(&mut ctx, "top".try_into().unwrap(), sig);
+        assert!(verify_op(&m, &ctx).is_err());
+    }
+
+    #[test]
+    fn port_names_must_be_unique() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let sig = ModuleType::from_ports(&ctx, &[("a", t)], &[("a", t)]).unwrap();
+        let m = ModuleOp::new(&mut ctx, "top".try_into().unwrap(), sig);
+        let a = m.get_input(&ctx, 0);
+        let out = OutputOp::new(&mut ctx, vec![a]);
+        out.get_operation().insert_at_back(m.get_body(&ctx), &ctx);
+        let err = verify_op(&m, &ctx).unwrap_err().to_string();
+        assert!(err.contains("duplicate port name 'a'"), "{err}");
+    }
+
+    #[test]
+    fn output_outside_a_module_is_rejected() {
+        let mut ctx = ctx();
+        let top = TopOp::new(&mut ctx, "design".try_into().unwrap());
+        let out = OutputOp::new(&mut ctx, vec![]);
+        top.append_operation(&mut ctx, out.get_operation(), 0);
+        assert!(verify_op(&out, &ctx).is_err());
+    }
+
+    #[test]
+    fn design_resolves_instances_and_externs() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let leaf = passthrough(&mut ctx, "leaf", None);
+        let top = passthrough(&mut ctx, "top", Some(("leaf", t)));
+        let sig = ModuleType::from_ports(&ctx, &[("a", t)], &[("y", t)]).unwrap();
+        let ext = ExternModuleOp::new(&mut ctx, "macro".try_into().unwrap(), sig);
+        let uses_ext = passthrough(&mut ctx, "uses_ext", Some(("macro", t)));
+        hw::validate_design(&ctx, &[leaf, top, uses_ext], &[ext]).unwrap();
+    }
+
+    #[test]
+    fn instance_result_type_must_match_callee() {
+        let mut ctx = ctx();
+        let t1 = i1(&ctx);
+        let leaf = passthrough(&mut ctx, "leaf", None);
+        // leaf returns i8, but the instance claims i1.
+        let top = passthrough(&mut ctx, "top", Some(("leaf", t1)));
+        let err = match hw::validate_modules(&ctx, &[leaf, top]) {
+            Err(e) => e.to_string(),
+            Ok(()) => String::new(),
+        };
+        assert!(
+            err.contains("hw.instance result"),
+            "accepted mismatched instance: {err}"
+        );
+    }
+
+    #[test]
+    fn unresolved_instance_is_rejected() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let top = passthrough(&mut ctx, "top", Some(("missing", t)));
+        assert!(hw::validate_modules(&ctx, &[top]).is_err());
+    }
+
+    #[test]
+    fn recursive_instantiation_is_rejected() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let a = passthrough(&mut ctx, "a", Some(("b", t)));
+        let b = passthrough(&mut ctx, "b", Some(("a", t)));
+        let err = hw::validate_modules(&ctx, &[a, b]).unwrap_err().to_string();
+        assert!(err.contains("recursive module instantiation"), "{err}");
+        let self_loop = passthrough(&mut ctx, "self_loop", Some(("self_loop", t)));
+        assert!(hw::validate_modules(&ctx, &[self_loop]).is_err());
+    }
+
+    #[test]
+    fn instance_is_checked_through_the_symbol_table() {
+        let mut ctx = ctx();
+        let (t8, t1) = (i8(&ctx), i1(&ctx));
+        let design = TopOp::new(&mut ctx, "design".try_into().unwrap());
+        let leaf = passthrough(&mut ctx, "leaf", None);
+        let good = passthrough(&mut ctx, "good", Some(("leaf", t8)));
+        design.append_operation(&mut ctx, leaf.get_operation(), 0);
+        design.append_operation(&mut ctx, good.get_operation(), 0);
+        verify_op(&design, &ctx).unwrap();
+
+        let bad = passthrough(&mut ctx, "bad", Some(("leaf", t1)));
+        design.append_operation(&mut ctx, bad.get_operation(), 0);
+        assert!(verify_op(&design, &ctx).is_err());
+    }
+
+    #[test]
+    fn signature_survives_print_and_parse() {
+        let mut ctx = ctx();
+        let m = passthrough(&mut ctx, "top", None);
+        let text = m.get_operation().disp(&ctx).to_string();
+        assert!(text.contains("hw.module_type"), "{text}");
+
+        let mut ctx2 = self::ctx();
+        let stream =
+            state_stream_from_iterator(text.chars(), State::new(&mut ctx2, Source::InMemory));
+        let (parsed, _) = spaced(Operation::top_level_parser()).parse(stream).unwrap();
+        let parsed = Operation::get_op::<ModuleOp>(parsed, &ctx2).unwrap();
+        verify_op(&parsed, &ctx2).unwrap();
+        let ports = parsed.ports(&ctx2).unwrap();
+        assert_eq!(ports.inputs[0].name.to_string(), "a");
+        assert_eq!(ports.outputs[0].name.to_string(), "y");
+    }
+
+    // Silence unused-import warnings for traits used only through methods.
+    #[allow(dead_code)]
+    fn _traits(m: &TopOp, ctx: &Context) {
+        let _ = m.get_region(ctx);
+        let _ = SingleBlockRegionInterface::get_body(m, ctx, 0);
+    }
 }
