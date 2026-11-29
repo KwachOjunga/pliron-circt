@@ -48,6 +48,7 @@ regression tests now run without `#[ignore]`:
 | **C7** | `concat`, `extract` and `replicate` are built from `APInt` shifts and ORs, with no string round trip. |
 | **C8** | Shift amounts are compared with the width in `APInt` before shifting. |
 | **M17** | `test_support` is `#[cfg(test)]`. |
+| **M11** | `comb` declares `hw`, and `sv` declares `hw` and `seq`, as feature dependencies. `hw::validation` needs `sv`. Every single-feature build passes clippy and tests (`ci/check-features.sh`, run by `pre-ci.sh` and by a CI matrix job). |
 
 API changes: the attribute accessors on `comb`, `hw`, `seq` and `sv` ops
 (`predicate`, `low_bit`, `count`, `instance_name`, `module_name`, `name`,
