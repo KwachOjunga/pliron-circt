@@ -4,7 +4,8 @@ use pliron::{
     attribute::AttributeDict,
     basic_block::BasicBlock,
     builtin::{
-        attributes::{IdentifierAttr, IntegerAttr, StringAttr},
+        attributes::{IdentifierAttr, IntegerAttr, StringAttr, TypeAttr},
+        given_names::set_block_arg_name,
         op_interfaces::{
             self, IsTerminatorInterface, IsolatedFromAboveInterface, NOpdsInterface,
             NRegionsInterface, NResultsInterface, OneRegionInterface, OneResultInterface,
@@ -22,14 +23,14 @@ use pliron::{
         parsers::spaced,
         printers::op::{region, symb_op_header},
     },
-    linked_list::ContainsLinkedList,
     location::{Located, Location},
     op::{Op, OpObj},
     operation::Operation,
     parsable::{Parsable, ParseResult, StateStream},
     printable::{self, Printable},
     result::Result,
-    r#type::{TypeHandle, Typed},
+    symbol_table::nearest_symbol_table,
+    r#type::{TypeHandle, Typed, TypedHandle},
     value::Value,
     verify_err,
 };
@@ -39,7 +40,10 @@ use crate::{
     type_class::{TypeClass, class_of, verify_all_data},
 };
 
-use super::types::{ArrayType, EnumType, InoutType, IntType, StructType, TypeAliasType, UnionType};
+use super::types::{
+    ArrayType, EnumType, InoutType, IntType, ModuleType, StructField, StructType, TypeAliasType,
+    UnionType,
+};
 
 /// Compute the total bitwidth of a hardware type, if statically known.
 pub fn compute_type_bitwidth(ctx: &Context, ty: TypeHandle) -> Option<u64> {
@@ -83,10 +87,97 @@ pub fn compute_type_bitwidth(ctx: &Context, ty: TypeHandle) -> Option<u64> {
     None
 }
 
+/// The input and output ports declared by an `hw.module` or
+/// `hw.module_extern`: `(name, type)` pairs in port order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ports {
+    pub inputs: Vec<StructField>,
+    pub outputs: Vec<StructField>,
+}
+
+/// Read the `module_type` signature of `op`, which must be an `hw.module` or
+/// `hw.module_extern`. Returns `None` for any other op.
+pub fn module_ports(ctx: &Context, op: Ptr<Operation>) -> Option<Result<Ports>> {
+    let attr = if let Some(module) = Operation::get_op::<ModuleOp>(op, ctx) {
+        module.get_attr_module_type(ctx).map(|a| a.clone())
+    } else {
+        let module = Operation::get_op::<ExternModuleOp>(op, ctx)?;
+        module.get_attr_extern_module_type(ctx).map(|a| a.clone())
+    };
+    let loc = op.deref(ctx).loc();
+    let Some(attr) = attr else {
+        return Some(verify_err!(
+            loc,
+            "module requires a module_type signature attribute"
+        ));
+    };
+    let ty: TypeHandle = attr.into();
+    let ty_ref = ty.deref(ctx);
+    let Some(sig) = ty_ref.downcast_ref::<ModuleType>() else {
+        return Some(verify_err!(
+            loc,
+            "module_type must be an !hw.module_type, found {}",
+            ty.disp(ctx)
+        ));
+    };
+    Some(Ok(Ports {
+        inputs: sig.inputs().to_vec(),
+        outputs: sig.outputs().to_vec(),
+    }))
+}
+
+/// Fail unless every port name is unique across the inputs and outputs.
+fn verify_unique_port_names(op: &Operation, ports: &Ports) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for field in ports.inputs.iter().chain(&ports.outputs) {
+        if !seen.insert(field.name.clone()) {
+            return verify_err!(op.loc(), "duplicate port name '{}'", field.name);
+        }
+    }
+    Ok(())
+}
+
+/// Fail unless `types` matches the types of `ports`, in count and order.
+fn verify_port_types(
+    op: &Operation,
+    ctx: &Context,
+    what: &str,
+    ports: &[StructField],
+    types: &[TypeHandle],
+) -> Result<()> {
+    if ports.len() != types.len() {
+        return verify_err!(
+            op.loc(),
+            "{} count ({}) does not match the {} declared ports",
+            what,
+            types.len(),
+            ports.len()
+        );
+    }
+    for (port, ty) in ports.iter().zip(types) {
+        if port.ty != *ty {
+            return verify_err!(
+                op.loc(),
+                "{} for port '{}' has type {}, but the port is declared as {}",
+                what,
+                port.name,
+                ty.disp(ctx),
+                port.ty.disp(ctx)
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Hardware module container operation.
 ///
 /// An `hw.module` contains a single [RegionKind::Graph] region with a single
 /// basic block, representing concurrent hardware wires and gates.
+///
+/// Its interface is the `module_type` attribute, an `!hw.module_type` that
+/// names and types every input and output port. The block arguments are the
+/// input ports, and the block ends with `hw.output`, which drives the output
+/// ports. Instances are checked against this signature.
 #[pliron_op(
     name = "hw.module",
     interfaces = [
@@ -97,12 +188,19 @@ pub fn compute_type_bitwidth(ctx: &Context, ty: TypeHandle) -> Option<u64> {
         NOpdsInterface<0>,
         NResultsInterface<0>,
     ],
+    attributes = (module_type: TypeAttr),
 )]
 pub struct ModuleOp;
 
 impl Verify for ModuleOp {
     fn verify(&self, ctx: &Context) -> Result<()> {
         let op = self.get_operation().deref(ctx);
+        let ports = match module_ports(ctx, self.get_operation()) {
+            Some(ports) => ports?,
+            None => return verify_err!(op.loc(), "hw.module is not a module"),
+        };
+        verify_unique_port_names(&op, &ports)?;
+
         let region = self.get_region(ctx);
         let block_ptr = match region.deref(ctx).get_entry_block() {
             Some(b) => b,
@@ -114,10 +212,19 @@ impl Verify for ModuleOp {
             }
         };
         let block = block_ptr.deref(ctx);
-        if block.get_head().is_some() && block.get_terminator(ctx).is_none() {
-            return verify_err!(op.loc(), "hw.module block must end with a terminator");
+        let arg_types: Vec<TypeHandle> = block.arguments().map(|a| a.get_type(ctx)).collect();
+        verify_port_types(
+            &op,
+            ctx,
+            "hw.module block argument",
+            &ports.inputs,
+            &arg_types,
+        )?;
+
+        match block.get_terminator(ctx) {
+            Some(term) if Operation::is_op::<OutputOp>(term, ctx) => Ok(()),
+            _ => verify_err!(op.loc(), "hw.module body must end with hw.output"),
         }
-        Ok(())
     }
 }
 
@@ -135,20 +242,94 @@ impl RegionKindInterface for ModuleOp {
 }
 
 impl ModuleOp {
-    /// Create a new `hw.module` with the specified symbol name and input port types.
+    /// Create a new `hw.module` with the given symbol name and signature.
     ///
-    /// The entry block arguments correspond to the module's input ports.
-    pub fn new(ctx: &mut Context, name: Identifier, input_types: Vec<TypeHandle>) -> Self {
+    /// The entry block gets one argument per input port, named after the
+    /// port. The caller appends the body and an `hw.output` that drives the
+    /// output ports.
+    pub fn new(ctx: &mut Context, name: Identifier, signature: TypedHandle<ModuleType>) -> Self {
+        let inputs = signature.deref(ctx).inputs().to_vec();
         let op = Operation::new(ctx, Self::get_concrete_op_info(), vec![], vec![], vec![], 1);
         let module = ModuleOp { op };
         module.set_symbol_name(ctx, name);
+        module.set_signature(ctx, signature);
 
-        // Create the single block with block arguments for inputs.
         let region = module.get_region(ctx);
-        let block = BasicBlock::new(ctx, None, input_types);
+        let block = BasicBlock::new(ctx, None, inputs.iter().map(|p| p.ty).collect());
         block.insert_at_front(region, ctx);
-
+        for (index, port) in inputs.into_iter().enumerate() {
+            set_block_arg_name(ctx, block, index, Some(port.name));
+        }
         module
+    }
+
+    /// Replace the module's signature.
+    ///
+    /// For builders that only know the output ports after the body is built.
+    /// The input ports must still match the block arguments, which the
+    /// verifier checks.
+    pub fn set_signature(&self, ctx: &Context, signature: TypedHandle<ModuleType>) {
+        let ty: TypeHandle = signature.into();
+        self.set_attr_module_type(ctx, TypeAttr::new(ty));
+    }
+
+    /// The module's declared input and output ports.
+    pub fn ports(&self, ctx: &Context) -> Result<Ports> {
+        match module_ports(ctx, self.get_operation()) {
+            Some(ports) => ports,
+            None => verify_err!(self.loc(ctx), "hw.module is not a module"),
+        }
+    }
+
+    /// Declare the output ports as `names`, with their types taken from the
+    /// operands of the body's `hw.output`, in order. The input ports are kept.
+    ///
+    /// For builders, such as a frontend, that only know the outputs once the
+    /// body is built. Fails if the body does not end with `hw.output`, if the
+    /// number of names differs from its operand count, or if a name is not a
+    /// valid identifier.
+    pub fn declare_outputs(&self, ctx: &Context, names: &[&str]) -> Result<()> {
+        let body = self.get_body(ctx);
+        let Some(term) = body.deref(ctx).get_terminator(ctx) else {
+            return verify_err!(self.loc(ctx), "hw.module body must end with hw.output");
+        };
+        if !Operation::is_op::<OutputOp>(term, ctx) {
+            return verify_err!(self.loc(ctx), "hw.module body must end with hw.output");
+        }
+        let types: Vec<TypeHandle> = term
+            .deref(ctx)
+            .operands()
+            .map(|v| v.get_type(ctx))
+            .collect();
+        if types.len() != names.len() {
+            return verify_err!(
+                self.loc(ctx),
+                "{} output names given for {} hw.output operands",
+                names.len(),
+                types.len()
+            );
+        }
+        let inputs = self.ports(ctx)?.inputs;
+        let outputs = names
+            .iter()
+            .zip(types)
+            .map(|(name, ty)| Ok(StructField::new(Identifier::try_from(*name)?, ty)))
+            .collect::<Result<Vec<_>>>()?;
+        self.set_signature(ctx, ModuleType::get(ctx, inputs, outputs));
+        Ok(())
+    }
+
+    /// [`declare_outputs`](Self::declare_outputs) with the names `out0`,
+    /// `out1`, ..., for generated modules whose outputs have no source names.
+    pub fn declare_numbered_outputs(&self, ctx: &Context) -> Result<()> {
+        let count = self
+            .get_body(ctx)
+            .deref(ctx)
+            .get_terminator(ctx)
+            .map_or(0, |t| t.deref(ctx).get_num_operands());
+        let names: Vec<String> = (0..count).map(|i| format!("out{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        self.declare_outputs(ctx, &names)
     }
 
     /// Get the body basic block of this module.
@@ -177,6 +358,13 @@ impl Printable for ModuleOp {
         f: &mut core::fmt::Formatter<'_>,
     ) -> core::fmt::Result {
         symb_op_header(self).fmt(ctx, state, f)?;
+        // The attribute dictionary carries the module_type signature, so it
+        // must be printed for the text to parse back to the same module.
+        write!(f, " ")?;
+        self.get_operation()
+            .deref(ctx)
+            .attributes
+            .fmt(ctx, state, f)?;
         write!(f, " ")?;
         region(self).fmt(ctx, state, f)?;
         Ok(())
@@ -224,7 +412,9 @@ impl Parsable for ModuleOp {
 
 /// Module output terminator operation.
 ///
-/// Connects internal SSA signals to the enclosing module's outputs.
+/// Drives the enclosing `hw.module`'s output ports, in declaration order.
+/// It must be the terminator of an `hw.module` body, and its operands must
+/// match the module's output port types.
 #[pliron_op(
     name = "hw.output",
     format,
@@ -233,8 +423,17 @@ impl Parsable for ModuleOp {
 pub struct OutputOp;
 
 impl Verify for OutputOp {
-    fn verify(&self, _ctx: &Context) -> Result<()> {
-        Ok(())
+    fn verify(&self, ctx: &Context) -> Result<()> {
+        let op = self.get_operation().deref(ctx);
+        let Some(parent) = op.get_parent_op(ctx) else {
+            return verify_err!(op.loc(), "hw.output must be inside an hw.module");
+        };
+        let Some(module) = Operation::get_op::<ModuleOp>(parent, ctx) else {
+            return verify_err!(op.loc(), "hw.output must be the terminator of an hw.module");
+        };
+        let ports = module.ports(ctx)?;
+        let types: Vec<TypeHandle> = op.operands().map(|v| v.get_type(ctx)).collect();
+        verify_port_types(&op, ctx, "hw.output operand", &ports.outputs, &types)
     }
 }
 
@@ -354,12 +553,46 @@ impl Verify for InstanceOp {
         if inst_name.as_ref().is_empty() {
             return verify_err!(op.loc(), "hw.instance instance_name cannot be empty");
         }
-        let _mod_name = match self.get_attr_module_name(ctx) {
-            Some(m) => m,
+        let mod_name: Identifier = match self.get_attr_module_name(ctx) {
+            Some(m) => m.clone().into(),
             None => return verify_err!(op.loc(), "hw.instance requires module_name attribute"),
         };
-        Ok(())
+        // When the instance sits inside a symbol table (such as a
+        // builtin.module holding the design), resolve the callee and check
+        // the connection against its signature. A standalone module has no
+        // table; `validate_design` checks those instances instead.
+        let Some(table) = nearest_symbol_table(ctx, self.get_operation()) else {
+            return Ok(());
+        };
+        let Some(callee) = table.lookup(ctx, &mod_name) else {
+            return verify_err!(
+                op.loc(),
+                "hw.instance refers to unknown module @{}",
+                mod_name
+            );
+        };
+        let ports = match module_ports(ctx, callee) {
+            Some(ports) => ports?,
+            None => {
+                return verify_err!(
+                    op.loc(),
+                    "hw.instance refers to @{}, which is not an hw.module or hw.module_extern",
+                    mod_name
+                );
+            }
+        };
+        verify_instance_ports(&op, ctx, &ports)
     }
+}
+
+/// Fail unless an instance's operands and results match the callee's ports.
+pub(crate) fn verify_instance_ports(op: &Operation, ctx: &Context, ports: &Ports) -> Result<()> {
+    let inputs: Vec<TypeHandle> = op.operands().map(|v| v.get_type(ctx)).collect();
+    verify_port_types(op, ctx, "hw.instance operand", &ports.inputs, &inputs)?;
+    let outputs: Vec<TypeHandle> = (0..op.get_num_results())
+        .map(|i| op.get_result(i).get_type(ctx))
+        .collect();
+    verify_port_types(op, ctx, "hw.instance result", &ports.outputs, &outputs)
 }
 
 impl InstanceOp {
@@ -419,6 +652,10 @@ impl InstanceOp {
 }
 
 /// External hardware module declaration operation (ASIC macro, PLL, standard cell, IP blackbox).
+///
+/// Declares a module whose body is defined elsewhere. Like `hw.module`, its
+/// interface is an `!hw.module_type` (the `extern_module_type` attribute), so instances of it are checked
+/// against the declared ports.
 #[pliron_op(
     name = "hw.module_extern",
     format,
@@ -429,22 +666,38 @@ impl InstanceOp {
         NOpdsInterface<0>,
         NResultsInterface<0>,
     ],
+    attributes = (extern_module_type: TypeAttr),
 )]
 pub struct ExternModuleOp;
 
 impl Verify for ExternModuleOp {
-    fn verify(&self, _ctx: &Context) -> Result<()> {
-        Ok(())
+    fn verify(&self, ctx: &Context) -> Result<()> {
+        let op = self.get_operation().deref(ctx);
+        let ports = match module_ports(ctx, self.get_operation()) {
+            Some(ports) => ports?,
+            None => return verify_err!(op.loc(), "hw.module_extern is not a module"),
+        };
+        verify_unique_port_names(&op, &ports)
     }
 }
 
 impl ExternModuleOp {
-    /// Create an external module declaration with symbol name.
-    pub fn new(ctx: &mut Context, name: Identifier) -> Self {
+    /// Create an external module declaration with a symbol name and signature.
+    pub fn new(ctx: &mut Context, name: Identifier, signature: TypedHandle<ModuleType>) -> Self {
         let op = Operation::new(ctx, Self::get_concrete_op_info(), vec![], vec![], vec![], 0);
         let extern_mod = ExternModuleOp { op };
         extern_mod.set_symbol_name(ctx, name);
+        let ty: TypeHandle = signature.into();
+        extern_mod.set_attr_extern_module_type(ctx, TypeAttr::new(ty));
         extern_mod
+    }
+
+    /// The module's declared input and output ports.
+    pub fn ports(&self, ctx: &Context) -> Result<Ports> {
+        match module_ports(ctx, self.get_operation()) {
+            Some(ports) => ports,
+            None => verify_err!(self.loc(ctx), "hw.module_extern is not a module"),
+        }
     }
 }
 

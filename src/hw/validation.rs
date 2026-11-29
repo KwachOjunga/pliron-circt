@@ -1,13 +1,14 @@
 //! Module-level hardware legality checks that cannot be expressed by one op.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use pliron::{
     builtin::{attributes::StringAttr, op_interfaces::SymbolOpInterface},
     context::{Context, Ptr},
+    identifier::Identifier,
     linked_list::ContainsLinkedList,
     location::Located,
-    op::verify_op,
+    op::{Op, verify_op},
     operation::Operation,
     result::Result,
     r#type::Typed,
@@ -18,7 +19,7 @@ use pliron::{
 use crate::attr_utils::required_attr;
 
 use crate::{
-    hw::ops::{InstanceOp, ModuleOp},
+    hw::ops::{ExternModuleOp, InstanceOp, ModuleOp, Ports, module_ports, verify_instance_ports},
     seq::types::{ClockType, MemoryType, ResetType},
     sv::{
         AlwaysCombOp, AlwaysFfNoResetOp, AlwaysFfOp, AssignOp, InstanceOp as SvInstanceOp,
@@ -177,23 +178,65 @@ fn unique_target(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<StringA
 
 /// Validate a collection of modules and resolve every local instance target.
 ///
-/// This is intentionally separate from `validate_module`: a single module
-/// cannot prove that an instance's referenced symbol exists elsewhere.
+/// Equivalent to [`validate_design`] with no external modules.
 pub fn validate_modules(ctx: &Context, modules: &[ModuleOp]) -> Result<()> {
-    let symbols: HashSet<_> = modules
-        .iter()
-        .map(|module| module.get_symbol_name(ctx))
-        .collect();
-    for module in modules {
+    validate_design(ctx, modules, &[])
+}
+
+/// Validate a whole design: modules with bodies plus external declarations.
+///
+/// On top of [`validate_module`] for each module, this checks what no single
+/// module can see:
+/// - every module and extern symbol is defined once;
+/// - every `hw.instance` names a module or extern in the design, and its
+///   operands and results match that callee's ports;
+/// - every `sv.instance` names a module or extern in the design;
+/// - no module instantiates itself, directly or through other modules.
+pub fn validate_design(
+    ctx: &Context,
+    modules: &[ModuleOp],
+    externs: &[ExternModuleOp],
+) -> Result<()> {
+    // Symbol name -> (op, ports, index into `modules` if it has a body).
+    let mut table: HashMap<Identifier, (Ptr<Operation>, Ports, Option<usize>)> = HashMap::new();
+    for (index, module) in modules.iter().enumerate() {
+        define(
+            ctx,
+            &mut table,
+            module.get_operation(),
+            module.get_symbol_name(ctx),
+            Some(index),
+        )?;
+    }
+    for ext in externs {
+        verify_op(ext, ctx)?;
+        define(
+            ctx,
+            &mut table,
+            ext.get_operation(),
+            ext.get_symbol_name(ctx),
+            None,
+        )?;
+    }
+
+    // callees[i] = indices of the modules (with bodies) that module i instantiates.
+    let mut callees: Vec<Vec<usize>> = vec![Vec::new(); modules.len()];
+    for (index, module) in modules.iter().enumerate() {
         validate_module(ctx, module)?;
         for op_ptr in module.get_body(ctx).deref(ctx).iter(ctx) {
-            if let Some(instance) = Operation::get_op::<InstanceOp>(op_ptr, ctx)
-                && !symbols.contains(&instance.module_name(ctx)?.into())
-            {
-                return verify_err!(
-                    op_ptr.deref(ctx).loc(),
-                    "unresolved hw.instance module reference"
-                );
+            if let Some(instance) = Operation::get_op::<InstanceOp>(op_ptr, ctx) {
+                let name: Identifier = instance.module_name(ctx)?.into();
+                let Some((_, ports, callee)) = table.get(&name) else {
+                    return verify_err!(
+                        op_ptr.deref(ctx).loc(),
+                        "unresolved hw.instance module reference @{}",
+                        name
+                    );
+                };
+                verify_instance_ports(&op_ptr.deref(ctx), ctx, ports)?;
+                if let (Some(callee), Some(edges)) = (callee, callees.get_mut(index)) {
+                    edges.push(*callee);
+                }
             }
 
             if let Some(instance) = Operation::get_op::<SvInstanceOp>(op_ptr, ctx) {
@@ -203,10 +246,7 @@ pub fn validate_modules(ctx: &Context, modules: &[ModuleOp]) -> Result<()> {
                     instance.get_attr_sv_instance_module(ctx),
                     "sv_instance_module",
                 )?;
-                if !symbols
-                    .iter()
-                    .any(|symbol| symbol.as_ref() == name.as_ref())
-                {
+                if !table.keys().any(|symbol| symbol.as_ref() == name.as_ref()) {
                     return verify_err!(
                         op_ptr.deref(ctx).loc(),
                         "unresolved sv.instance module reference"
@@ -215,5 +255,100 @@ pub fn validate_modules(ctx: &Context, modules: &[ModuleOp]) -> Result<()> {
             }
         }
     }
+
+    if let Some(cycle) = find_instance_cycle(&callees) {
+        let names: Vec<String> = cycle
+            .iter()
+            .filter_map(|&i| modules.get(i))
+            .map(|m| format!("@{}", m.get_symbol_name(ctx)))
+            .collect();
+        let loc = cycle
+            .first()
+            .and_then(|&i| modules.get(i))
+            .map(|m| m.loc(ctx))
+            .unwrap_or(pliron::location::Location::Unknown);
+        return verify_err!(
+            loc,
+            "recursive module instantiation: {}",
+            names.join(" -> ")
+        );
+    }
     Ok(())
+}
+
+/// Record a module or extern in the design's symbol table.
+fn define(
+    ctx: &Context,
+    table: &mut HashMap<Identifier, (Ptr<Operation>, Ports, Option<usize>)>,
+    op: Ptr<Operation>,
+    name: Identifier,
+    index: Option<usize>,
+) -> Result<()> {
+    let ports = match module_ports(ctx, op) {
+        Some(ports) => ports?,
+        None => return verify_err!(op.deref(ctx).loc(), "not an hw.module or hw.module_extern"),
+    };
+    if table.contains_key(&name) {
+        return verify_err!(
+            op.deref(ctx).loc(),
+            "module symbol @{} is defined more than once",
+            name
+        );
+    }
+    table.insert(name, (op, ports, index));
+    Ok(())
+}
+
+/// Find a cycle in the instance graph, returned as the modules on it with the
+/// first repeated at the end. Iterative depth-first search, so deep
+/// hierarchies cannot overflow the stack.
+fn find_instance_cycle(callees: &[Vec<usize>]) -> Option<Vec<usize>> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mark {
+        New,
+        OnPath,
+        Done,
+    }
+    let mut mark = vec![Mark::New; callees.len()];
+    for root in 0..callees.len() {
+        if mark.get(root) != Some(&Mark::New) {
+            continue;
+        }
+        // Stack of (module, index of the next callee to visit).
+        let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
+        if let Some(m) = mark.get_mut(root) {
+            *m = Mark::OnPath;
+        }
+        while let Some(&mut (node, ref mut next)) = stack.last_mut() {
+            let Some(&callee) = callees.get(node).and_then(|c| c.get(*next)) else {
+                if let Some(m) = mark.get_mut(node) {
+                    *m = Mark::Done;
+                }
+                stack.pop();
+                continue;
+            };
+            *next = next.saturating_add(1);
+            match mark.get(callee) {
+                Some(Mark::OnPath) => {
+                    let start = stack.iter().position(|&(n, _)| n == callee).unwrap_or(0);
+                    let mut cycle: Vec<usize> = stack
+                        .get(start..)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|&(n, _)| n)
+                        .collect();
+                    cycle.push(callee);
+                    return Some(cycle);
+                }
+                Some(Mark::New) => {
+                    if let Some(m) = mark.get_mut(callee) {
+                        *m = Mark::OnPath;
+                    }
+                    stack.push((callee, 0));
+                }
+                _ => {}
+            }
+        }
+    }
+    None
 }
