@@ -1,14 +1,9 @@
 use pliron::{
-    context::Context,
-    location::Located,
-    operation::Operation,
-    result::Result,
-    r#type::{TypeHandle, Typed},
-    value::Value,
+    context::Context, location::Located, operation::Operation, result::Result, r#type::Typed,
     verify_err,
 };
 
-use crate::comb::types::{get_integer_width, verify_i1, verify_integer_type};
+use crate::comb::types::{verify_i1, verify_integer_type};
 
 // -----------------------------------------------------------------------------
 // Common Verification Helpers
@@ -142,70 +137,4 @@ pub fn verify_variadic_bitwise(op: &Operation, ctx: &Context, op_name: &str) -> 
         );
     }
     Ok(())
-}
-
-pub fn assert_binary_arithmetic(ctx: &Context, args: &[Value], res_ty: TypeHandle, op_name: &str) {
-    let args_width = args
-        .iter()
-        .map(|arg| {
-            get_integer_width(ctx, arg.get_type(ctx))
-                .unwrap_or_else(|e| panic!("{op_name} {:#?} type error: {e}", arg))
-        })
-        .collect::<Vec<_>>();
-    let first_w = args_width[0];
-    for (i, arg_w) in args_width.iter().enumerate().skip(1) {
-        assert_eq!(
-            arg_w, &first_w,
-            "{op_name} operand width mismatch: arg {i} has width {arg_w}, first arg has width {first_w}"
-        );
-    }
-
-    let w_res = get_integer_width(ctx, res_ty)
-        .unwrap_or_else(|e| panic!("{op_name} result type error: {e}"));
-    assert_eq!(
-        w_res, first_w,
-        "{op_name} result width mismatch: expected width {first_w}, found {w_res}"
-    );
-}
-
-#[allow(dead_code)]
-fn assert_unary(ctx: &Context, val: Value, res_ty: TypeHandle, op_name: &str) {
-    let in_w = get_integer_width(ctx, val.get_type(ctx))
-        .unwrap_or_else(|e| panic!("{op_name} input type error: {e}"));
-    let res_w = get_integer_width(ctx, res_ty)
-        .unwrap_or_else(|e| panic!("{op_name} result type error: {e}"));
-    assert_eq!(
-        res_w, in_w,
-        "{op_name} result width mismatch: expected width {in_w}, found {res_w}"
-    );
-}
-
-#[allow(dead_code)]
-fn assert_reduction(ctx: &Context, val: Value, i1_ty: TypeHandle, op_name: &str) {
-    let _in_w = get_integer_width(ctx, val.get_type(ctx))
-        .unwrap_or_else(|e| panic!("{op_name} input type error: {e}"));
-    let res_w = get_integer_width(ctx, i1_ty)
-        .unwrap_or_else(|e| panic!("{op_name} result type error: {e}"));
-    assert_eq!(res_w, 1, "{op_name} result must be i1, found width {res_w}");
-}
-
-#[allow(dead_code)]
-fn assert_variadic_bitwise(ctx: &Context, inputs: &[Value], res_ty: TypeHandle, op_name: &str) {
-    assert!(!inputs.is_empty(), "{op_name} requires at least one input");
-    let w0 = get_integer_width(ctx, inputs[0].get_type(ctx))
-        .unwrap_or_else(|e| panic!("{op_name} input 0 type error: {e}"));
-    for (i, inp) in inputs.iter().enumerate().skip(1) {
-        let wi = get_integer_width(ctx, inp.get_type(ctx))
-            .unwrap_or_else(|e| panic!("{op_name} input {i} type error: {e}"));
-        assert_eq!(
-            wi, w0,
-            "{op_name} input {i} width ({wi}) != input 0 width ({w0})"
-        );
-    }
-    let w_res = get_integer_width(ctx, res_ty)
-        .unwrap_or_else(|e| panic!("{op_name} result type error: {e}"));
-    assert_eq!(
-        w_res, w0,
-        "{op_name} result width ({w_res}) != input width ({w0})"
-    );
 }

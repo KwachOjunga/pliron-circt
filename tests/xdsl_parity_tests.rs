@@ -74,9 +74,12 @@ fn test_xdsl_instance_port_parity() {
         vec![i32_ty, i64_ty],
     );
 
-    assert_eq!(instance.instance_name(&ctx).as_ref(), "test_instance");
     assert_eq!(
-        instance.module_name(&ctx).as_ref().as_ref(),
+        instance.instance_name(&ctx).unwrap().as_ref(),
+        "test_instance"
+    );
+    assert_eq!(
+        instance.module_name(&ctx).unwrap().as_ref().as_ref(),
         "target_module"
     );
     let results = instance.results(&ctx);

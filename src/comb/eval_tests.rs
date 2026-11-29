@@ -24,17 +24,17 @@ fn mask(w: u32) -> u128 {
     if w == 128 {
         u128::MAX
     } else {
-        (1u128 << w) - 1
+        (1u128 << w).wrapping_sub(1)
     }
 }
 
 fn sext(v: u128, w: u32) -> i128 {
-    let shift = 128 - w;
+    let shift = 128u32.wrapping_sub(w);
     ((v << shift) as i128) >> shift
 }
 
 fn sign_bit(v: u128, w: u32) -> bool {
-    (v >> (w - 1)) & 1 == 1
+    (v >> w.wrapping_sub(1)) & 1 == 1
 }
 
 fn ref_shl(a: u128, b: u128, w: u32) -> u128 {
@@ -89,7 +89,7 @@ impl Rng {
     }
 
     fn below(&mut self, n: u128) -> u128 {
-        self.value_u128() % n
+        self.value_u128().checked_rem(n).expect("n > 0")
     }
 
     fn value_u128(&mut self) -> u128 {
@@ -99,13 +99,13 @@ impl Rng {
     /// A `w`-bit value, biased toward the edges where bugs live.
     fn value(&mut self, w: u32) -> u128 {
         let m = mask(w);
-        let edge = 1u128 << (w - 1);
+        let edge = 1u128 << w.wrapping_sub(1);
         match self.next() % 8 {
             0 => 0,
             1 => 1 & m,
             2 => m,
-            3 => edge,     // most negative signed value
-            4 => edge - 1, // most positive signed value
+            3 => edge,                 // most negative signed value
+            4 => edge.wrapping_sub(1), // most positive signed value
             _ => self.value_u128() & m,
         }
     }
@@ -165,7 +165,14 @@ fn arithmetic_matches_reference() {
                 a.wrapping_mul(b) & m,
                 w,
             );
-            check("neg", w, &ins, &eval_neg(&x), 0u128.wrapping_sub(a) & m, w);
+            check(
+                "neg",
+                w,
+                &ins,
+                &eval_neg(&x).unwrap(),
+                0u128.wrapping_sub(a) & m,
+                w,
+            );
 
             if b == 0 {
                 assert_eq!(eval_divu(&x, &y), Err(EvalError::DivisionByZero));
@@ -237,9 +244,9 @@ fn bitwise_and_reductions_match_reference() {
                 w,
             );
             check("and/1", w, &ins, &eval_and(&[&x]).unwrap(), a, w);
-            check("not", w, &ins, &eval_not(&x), !a & m, w);
+            check("not", w, &ins, &eval_not(&x).unwrap(), !a & m, w);
             check("any", w, &ins, &eval_any(&x), (a != 0) as u128, 1);
-            check("all", w, &ins, &eval_all(&x), (a == m) as u128, 1);
+            check("all", w, &ins, &eval_all(&x).unwrap(), (a == m) as u128, 1);
             check(
                 "parity",
                 w,
@@ -326,7 +333,6 @@ fn shifts_match_reference_for_amounts_near_the_width() {
 }
 
 #[test]
-#[ignore = "known bug C8 (docs/soundness_audit.md): APInt shifts read the amount with to_usize(), so amounts >= 2^64 wrap and widths > 64 shift by the wrong amount"]
 fn shifts_match_reference_for_amounts_beyond_a_machine_word() {
     let mut rng = Rng(0x5_41F8);
     for w in [65, 96, 127, 128] {
@@ -367,7 +373,6 @@ fn shifts_match_reference_for_amounts_beyond_a_machine_word() {
 }
 
 #[test]
-#[ignore = "known bug C7 (docs/soundness_audit.md): concat/extract/replicate round-trip through Awi::to_string and silently return 0"]
 fn bit_structure_ops_match_reference() {
     let mut rng = Rng(0xC0_CA7);
     for wa in 1..=32u32 {
@@ -426,7 +431,6 @@ fn fold_dispatches_comb_ops() {
 }
 
 #[test]
-#[ignore = "known bug C7 (docs/soundness_audit.md): folding comb.concat returns 0"]
 fn fold_concat_on_real_ir() {
     let mut ctx = context();
     let i8t = int_ty(&ctx, 8);

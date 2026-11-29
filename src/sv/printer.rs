@@ -1,9 +1,7 @@
 //! Deterministic SystemVerilog emission for the implemented `sv` operations.
 
-use std::fmt::Write;
-
 use pliron::{
-    builtin::{op_interfaces::SymbolOpInterface, types::IntegerType},
+    builtin::{attributes::IntegerAttr, op_interfaces::SymbolOpInterface, types::IntegerType},
     common_traits::Named,
     context::Context,
     linked_list::ContainsLinkedList,
@@ -14,10 +12,11 @@ use pliron::{
     result::Result,
     r#type::Typed,
     value::Value,
-    verify_err,
+    verify_err, verify_error,
 };
 
 use crate::{
+    attr_utils::{attr_u64, required_attr},
     hw::ops::ModuleOp,
     seq::{
         ops::{CompRegOp, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp},
@@ -37,294 +36,386 @@ fn value_name(ctx: &Context, value: Value) -> String {
         .unwrap_or_else(|| value.unique_name(ctx).to_string())
 }
 
-fn render_expr(ctx: &Context, value: Value) -> String {
+/// Read an emission attribute as a `u64`, or report it.
+fn attr_value(ctx: &Context, attr: &IntegerAttr, what: &str) -> Result<u64> {
+    attr_u64(ctx, attr).ok_or_else(|| {
+        verify_error!(
+            pliron::location::Location::Unknown,
+            "SV printer: {what} does not fit in 64 bits"
+        )
+    })
+}
+
+/// `[width-1:0]` for a vector, or the empty string for a single bit.
+fn packed_range(width: u32) -> Result<String> {
+    match width {
+        0 => verify_err!(
+            pliron::location::Location::Unknown,
+            "SV printer: zero-width integer types cannot be emitted"
+        ),
+        1 => Ok(String::new()),
+        w => Ok(format!(" [{}:0]", w.saturating_sub(1))),
+    }
+}
+
+fn render_expr(ctx: &Context, value: Value) -> Result<String> {
     if let Some(defining_op) = value.defining_op() {
         if let Some(bin) = Operation::get_op::<BinaryExprOp>(defining_op, ctx) {
-            return format!(
+            return Ok(format!(
                 "{} {} {}",
-                render_expr(ctx, bin.lhs(ctx)),
-                bin.operator(ctx).as_ref(),
-                render_expr(ctx, bin.rhs(ctx))
-            );
+                render_expr(ctx, bin.lhs(ctx))?,
+                bin.operator(ctx)?.as_ref(),
+                render_expr(ctx, bin.rhs(ctx))?
+            ));
         }
         if let Some(un) = Operation::get_op::<UnaryExprOp>(defining_op, ctx) {
-            return format!(
+            return Ok(format!(
                 "{}{}",
-                un.operator(ctx).as_ref(),
-                render_expr(ctx, un.val(ctx))
-            );
+                un.operator(ctx)?.as_ref(),
+                render_expr(ctx, un.val(ctx))?
+            ));
         }
         if let Some(constant) = Operation::get_op::<ConstantExprOp>(defining_op, ctx) {
-            let val: u64 = constant.value(ctx).value().to_u64();
-            let width: u64 = constant.width(ctx).value().to_u64();
+            let val = attr_value(ctx, &constant.value(ctx)?, "sv.constant value")?;
+            let width = attr_value(ctx, &constant.width(ctx)?, "sv.constant width")?;
             if width == 32 || width == 0 {
-                return format!("{}", val);
+                return Ok(format!("{}", val));
             } else {
-                return format!("{}'d{}", width, val);
+                return Ok(format!("{}'d{}", width, val));
             }
         }
         if let Some(mux) = Operation::get_op::<MuxExprOp>(defining_op, ctx) {
-            return format!(
+            return Ok(format!(
                 "{} ? {} : {}",
-                render_expr(ctx, mux.cond(ctx)),
-                render_expr(ctx, mux.true_val(ctx)),
-                render_expr(ctx, mux.false_val(ctx))
-            );
+                render_expr(ctx, mux.cond(ctx))?,
+                render_expr(ctx, mux.true_val(ctx))?,
+                render_expr(ctx, mux.false_val(ctx))?
+            ));
         }
         if let Some(concat) = Operation::get_op::<ConcatExprOp>(defining_op, ctx) {
-            let in_strs: Vec<String> = concat
+            let in_strs = concat
                 .inputs(ctx)
                 .into_iter()
                 .map(|v| render_expr(ctx, v))
-                .collect();
-            return format!("{{{}}}", in_strs.join(", "));
+                .collect::<Result<Vec<String>>>()?;
+            return Ok(format!("{{{}}}", in_strs.join(", ")));
         }
         if let Some(slice) = Operation::get_op::<SliceExprOp>(defining_op, ctx) {
-            let low: u64 = slice.low_bit(ctx).value().to_u64();
-            let width: u64 = slice.width(ctx).value().to_u64();
+            let low = attr_value(ctx, &slice.low_bit(ctx)?, "sv.slice_expr low bit")?;
+            let width = attr_value(ctx, &slice.width(ctx)?, "sv.slice_expr width")?;
+            let base = render_expr(ctx, slice.val(ctx))?;
             if width == 1 {
-                return format!("{}[{}]", render_expr(ctx, slice.val(ctx)), low);
-            } else {
-                let high = low + width - 1;
-                return format!("{}[{}:{}]", render_expr(ctx, slice.val(ctx)), high, low);
+                return Ok(format!("{}[{}]", base, low));
             }
+            let Some(high) = low.checked_add(width).and_then(|end| end.checked_sub(1)) else {
+                return verify_err!(
+                    slice.loc(ctx),
+                    "sv.slice_expr bounds overflow: low bit {} + width {}",
+                    low,
+                    width
+                );
+            };
+            return Ok(format!("{}[{}:{}]", base, high, low));
         }
         if let Some(idx) = Operation::get_op::<IndexExprOp>(defining_op, ctx) {
-            return format!(
+            return Ok(format!(
                 "{}[{}]",
-                render_expr(ctx, idx.val(ctx)),
-                render_expr(ctx, idx.index(ctx))
-            );
+                render_expr(ctx, idx.val(ctx))?,
+                render_expr(ctx, idx.index(ctx))?
+            ));
         }
     }
-    value_name(ctx, value)
+    Ok(value_name(ctx, value))
 }
 
-fn sv_type_handle(ctx: &Context, ty: pliron::r#type::TypeHandle) -> String {
+fn sv_type_handle(ctx: &Context, ty: pliron::r#type::TypeHandle) -> Result<String> {
     let type_ref = ty.deref(ctx);
     if let Some(integer) = type_ref.downcast_ref::<IntegerType>() {
-        if integer.width() == 1 {
-            "logic".to_string()
-        } else {
-            format!("logic [{}:0]", integer.width() - 1)
-        }
+        Ok(format!("logic{}", packed_range(integer.width())?))
     } else if type_ref.downcast_ref::<ClockType>().is_some()
         || type_ref.downcast_ref::<ResetType>().is_some()
     {
-        "logic".to_string()
+        Ok("logic".to_string())
     } else {
-        ty.disp(ctx).to_string()
+        Ok(ty.disp(ctx).to_string())
     }
 }
 
-fn sv_type(ctx: &Context, value: Value) -> String {
+fn sv_type(ctx: &Context, value: Value) -> Result<String> {
     sv_type_handle(ctx, value.get_type(ctx))
 }
 
-fn sv_decl_type(ctx: &Context, value: Value, kind: &str) -> String {
+fn sv_decl_type(ctx: &Context, value: Value, kind: &str) -> Result<String> {
     let ty = value.get_type(ctx);
     if let Some(integer) = ty.deref(ctx).downcast_ref::<IntegerType>() {
-        if integer.width() == 1 {
-            kind.to_string()
-        } else {
-            format!("{} [{}:0]", kind, integer.width() - 1)
-        }
+        Ok(format!("{}{}", kind, packed_range(integer.width())?))
     } else {
-        format!("{} {}", kind, sv_type(ctx, value))
+        Ok(format!("{} {}", kind, sv_type(ctx, value)?))
     }
 }
 
-fn memory_name(ctx: &Context, value: Value) -> String {
+fn memory_name(ctx: &Context, value: Value) -> Result<String> {
     if let Some(defining_op) = value.defining_op()
         && let Some(memory) = Operation::get_op::<MemDeclOp>(defining_op, ctx)
     {
-        return memory
-            .get_attr_memory_target(ctx)
-            .expect("verified memory target")
-            .as_ref()
-            .to_owned();
+        let target = required_attr(
+            &memory,
+            ctx,
+            memory.get_attr_memory_target(ctx),
+            "memory_target",
+        )?;
+        return Ok(target.as_ref().to_owned());
     }
-    value_name(ctx, value)
+    Ok(value_name(ctx, value))
 }
 
-fn render_op(ctx: &Context, op_ptr: pliron::context::Ptr<Operation>) -> Option<String> {
+fn operand(ctx: &Context, op_ptr: pliron::context::Ptr<Operation>, index: usize) -> Value {
+    op_ptr.deref(ctx).get_operand(index)
+}
+
+fn render_op(ctx: &Context, op_ptr: pliron::context::Ptr<Operation>) -> Result<Option<String>> {
     if let Some(comb) = Operation::get_op::<AlwaysCombOp>(op_ptr, ctx) {
-        let op = comb.get_operation().deref(ctx);
-        return Some(format!(
+        let target = required_attr(&comb, ctx, comb.get_attr_comb_target(ctx), "comb_target")?;
+        return Ok(Some(format!(
             "always_comb begin\n  {} = {};\nend",
-            comb.get_attr_comb_target(ctx)
-                .expect("verified always_comb target")
-                .as_ref(),
-            render_expr(ctx, op.get_operand(0))
-        ));
+            target.as_ref(),
+            render_expr(ctx, operand(ctx, op_ptr, 0))?
+        )));
     }
     if let Some(instance) = Operation::get_op::<InstanceOp>(op_ptr, ctx) {
-        let op = instance.get_operation().deref(ctx);
-        let inputs = (0..op.get_num_operands())
-            .map(|index| render_expr(ctx, op.get_operand(index)))
-            .collect::<Vec<_>>()
+        let operands: Vec<Value> = op_ptr.deref(ctx).operands().collect();
+        let inputs = operands
+            .into_iter()
+            .map(|v| render_expr(ctx, v))
+            .collect::<Result<Vec<String>>>()?
             .join(", ");
-        return Some(format!(
+        let module = required_attr(
+            &instance,
+            ctx,
+            instance.get_attr_sv_instance_module(ctx),
+            "sv_instance_module",
+        )?;
+        let name = required_attr(
+            &instance,
+            ctx,
+            instance.get_attr_sv_instance_name(ctx),
+            "sv_instance_name",
+        )?;
+        return Ok(Some(format!(
             "{} {} ({});",
-            instance
-                .get_attr_sv_instance_module(ctx)
-                .expect("verified instance module")
-                .as_ref(),
-            instance
-                .get_attr_sv_instance_name(ctx)
-                .expect("verified instance name")
-                .as_ref(),
+            module.as_ref(),
+            name.as_ref(),
             inputs
-        ));
+        )));
     }
     if let Some(assign) = Operation::get_op::<AssignOp>(op_ptr, ctx) {
-        let op = assign.get_operation().deref(ctx);
-        let value = op.get_operand(0);
-        return Some(format!(
+        return Ok(Some(format!(
             "assign {} = {};",
-            assign.target(ctx).as_ref(),
-            render_expr(ctx, value)
-        ));
+            assign.target(ctx)?.as_ref(),
+            render_expr(ctx, operand(ctx, op_ptr, 0))?
+        )));
     }
     if let Some(bpa) = Operation::get_op::<BpaOp>(op_ptr, ctx) {
-        return Some(format!(
+        return Ok(Some(format!(
             "{} = {};",
-            bpa.target(ctx).as_ref(),
-            render_expr(ctx, bpa.value(ctx))
-        ));
+            bpa.target(ctx)?.as_ref(),
+            render_expr(ctx, bpa.value(ctx))?
+        )));
     }
     if let Some(nba) = Operation::get_op::<NbaOp>(op_ptr, ctx) {
-        return Some(format!(
+        return Ok(Some(format!(
             "{} <= {};",
-            nba.target(ctx).as_ref(),
-            render_expr(ctx, nba.value(ctx))
-        ));
+            nba.target(ctx)?.as_ref(),
+            render_expr(ctx, nba.value(ctx))?
+        )));
     }
     if let Some(declaration) = Operation::get_op::<LogicDeclOp>(op_ptr, ctx) {
-        return Some(format!(
+        let target = required_attr(
+            &declaration,
+            ctx,
+            declaration.get_attr_logic_target(ctx),
+            "logic_target",
+        )?;
+        return Ok(Some(format!(
             "{} {};",
-            sv_decl_type(ctx, declaration.result(ctx), "logic"),
-            declaration
-                .get_attr_logic_target(ctx)
-                .expect("verified logic target")
-                .as_ref()
-        ));
+            sv_decl_type(ctx, declaration.result(ctx), "logic")?,
+            target.as_ref()
+        )));
     }
     if let Some(declaration) = Operation::get_op::<WireDeclOp>(op_ptr, ctx) {
-        return Some(format!(
+        return Ok(Some(format!(
             "{} {};",
-            sv_decl_type(ctx, declaration.result(ctx), "wire"),
-            declaration.target(ctx).as_ref()
-        ));
+            sv_decl_type(ctx, declaration.result(ctx), "wire")?,
+            declaration.target(ctx)?.as_ref()
+        )));
     }
     if let Some(declaration) = Operation::get_op::<RegDeclOp>(op_ptr, ctx) {
-        return Some(format!(
+        return Ok(Some(format!(
             "{} {};",
-            sv_decl_type(ctx, declaration.result(ctx), "reg"),
-            declaration.target(ctx).as_ref()
-        ));
+            sv_decl_type(ctx, declaration.result(ctx), "reg")?,
+            declaration.target(ctx)?.as_ref()
+        )));
     }
     if let Some(memory) = Operation::get_op::<MemDeclOp>(op_ptr, ctx) {
-        let op = memory.get_operation().deref(ctx);
-        let memory_type = op.get_result(0).get_type(ctx);
+        let memory_type = op_ptr.deref(ctx).get_result(0).get_type(ctx);
         let memory_type_ref = memory_type.deref(ctx);
-        let memory_type = memory_type_ref
-            .downcast_ref::<MemoryType>()
-            .expect("verified memory declaration type");
-        let element = sv_type_handle(ctx, memory_type.element_type());
-        return Some(format!(
+        let Some(memory_type) = memory_type_ref.downcast_ref::<MemoryType>() else {
+            return verify_err!(
+                memory.loc(ctx),
+                "sv.mem_decl result must have !seq.mem type"
+            );
+        };
+        let Some(last) = memory_type.depth().checked_sub(1) else {
+            return verify_err!(memory.loc(ctx), "sv.mem_decl memory depth must be positive");
+        };
+        let element = sv_type_handle(ctx, memory_type.element_type())?;
+        let target = required_attr(
+            &memory,
+            ctx,
+            memory.get_attr_memory_target(ctx),
+            "memory_target",
+        )?;
+        return Ok(Some(format!(
             "{} {} [0:{}];",
             element,
-            memory
-                .get_attr_memory_target(ctx)
-                .expect("verified memory target")
-                .as_ref(),
-            memory_type.depth() - 1
-        ));
+            target.as_ref(),
+            last
+        )));
     }
     if let Some(read) = Operation::get_op::<MemReadOp>(op_ptr, ctx) {
-        let op = read.get_operation().deref(ctx);
-        return Some(format!(
+        let target = required_attr(
+            &read,
+            ctx,
+            read.get_attr_memory_read_target(ctx),
+            "memory_read_target",
+        )?;
+        return Ok(Some(format!(
             "always_ff @(posedge {}) begin\n  {} <= {}[{}];\nend",
-            value_name(ctx, op.get_operand(0)),
-            read.get_attr_memory_read_target(ctx)
-                .expect("verified read target")
-                .as_ref(),
-            memory_name(ctx, op.get_operand(1)),
-            render_expr(ctx, op.get_operand(2))
-        ));
+            value_name(ctx, operand(ctx, op_ptr, 0)),
+            target.as_ref(),
+            memory_name(ctx, operand(ctx, op_ptr, 1))?,
+            render_expr(ctx, operand(ctx, op_ptr, 2))?
+        )));
     }
-    if let Some(write) = Operation::get_op::<MemWriteOp>(op_ptr, ctx) {
-        let op = write.get_operation().deref(ctx);
-        return Some(format!(
+    if Operation::is_op::<MemWriteOp>(op_ptr, ctx) {
+        return Ok(Some(format!(
             "always_ff @(posedge {}) begin\n  if ({})\n    {}[{}] <= {};\nend",
-            value_name(ctx, op.get_operand(0)),
-            render_expr(ctx, op.get_operand(4)),
-            memory_name(ctx, op.get_operand(1)),
-            render_expr(ctx, op.get_operand(2)),
-            render_expr(ctx, op.get_operand(3))
-        ));
+            value_name(ctx, operand(ctx, op_ptr, 0)),
+            render_expr(ctx, operand(ctx, op_ptr, 4))?,
+            memory_name(ctx, operand(ctx, op_ptr, 1))?,
+            render_expr(ctx, operand(ctx, op_ptr, 2))?,
+            render_expr(ctx, operand(ctx, op_ptr, 3))?
+        )));
     }
     if let Some(always) = Operation::get_op::<AlwaysFfNoResetOp>(op_ptr, ctx) {
-        let op = always.get_operation().deref(ctx);
-        return Some(format!(
+        let target = required_attr(
+            &always,
+            ctx,
+            always.get_attr_ff_nr_target(ctx),
+            "ff_nr_target",
+        )?;
+        return Ok(Some(format!(
             "always_ff @(posedge {}) begin\n  {} <= {};\nend",
-            value_name(ctx, op.get_operand(0)),
-            always
-                .get_attr_ff_nr_target(ctx)
-                .expect("verified always_ff_no_reset target")
-                .as_ref(),
-            render_expr(ctx, op.get_operand(1))
-        ));
+            value_name(ctx, operand(ctx, op_ptr, 0)),
+            target.as_ref(),
+            render_expr(ctx, operand(ctx, op_ptr, 1))?
+        )));
     }
     if let Some(always) = Operation::get_op::<AlwaysFfOp>(op_ptr, ctx) {
-        let op = always.get_operation().deref(ctx);
-        let polarity = always
-            .get_attr_ff_reset_polarity(ctx)
-            .expect("verified always_ff reset polarity");
-        let async_reset = bool::from(
-            always
-                .get_attr_ff_async_reset(ctx)
-                .expect("verified always_ff reset mode")
-                .clone(),
-        );
-        let reset_name = value_name(ctx, op.get_operand(2));
-        let reset_event = if polarity.as_ref() == "active_high" {
+        let polarity = required_attr(
+            &always,
+            ctx,
+            always.get_attr_ff_reset_polarity(ctx),
+            "ff_reset_polarity",
+        )?;
+        let async_reset = bool::from(required_attr(
+            &always,
+            ctx,
+            always.get_attr_ff_async_reset(ctx),
+            "ff_async_reset",
+        )?);
+        let target = required_attr(&always, ctx, always.get_attr_ff_target(ctx), "ff_target")?;
+        let clock_name = value_name(ctx, operand(ctx, op_ptr, 0));
+        let reset_name = value_name(ctx, operand(ctx, op_ptr, 2));
+        let active_high = polarity.as_ref() == "active_high";
+        let reset_event = if active_high {
             format!("posedge {}", reset_name)
         } else {
             format!("negedge {}", reset_name)
         };
         let event = if async_reset {
-            format!(
-                "posedge {} or {}",
-                value_name(ctx, op.get_operand(0)),
-                reset_event
-            )
+            format!("posedge {} or {}", clock_name, reset_event)
         } else {
-            format!("posedge {}", value_name(ctx, op.get_operand(0)))
+            format!("posedge {}", clock_name)
         };
-        let condition = if polarity.as_ref() == "active_high" {
+        let condition = if active_high {
             reset_name
         } else {
             format!("!{}", reset_name)
         };
-        return Some(format!(
+        return Ok(Some(format!(
             "always_ff @({}) begin\n  if ({})\n    {} <= {};\n  else\n    {} <= {};\nend",
             event,
             condition,
-            always
-                .get_attr_ff_target(ctx)
-                .expect("verified always_ff target")
-                .as_ref(),
-            render_expr(ctx, op.get_operand(3)),
-            always
-                .get_attr_ff_target(ctx)
-                .expect("verified always_ff target")
-                .as_ref(),
-            render_expr(ctx, op.get_operand(1))
-        ));
+            target.as_ref(),
+            render_expr(ctx, operand(ctx, op_ptr, 3))?,
+            target.as_ref(),
+            render_expr(ctx, operand(ctx, op_ptr, 1))?
+        )));
     }
-    None
+    Ok(None)
+}
+
+/// The declaration a name-introducing op contributes: `(target, value, kind)`.
+fn declaration(
+    ctx: &Context,
+    op_ptr: pliron::context::Ptr<Operation>,
+) -> Result<Option<(String, Value, &'static str)>> {
+    let owned = |attr: pliron::builtin::attributes::StringAttr| attr.as_ref().to_string();
+    if let Some(decl) = Operation::get_op::<LogicDeclOp>(op_ptr, ctx) {
+        let target = required_attr(&decl, ctx, decl.get_attr_logic_target(ctx), "logic_target")?;
+        return Ok(Some((owned(target), decl.result(ctx), "logic")));
+    }
+    if let Some(decl) = Operation::get_op::<WireDeclOp>(op_ptr, ctx) {
+        return Ok(Some((owned(decl.target(ctx)?), decl.result(ctx), "wire")));
+    }
+    if let Some(decl) = Operation::get_op::<RegDeclOp>(op_ptr, ctx) {
+        return Ok(Some((owned(decl.target(ctx)?), decl.result(ctx), "reg")));
+    }
+    if let Some(assign) = Operation::get_op::<AssignOp>(op_ptr, ctx) {
+        return Ok(Some((
+            owned(assign.target(ctx)?),
+            operand(ctx, op_ptr, 0),
+            "wire",
+        )));
+    }
+    if let Some(always) = Operation::get_op::<AlwaysFfOp>(op_ptr, ctx) {
+        let target = required_attr(&always, ctx, always.get_attr_ff_target(ctx), "ff_target")?;
+        return Ok(Some((owned(target), operand(ctx, op_ptr, 1), "logic")));
+    }
+    if let Some(always) = Operation::get_op::<AlwaysFfNoResetOp>(op_ptr, ctx) {
+        let target = required_attr(
+            &always,
+            ctx,
+            always.get_attr_ff_nr_target(ctx),
+            "ff_nr_target",
+        )?;
+        return Ok(Some((owned(target), operand(ctx, op_ptr, 1), "logic")));
+    }
+    if let Some(read) = Operation::get_op::<MemReadOp>(op_ptr, ctx) {
+        let target = required_attr(
+            &read,
+            ctx,
+            read.get_attr_memory_read_target(ctx),
+            "memory_read_target",
+        )?;
+        return Ok(Some((owned(target), read.result(ctx), "logic")));
+    }
+    if let Some(comb) = Operation::get_op::<AlwaysCombOp>(op_ptr, ctx) {
+        let target = required_attr(&comb, ctx, comb.get_attr_comb_target(ctx), "comb_target")?;
+        return Ok(Some((owned(target), operand(ctx, op_ptr, 0), "logic")));
+    }
+    Ok(None)
 }
 
 /// Render the implemented SV operations in a verified `hw.module`.
@@ -335,129 +426,36 @@ pub fn render_module(ctx: &Context, module: &ModuleOp) -> Result<String> {
     verify_op(module, ctx)?;
     let name = module.get_symbol_name(ctx);
     let mut output = format!("module {} (\n", name);
-    for index in 0..module.num_inputs(ctx) {
+    let num_inputs = module.num_inputs(ctx);
+    for index in 0..num_inputs {
         let input = module.get_input(ctx, index);
-        let input_name = value_name(ctx, input);
-        let comma = if index + 1 == module.num_inputs(ctx) {
+        let comma = if index.saturating_add(1) == num_inputs {
             ""
         } else {
             ","
         };
-        writeln!(
-            output,
-            "  input {} {}{}",
-            sv_type(ctx, input),
-            input_name,
+        output.push_str(&format!(
+            "  input {} {}{}\n",
+            sv_type(ctx, input)?,
+            value_name(ctx, input),
             comma
-        )
-        .unwrap();
+        ));
     }
     output.push_str(");\n");
     let mut declarations = Vec::new();
     let mut declared_names = rustc_hash::FxHashSet::default();
 
-    for index in 0..module.num_inputs(ctx) {
+    for index in 0..num_inputs {
         let input = module.get_input(ctx, index);
         declared_names.insert(value_name(ctx, input));
     }
 
     let mut statements = Vec::new();
     for op_ptr in module.get_body(ctx).deref(ctx).iter(ctx) {
-        if let Some(decl) = Operation::get_op::<LogicDeclOp>(op_ptr, ctx) {
-            let target = decl
-                .get_attr_logic_target(ctx)
-                .expect("verified logic target")
-                .as_ref()
-                .to_string();
-            if declared_names.insert(target.clone()) {
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, decl.result(ctx), "logic"),
-                    target
-                ));
-            }
-        } else if let Some(decl) = Operation::get_op::<WireDeclOp>(op_ptr, ctx) {
-            let target = decl.target(ctx).as_ref().to_string();
-            if declared_names.insert(target.clone()) {
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, decl.result(ctx), "wire"),
-                    target
-                ));
-            }
-        } else if let Some(decl) = Operation::get_op::<RegDeclOp>(op_ptr, ctx) {
-            let target = decl.target(ctx).as_ref().to_string();
-            if declared_names.insert(target.clone()) {
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, decl.result(ctx), "reg"),
-                    target
-                ));
-            }
-        } else if let Some(assign) = Operation::get_op::<AssignOp>(op_ptr, ctx) {
-            let target = assign.target(ctx).as_ref().to_string();
-            if declared_names.insert(target.clone()) {
-                let op = assign.get_operation().deref(ctx);
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, op.get_operand(0), "wire"),
-                    target
-                ));
-            }
-        } else if let Some(always) = Operation::get_op::<AlwaysFfOp>(op_ptr, ctx) {
-            let target = always
-                .get_attr_ff_target(ctx)
-                .expect("verified always_ff target")
-                .as_ref()
-                .to_string();
-            if declared_names.insert(target.clone()) {
-                let op = always.get_operation().deref(ctx);
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, op.get_operand(1), "logic"),
-                    target
-                ));
-            }
-        } else if let Some(always) = Operation::get_op::<AlwaysFfNoResetOp>(op_ptr, ctx) {
-            let target = always
-                .get_attr_ff_nr_target(ctx)
-                .expect("verified always_ff_no_reset target")
-                .as_ref()
-                .to_string();
-            if declared_names.insert(target.clone()) {
-                let op = always.get_operation().deref(ctx);
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, op.get_operand(1), "logic"),
-                    target
-                ));
-            }
-        } else if let Some(read) = Operation::get_op::<MemReadOp>(op_ptr, ctx) {
-            let target = read
-                .get_attr_memory_read_target(ctx)
-                .expect("verified read target")
-                .as_ref()
-                .to_string();
-            if declared_names.insert(target.clone()) {
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, read.result(ctx), "logic"),
-                    target
-                ));
-            }
-        } else if let Some(comb) = Operation::get_op::<AlwaysCombOp>(op_ptr, ctx) {
-            let target = comb
-                .get_attr_comb_target(ctx)
-                .expect("verified comb target")
-                .as_ref()
-                .to_string();
-            if declared_names.insert(target.clone()) {
-                declarations.push(format!(
-                    "{} {};",
-                    sv_decl_type(ctx, comb.get_operation().deref(ctx).get_operand(0), "logic"),
-                    target
-                ));
-            }
+        if let Some((target, value, kind)) = declaration(ctx, op_ptr)?
+            && declared_names.insert(target.clone())
+        {
+            declarations.push(format!("{} {};", sv_decl_type(ctx, value, kind)?, target));
         }
 
         if Operation::is_op::<LogicDeclOp>(op_ptr, ctx)
@@ -467,7 +465,7 @@ pub fn render_module(ctx: &Context, module: &ModuleOp) -> Result<String> {
             continue;
         }
 
-        if let Some(statement) = render_op(ctx, op_ptr) {
+        if let Some(statement) = render_op(ctx, op_ptr)? {
             statements.push(statement);
         } else if !Operation::is_op::<crate::hw::ops::OutputOp>(op_ptr, ctx)
             && !Operation::is_op::<CompRegOp>(op_ptr, ctx)
@@ -491,10 +489,12 @@ pub fn render_module(ctx: &Context, module: &ModuleOp) -> Result<String> {
         }
     }
     for declaration in declarations {
-        writeln!(output, "{}", declaration).unwrap();
+        output.push_str(&declaration);
+        output.push('\n');
     }
     for statement in statements {
-        writeln!(output, "{}", statement).unwrap();
+        output.push_str(&statement);
+        output.push('\n');
     }
     output.push_str("endmodule\n");
     Ok(output)

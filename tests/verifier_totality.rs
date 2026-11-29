@@ -34,31 +34,7 @@ use pliron_circt::{comb, hw, register_all, seq, sv};
 /// Ops whose verifier currently panics on some malformed shape.
 /// See audit finding H1 in `docs/soundness_audit.md`. Shrink, never grow.
 const KNOWN_PANICKING_OPS: &[&str] = &[
-    // `.ok_or_else(..).unwrap()` on a missing attribute
-    "comb::ExtractOp",
-    "comb::ICmpOp",
-    "comb::ReplicateOp",
-    // `.expect(..)` on a missing attribute inside `verify`
-    "seq::FirRegOp",
-    "seq::HLMemOp",
-    "sv::AlwaysCombOp",
-    "sv::AlwaysFfNoResetOp",
-    "sv::AlwaysFfOp",
-    "sv::AssignOp",
-    "sv::BinaryExprOp",
-    "sv::BpaOp",
-    "sv::CaseOp",
-    "sv::ConstantExprOp",
-    "sv::InstanceOp",
-    "sv::LogicDeclOp",
-    "sv::MemDeclOp",
-    "sv::MemReadOp",
-    "sv::MemWriteOp",
-    "sv::NbaOp",
-    "sv::RegDeclOp",
-    "sv::SliceExprOp",
-    "sv::UnaryExprOp",
-    "sv::WireDeclOp",
+    // Empty since audit finding H1 was fixed: every verifier returns an error.
 ];
 
 type Builder = fn(&mut Context, Vec<Value>, Vec<TypeHandle>, usize) -> Ptr<Operation>;

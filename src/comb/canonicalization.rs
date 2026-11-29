@@ -25,6 +25,7 @@ use pliron::{
 };
 
 use crate::{
+    attr_utils::attr_u64,
     comb::{
         eval::{eval_neg, get_constant_value},
         ops::{AddOp, ExtractOp, MuxOp, ReplicateOp},
@@ -104,8 +105,8 @@ pub fn canonicalize_sub_to_add(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
     let rhs_const = get_constant_value(ctx, rhs)?;
 
     // Compute two's-complement negation: -C
-    let neg_c = eval_neg(&rhs_const);
-    let w = neg_c.bw() as u32;
+    let neg_c = eval_neg(&rhs_const).ok()?;
+    let w = u32::try_from(neg_c.bw()).ok()?;
     let signless_ty = IntegerType::get(ctx, w, Signedness::Signless);
     let neg_attr = IntegerAttr::new(signless_ty, neg_c);
     let new_const = ConstantOp::new(ctx, neg_attr);
@@ -139,7 +140,7 @@ pub fn canonicalize_mux(ctx: &mut Context, mux_op: MuxOp) -> Option<Value> {
     let c_true = get_constant_value(ctx, true_val);
     let c_false = get_constant_value(ctx, false_val);
     if let (Some(t_val), Some(f_val)) = (c_true, c_false) {
-        let one_bit = NonZero::new(1).unwrap();
+        let one_bit = NonZero::<usize>::MIN;
         if t_val.bw() == 1 && f_val.bw() == 1 {
             let one = APInt::uone(one_bit);
             let zero = APInt::zero(one_bit);
@@ -277,7 +278,7 @@ pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
         }
         "comb.extract" => {
             let ext = Operation::get_op::<ExtractOp>(op_ptr, ctx)?;
-            let low_bit = ext.low_bit(ctx).value().to_u64();
+            let low_bit = attr_u64(ctx, &ext.low_bit(ctx).ok()?)?;
             let in_w = ext
                 .val(ctx)
                 .get_type(ctx)
@@ -296,7 +297,8 @@ pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
         }
         "comb.replicate" => {
             let rep = Operation::get_op::<ReplicateOp>(op_ptr, ctx)?;
-            let count = rep.count(ctx).value().to_u64();
+            // A count that does not fit in 64 bits must not read as its low bits.
+            let count = attr_u64(ctx, &rep.count(ctx).ok()?)?;
             if count == 1 {
                 return Some(rep.val(ctx));
             }
@@ -311,7 +313,7 @@ pub fn canonicalize_identities(ctx: &mut Context, op_ptr: Ptr<Operation>) -> Opt
 ///
 /// Returns the number of simplifications performed.
 pub fn canonicalize_block(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<usize> {
-    let mut count = 0;
+    let mut count: usize = 0;
     let mut changed = true;
 
     while changed {
@@ -327,7 +329,7 @@ pub fn canonicalize_block(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<u
             // 1. Commutative normalization
             if canonicalize_commutative(ctx, op_ptr) {
                 changed = true;
-                count += 1;
+                count = count.saturating_add(1);
             }
 
             // 2. Identity simplifications
@@ -336,7 +338,7 @@ pub fn canonicalize_block(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<u
                 res.replace_some_uses_with(ctx, |_, _| true, &replacement);
                 Operation::erase(op_ptr, ctx);
                 changed = true;
-                count += 1;
+                count = count.saturating_add(1);
                 continue;
             }
 
@@ -348,18 +350,128 @@ pub fn canonicalize_block(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<u
                 res.replace_some_uses_with(ctx, |_, _| true, &replacement);
                 Operation::erase(op_ptr, ctx);
                 changed = true;
-                count += 1;
+                count = count.saturating_add(1);
                 continue;
             }
 
             // 4. Sub to add rewriting
             if canonicalize_sub_to_add(ctx, op_ptr).is_some() {
                 changed = true;
-                count += 1;
+                count = count.saturating_add(1);
                 continue;
             }
         }
     }
 
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Regression tests for audit findings C1, M12 and H9
+    //! (`docs/soundness_audit.md`).
+
+    use super::*;
+    use crate::{
+        comb::ops::{AndOp, MulOp, SubOp},
+        hw::ops::{OutputOp, WireOp},
+        test_support::{apint, arg, constant, context, int_ty, module},
+    };
+
+    fn append(ctx: &Context, body: Ptr<BasicBlock>, op: &impl Op) {
+        op.get_operation().insert_at_back(body, ctx);
+    }
+
+    /// C1: rewrites used to never fire because the op name had no dialect prefix.
+    #[test]
+    fn commutative_ops_move_constants_to_the_right() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (_m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let k = constant(&mut ctx, body, 8, 3);
+        let mul = MulOp::new(&mut ctx, vec![k, x], i8t);
+        append(&ctx, body, &mul);
+        assert!(canonicalize_commutative(&mut ctx, mul.get_operation()));
+        let op = mul.get_operation().deref(&ctx);
+        assert_eq!(op.get_num_operands(), 2, "swap must replace, not insert");
+        assert_eq!((op.get_operand(0), op.get_operand(1)), (x, k));
+    }
+
+    #[test]
+    fn add_of_zero_is_its_other_operand() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (_m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let zero = constant(&mut ctx, body, 8, 0);
+        let add = AddOp::new(&mut ctx, vec![x, zero], i8t);
+        append(&ctx, body, &add);
+        assert_eq!(
+            canonicalize_identities(&mut ctx, add.get_operation()),
+            Some(x)
+        );
+    }
+
+    #[test]
+    fn sub_of_a_constant_becomes_add_of_its_negation() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (_m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let k = constant(&mut ctx, body, 8, 1);
+        let sub = SubOp::new(&mut ctx, x, k, i8t);
+        append(&ctx, body, &sub);
+        let add = canonicalize_sub_to_add(&mut ctx, sub.get_operation()).expect("rewrite fires");
+        let rhs = get_constant_value(&ctx, add.rhs(&ctx)).expect("constant rhs");
+        assert_eq!(rhs, apint(8, 0xFF), "x - 1 must become x + 0xFF");
+    }
+
+    /// End to end through the block driver: `sub(x, 0)` folds away to `x`.
+    #[test]
+    fn block_driver_simplifies_and_keeps_ir_valid() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let zero = constant(&mut ctx, body, 8, 0);
+        let sub = SubOp::new(&mut ctx, x, zero, i8t);
+        append(&ctx, body, &sub);
+        let diff = sub.result(&ctx);
+        let wire = WireOp::new(&mut ctx, "keep".to_string().into(), diff);
+        append(&ctx, body, &wire);
+        let out = wire.result(&ctx);
+        let output = OutputOp::new(&mut ctx, vec![out]);
+        append(&ctx, body, &output);
+        assert!(canonicalize_block(&mut ctx, body).unwrap() > 0);
+        assert_eq!(wire.input(&ctx), x);
+        assert!(pliron::op::verify_op(&m, &ctx).is_ok());
+    }
+
+    /// M12: single-operand and/or/xor verify, so rewrites must skip them.
+    #[test]
+    fn single_operand_bitwise_ops_do_not_panic() {
+        let mut ctx = context();
+        let i8t = int_ty(&ctx, 8);
+        let (_m, body) = module(&mut ctx, "t", vec![i8t]);
+        let x = arg(&ctx, body, 0);
+        let and = AndOp::new(&mut ctx, vec![x], i8t);
+        append(&ctx, body, &and);
+        assert!(!canonicalize_commutative(&mut ctx, and.get_operation()));
+        assert_eq!(canonicalize_identities(&mut ctx, and.get_operation()), None);
+    }
+
+    /// H9: `count` is read with `to_u64()`, so 2^64 + 1 is treated as 1.
+    #[test]
+    fn replicate_count_is_not_truncated() {
+        let mut ctx = context();
+        let i4t = int_ty(&ctx, 4);
+        let (_m, body) = module(&mut ctx, "t", vec![i4t]);
+        let x = arg(&ctx, body, 0);
+        let count_ty = IntegerType::get(&ctx, 128, Signedness::Signless);
+        let count = IntegerAttr::new(count_ty, apint(128, (1u128 << 64) + 1));
+        let rep = ReplicateOp::new(&mut ctx, x, count, i4t);
+        append(&ctx, body, &rep);
+        assert_eq!(canonicalize_identities(&mut ctx, rep.get_operation()), None);
+    }
 }

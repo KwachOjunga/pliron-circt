@@ -9,7 +9,10 @@ pub mod seq;
 #[cfg(feature = "sv")]
 pub mod sv;
 
+#[cfg(test)]
 pub(crate) mod test_support;
+
+mod attr_utils;
 
 use pliron::context::Context;
 

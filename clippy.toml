@@ -1,0 +1,6 @@
+# Tests fail by panicking, so the panic-path lints in Cargo.toml's
+# [lints.clippy] apply to library code only.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
