@@ -859,3 +859,216 @@ mod signatures {
         let _ = SingleBlockRegionInterface::get_body(m, ctx, 0);
     }
 }
+
+// -----------------------------------------------------------------------------
+// Combinational cycles (audit H4, H6)
+// -----------------------------------------------------------------------------
+
+mod cycles {
+    use pliron::{
+        basic_block::BasicBlock,
+        builtin::types::{IntegerType, Signedness},
+        context::{Context, Ptr},
+        op::{Op, verify_op},
+        operation::Operation,
+        r#type::TypeHandle,
+        value::Value,
+    };
+    use pliron_circt::{
+        comb::{AddOp, NotOp},
+        hw::{ModuleOp, ModuleType, OutputOp, WireOp},
+        register_all,
+        seq::{ClockType, CompRegOp, FirRegOp, ResetType},
+        sv::BinaryExprOp,
+    };
+
+    fn ctx() -> Context {
+        let mut ctx = Context::new();
+        register_all(&mut ctx);
+        ctx
+    }
+
+    fn i8(ctx: &Context) -> TypeHandle {
+        IntegerType::get(ctx, 8, Signedness::Signless).into()
+    }
+
+    /// A module with the given inputs; `build` fills the body and returns the
+    /// values to drive as outputs.
+    fn module(
+        ctx: &mut Context,
+        inputs: &[(&str, TypeHandle)],
+        build: impl FnOnce(&mut Context, Ptr<BasicBlock>, Vec<Value>) -> Vec<Value>,
+    ) -> ModuleOp {
+        let sig = ModuleType::from_ports(ctx, inputs, &[]).unwrap();
+        let m = ModuleOp::new(ctx, "top".try_into().unwrap(), sig);
+        let body = m.get_body(ctx);
+        let args = (0..inputs.len()).map(|i| m.get_input(ctx, i)).collect();
+        let outs = build(ctx, body, args);
+        let out = OutputOp::new(ctx, outs);
+        out.get_operation().insert_at_back(body, ctx);
+        m.declare_numbered_outputs(ctx).unwrap();
+        m
+    }
+
+    fn append(ctx: &Context, body: Ptr<BasicBlock>, op: &impl Op) {
+        op.get_operation().insert_at_back(body, ctx);
+    }
+
+    /// Replace operand `index` of `op` with `value`, closing a loop.
+    fn rewire(ctx: &Context, op: &impl Op, index: usize, value: Value) {
+        Operation::replace_operand(op.get_operation(), ctx, index, value);
+    }
+
+    fn cycle_error(ctx: &Context, m: &ModuleOp) -> String {
+        match verify_op(m, ctx) {
+            Err(e) => e.to_string(),
+            Ok(()) => panic!("combinational cycle was accepted"),
+        }
+    }
+
+    #[test]
+    fn self_loop_is_rejected() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let m = module(&mut ctx, &[("x", t)], |ctx, body, a| {
+            let add = AddOp::new(ctx, vec![a[0], a[0]], t);
+            append(ctx, body, &add);
+            let sum = add.result(ctx);
+            rewire(ctx, &add, 1, sum);
+            vec![sum]
+        });
+        assert!(cycle_error(&ctx, &m).contains("combinational cycle"));
+    }
+
+    /// H6: `hw.wire` used to be missing from the list of combinational ops.
+    #[test]
+    fn loop_through_hw_wire_is_rejected() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let m = module(&mut ctx, &[("x", t)], |ctx, body, a| {
+            let add = AddOp::new(ctx, vec![a[0], a[0]], t);
+            append(ctx, body, &add);
+            let sum = add.result(ctx);
+            let wire = WireOp::new(ctx, "w".to_string().into(), sum);
+            append(ctx, body, &wire);
+            let looped = wire.result(ctx);
+            rewire(ctx, &add, 1, looped);
+            vec![looped]
+        });
+        let err = cycle_error(&ctx, &m);
+        assert!(err.contains("hw.wire") && err.contains("comb.add"), "{err}");
+    }
+
+    /// The H4 printer recursion needed a loop of `sv` expressions. The verifier
+    /// now rejects it before anything can print it.
+    #[test]
+    fn loop_of_sv_expressions_is_rejected() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let m = module(&mut ctx, &[("x", t)], |ctx, body, a| {
+            let e = BinaryExprOp::new(ctx, "+", a[0], a[0], t);
+            append(ctx, body, &e);
+            let r = e.result(ctx);
+            rewire(ctx, &e, 0, r);
+            vec![r]
+        });
+        cycle_error(&ctx, &m);
+    }
+
+    #[test]
+    fn register_breaks_the_loop() {
+        let mut ctx = ctx();
+        let (t, clk) = (i8(&ctx), ClockType::get(&ctx).into());
+        // q = reg(q + x): a counter-like feedback loop through a register.
+        let m = module(&mut ctx, &[("clk", clk), ("x", t)], |ctx, body, a| {
+            let add = AddOp::new(ctx, vec![a[1], a[1]], t);
+            append(ctx, body, &add);
+            let reg = CompRegOp::new(ctx, a[0], add.result(ctx), t);
+            append(ctx, body, &reg);
+            let q = reg.result(ctx);
+            rewire(ctx, &add, 0, q);
+            vec![q]
+        });
+        verify_op(&m, &ctx).unwrap();
+    }
+
+    /// With an asynchronous reset the reset value reaches the output while
+    /// reset is asserted, so a reset value computed from the output is a
+    /// combinational loop. With a synchronous reset it is sampled at the edge.
+    #[test]
+    fn async_reset_value_loop_is_rejected_sync_is_not() {
+        for is_async in [true, false] {
+            let mut ctx = ctx();
+            let t = i8(&ctx);
+            let clk: TypeHandle = ClockType::get(&ctx).into();
+            let rst: TypeHandle = ResetType::get(&ctx).into();
+            let m = module(
+                &mut ctx,
+                &[("clk", clk), ("rst", rst), ("d", t)],
+                |ctx, body, a| {
+                    let not = NotOp::new(ctx, a[2], t);
+                    append(ctx, body, &not);
+                    let reg = FirRegOp::new(
+                        ctx,
+                        a[0],
+                        a[2],
+                        a[1],
+                        not.result(ctx),
+                        t,
+                        is_async,
+                        "active_high",
+                    );
+                    append(ctx, body, &reg);
+                    let q = reg.result(ctx);
+                    rewire(ctx, &not, 0, q);
+                    vec![q]
+                },
+            );
+            assert_eq!(
+                verify_op(&m, &ctx).is_err(),
+                is_async,
+                "is_async_reset = {is_async}"
+            );
+        }
+    }
+
+    const DEEP: usize = 100_000;
+
+    /// H4: a deep chain used to overflow the recursive search.
+    #[test]
+    fn deep_acyclic_chain_verifies() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let m = module(&mut ctx, &[("x", t)], |ctx, body, a| {
+            let mut v = a[0];
+            for _ in 0..DEEP {
+                let not = NotOp::new(ctx, v, t);
+                append(ctx, body, &not);
+                v = not.result(ctx);
+            }
+            vec![v]
+        });
+        verify_op(&m, &ctx).unwrap();
+    }
+
+    #[test]
+    fn deep_cycle_is_found() {
+        let mut ctx = ctx();
+        let t = i8(&ctx);
+        let m = module(&mut ctx, &[("x", t)], |ctx, body, a| {
+            let first = NotOp::new(ctx, a[0], t);
+            append(ctx, body, &first);
+            let mut v = first.result(ctx);
+            for _ in 1..DEEP {
+                let not = NotOp::new(ctx, v, t);
+                append(ctx, body, &not);
+                v = not.result(ctx);
+            }
+            rewire(ctx, &first, 0, v);
+            vec![v]
+        });
+        let err = cycle_error(&ctx, &m);
+        assert!(err.contains(&format!("({DEEP} ops)")), "{err}");
+        assert!(err.len() < 1000, "message is {} bytes", err.len());
+    }
+}

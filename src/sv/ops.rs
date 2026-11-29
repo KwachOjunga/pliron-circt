@@ -1308,3 +1308,15 @@ pub(crate) fn register(ctx: &mut Context) {
     NbaOp::register(ctx);
     CaseOp::register(ctx);
 }
+
+// State boundaries (src/state_boundary.rs).
+
+use crate::state_boundary::StateBoundaryInterface;
+
+/// The read data is registered: it appears one cycle after the address.
+#[pliron::derive::op_interface_impl]
+impl StateBoundaryInterface for MemReadOp {
+    fn breaks_path(&self, _ctx: &Context, _index: usize) -> bool {
+        true
+    }
+}

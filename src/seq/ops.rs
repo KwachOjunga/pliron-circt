@@ -535,3 +535,40 @@ pub fn register(ctx: &mut Context) {
     HLMemReadOp::register(ctx);
     HLMemWriteOp::register(ctx);
 }
+
+// -----------------------------------------------------------------------------
+// State boundaries (src/state_boundary.rs)
+// -----------------------------------------------------------------------------
+
+use crate::state_boundary::StateBoundaryInterface;
+use pliron::derive::op_interface_impl;
+
+/// A register's output is its stored value, so no operand reaches the result
+/// combinationally.
+#[op_interface_impl]
+impl StateBoundaryInterface for CompRegOp {
+    fn breaks_path(&self, _ctx: &Context, _index: usize) -> bool {
+        true
+    }
+}
+
+/// With a synchronous reset every operand is sampled at the clock edge. With
+/// an asynchronous reset, the reset (operand 2) and the reset value (operand
+/// 3) reach the output while reset is asserted, so they do not break the path.
+#[op_interface_impl]
+impl StateBoundaryInterface for FirRegOp {
+    fn breaks_path(&self, ctx: &Context, index: usize) -> bool {
+        // If the attribute is missing the verifier reports it. Treating the
+        // reset as asynchronous here keeps the cycle check conservative.
+        let is_async = self.is_async_reset(ctx).unwrap_or(true);
+        !(is_async && (index == 2 || index == 3))
+    }
+}
+
+/// The read data is registered: it appears one cycle after the address.
+#[op_interface_impl]
+impl StateBoundaryInterface for HLMemReadOp {
+    fn breaks_path(&self, _ctx: &Context, _index: usize) -> bool {
+        true
+    }
+}

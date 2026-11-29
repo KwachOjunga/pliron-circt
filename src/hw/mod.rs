@@ -2,6 +2,7 @@
 //!
 //! Models modules, hierarchy, ports, and hardware types.
 
+pub mod cycles;
 pub(crate) mod ops;
 pub(crate) mod types;
 /// SV-emission legality checks; they read `seq` and `sv` ops.
