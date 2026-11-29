@@ -34,12 +34,12 @@ one step closer to that objective.
 
 | Range | Milestone | Stage |
 |---|---|---|
-| 001–007 | M1 | C. Frontend: Verilog → `hw`/`comb`/`seq`, gate G1 |
-| 008–015 | M1 | D. Synthesis: `synth` dialect, lowering, verification tools, AIGER, gate G2 |
-| 016–022 | M1 | E. Mapping and netlist: `netlist`, Liberty, ABC bridge, gate G3 |
-| 023–030 | M1 | F. Physical: toolchain image, SDC, ORFS, closure, gate G4, release |
-| 031–041 | M2 | Owning technology mapping (T0–T7) |
-| 042–054 | M3 | Industrial-scale epics (P1–P10, plus the debug SV printer) |
+| 001–008 | M1 | C. Frontend: Verilog → `hw`/`comb`/`seq`, gate G1, then fuzzing of the whole pipeline |
+| 009–016 | M1 | D. Synthesis: `synth` dialect, lowering, verification tools, AIGER, gate G2 |
+| 017–023 | M1 | E. Mapping and netlist: `netlist`, Liberty, ABC bridge, gate G3 |
+| 024–031 | M1 | F. Physical: toolchain image, SDC, ORFS, closure, gate G4, release |
+| 032–042 | M2 | Owning technology mapping (T0–T7) |
+| 043–055 | M3 | Industrial-scale epics (P1–P10, plus the debug SV printer) |
 
 Stages A (foundations) and B (core soundness) are complete.
 
@@ -55,10 +55,10 @@ state contract (constant asynchronous reset values, memory addressing and
 provenance). See the follow-up sections of
 [docs/soundness_audit.md](../docs/soundness_audit.md).
 
-**Tools arrive when they are first needed.** Until issue 013 the only external
-tool is Verilator. Issue 013 adds the small verification set (Yosys, ABC,
+**Tools arrive when they are first needed.** Until issue 014 the only external
+tool is Verilator. Issue 014 adds the small verification set (Yosys, ABC,
 `eqy`, the `sky130_fd_sc_hd` cell library). The full place-and-route image
-(about 10 GB, issue 023) is only needed from SDC generation onward, and is
+(about 10 GB, issue 024) is only needed from SDC generation onward, and is
 built in CI. Its draft is parked on branch `toolchain-pin`.
 
 **Ordering rule.** An issue depends only on lower-numbered issues, so the

@@ -1,0 +1,115 @@
+# Testing
+
+What checks exist, what each one catches, and how to run it locally.
+
+| Check | Catches | Command | When |
+|---|---|---|---|
+| Unit and integration tests | Regressions in verifiers, folding, lowering, printing | `cargo test` | Every change |
+| `pre-ci.sh` | Everything CI checks: format, clippy `-D warnings`, coverage, tests, each feature on its own | `./pre-ci.sh` | Before pushing |
+| Audit ratchet | Open soundness findings (`docs/soundness_audit.md`) | `cargo test -- --ignored` | When fixing a finding |
+| Reference designs | Behaviour of the corpus R1–R5 in Verilator | `make -C designs sim` | When touching `designs/` |
+| **Fuzzing** (cargo-fuzz) | Panics and wrong results on inputs nobody wrote a test for | `scripts/fuzz.sh <target>` | Locally, before merging verifier or `eval` changes |
+| **Mutation testing** (cargo-mutants) | Code whose bugs the tests would not notice | `scripts/mutants.sh` | Locally, after adding rules or tests |
+
+Fuzzing and mutation testing run locally only. They are not part of CI or
+`pre-ci.sh`.
+
+## Fuzzing
+
+**Requirements:** a nightly toolchain and cargo-fuzz.
+
+```bash
+cargo install cargo-fuzz
+```
+
+The fuzz targets live in `fuzz/`, a separate crate with its own workspace, so
+ordinary `cargo` commands, `pre-ci.sh` and CI never build it. It reaches
+internal APIs through the `fuzzing` feature of `pliron-circt`, which exposes
+`pliron_circt::fuzzing` (not a stable API).
+
+### Targets
+
+| Target | Property |
+|---|---|
+| `parse_verify` | Any text that parses must verify to `Ok` or to an error, never panic. Fuzzed form of `tests/verifier_totality.rs` (audit H1). Seeds in `fuzz/seeds/parse_verify/` are printed modules using `hw`, `comb`, `seq` and `sv` ops; `fuzz/dict/parse_verify.dict` holds op and type names. |
+| `eval_diff` | Every `comb` evaluator matches an independent `u128` reference model for widths 1–128, including division by zero, signed overflow, shifts at or past the width, and concat/extract/replicate. Fuzzed form of `src/comb/eval_tests.rs` (audit C7, C8). |
+
+### Running
+
+```bash
+scripts/fuzz.sh parse_verify          # 5 minutes
+scripts/fuzz.sh eval_diff 60          # 60 seconds
+scripts/fuzz.sh all 600               # each target for 10 minutes
+```
+
+The corpus that libFuzzer grows is kept in `fuzz/corpus/<target>/`
+(git-ignored). Re-running continues from it.
+
+### When the fuzzer finds a crash
+
+libFuzzer saves the input to `fuzz/artifacts/<target>/crash-<hash>` and
+prints the commands to reproduce and minimize it.
+
+1. Reproduce and minimize:
+
+   ```bash
+   cargo +nightly fuzz tmin <target> fuzz/artifacts/<target>/crash-<hash>
+   ```
+
+2. Turn the minimized input into an ordinary test in `tests/`, `#[ignore]`d
+   with the finding if the bug is not fixed yet (the audit-ratchet pattern).
+3. Fix the bug, remove the `#[ignore]`, and keep the test as a regression
+   guard.
+
+### Known upstream issue
+
+`fuzz/known-upstream/pliron-unicode-identifier` crashes pliron 0.18.0 itself,
+not this crate. pliron's identifier parser accepts any Unicode letter, but
+`Identifier::try_from` accepts only ASCII, and the parser panics on the
+mismatch (`identifier.rs:195`, "Something is wrong in our Identifier
+parser"). `parse_verify` skips non-ASCII input so that it keeps exercising
+this crate. The file is kept so the bug can be reported to pliron, and the
+filter removed once it is fixed:
+
+```bash
+cargo +nightly fuzz run parse_verify fuzz/known-upstream/pliron-unicode-identifier
+```
+
+## Mutation testing
+
+**Requirements:** cargo-mutants.
+
+```bash
+cargo install cargo-mutants
+```
+
+cargo-mutants makes one small change at a time (for example `<` to `<=`, or a
+verifier returning `Ok(())` early) and runs the tests. A change that no test
+notices **survived**: the tests do not check that code.
+
+```bash
+scripts/mutants.sh src/seq/ops.rs src/hw/ops.rs   # chosen files
+scripts/mutants.sh --diff                         # only what this branch changed
+scripts/mutants.sh                                # everything (slow, ~800 mutants)
+```
+
+Results are in `mutants.out/` (git-ignored). `mutants.out/missed.txt` lists
+the survivors. Configuration is in `.cargo/mutants.toml`: the debug SV printer
+is excluded until its open findings are fixed, and timeouts allow for the
+100,000-op cycle tests.
+
+For each survivor, either:
+
+- add a test that fails with that change, or
+- if the change really makes no difference (dead or equivalent code),
+  simplify the code, or mark the function `#[mutants::skip]` with a comment
+  saying why.
+
+Survivors in verifiers matter most: a surviving "return `Ok(())` early" means
+a rule is never tested.
+
+## Later work
+
+Further fuzz targets need parts of the project that do not exist yet
+(structured IR generation, the frontend, the IR simulator). They are tracked
+in the issue `fuzz-structured-ir` in `issues/`.
