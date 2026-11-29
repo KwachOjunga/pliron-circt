@@ -24,7 +24,10 @@ use pliron::{
 
 use super::types::{CombOpExt, verify_i1, verify_integer_type};
 use super::utils::*;
-use crate::attr_utils::{attr_u64, required};
+use crate::{
+    attr_utils::{attr_u64, required},
+    type_class::verify_data,
+};
 
 /// Comparison predicate for `comb.icmp`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1164,6 +1167,10 @@ impl Verify for MuxOp {
         let true_ty = op.get_operand(1).get_type(ctx);
         let false_ty = op.get_operand(2).get_type(ctx);
         let res_ty = op.get_result(0).get_type(ctx);
+        // Selecting a clock needs a glitch-free clock mux, and selecting a
+        // memory has no meaning: mux branches are data (docs/type_classes.md).
+        verify_data(&op, ctx, true_ty, "comb.mux true_val")?;
+        verify_data(&op, ctx, false_ty, "comb.mux false_val")?;
         if true_ty != false_ty {
             return verify_err!(
                 op.loc(),

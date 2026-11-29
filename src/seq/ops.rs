@@ -18,7 +18,7 @@ use pliron::{
 };
 
 use super::types::{ClockType, MemoryType, ResetType};
-use crate::attr_utils::required_attr;
+use crate::{attr_utils::required_attr, type_class::verify_data};
 
 fn verify_clock(op: &Operation, ctx: &Context, index: usize) -> Result<()> {
     let expected: TypeHandle = ClockType::get(ctx).into();
@@ -81,6 +81,13 @@ impl Verify for CompRegOp {
                 "seq.compreg input and result must have the same type"
             );
         }
+        // Only data is registered: not clocks, resets or memory handles.
+        verify_data(
+            &op,
+            ctx,
+            op.get_operand(1).get_type(ctx),
+            "seq.compreg input",
+        )?;
         Ok(())
     }
 }
@@ -142,6 +149,13 @@ impl Verify for FirRegOp {
                 "seq.firreg input and result must have the same type"
             );
         }
+        // Only data is registered: not clocks, resets or memory handles.
+        verify_data(
+            &op,
+            ctx,
+            op.get_operand(1).get_type(ctx),
+            "seq.firreg input",
+        )?;
         if self.get_attr_is_async_reset(ctx).is_none() {
             return verify_err!(op.loc(), "seq.firreg requires is_async_reset");
         }
@@ -300,6 +314,15 @@ impl Verify for HLMemOp {
             .is_some();
         if !memory {
             return verify_err!(op.loc(), "seq.hlmem result must have !seq.mem type");
+        }
+        let element_ty = op
+            .get_result(0)
+            .get_type(ctx)
+            .deref(ctx)
+            .downcast_ref::<MemoryType>()
+            .map(|m| m.element_type());
+        if let Some(element_ty) = element_ty {
+            verify_data(&op, ctx, element_ty, "seq.hlmem element type")?;
         }
         let Some(policy_attr) = self.get_attr_read_during_write(ctx) else {
             return verify_err!(op.loc(), "seq.hlmem requires read_during_write");
