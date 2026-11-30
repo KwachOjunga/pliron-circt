@@ -9,9 +9,8 @@ num_cpus = "1.16"
 rayon = "1.10"
 pliron-circt = { path = "../" }
 pliron.workspace =   true
-thiserror.workspace = true
-log.workspace = true
 rustc-hash.workspace = true
-awint.workspace = true
 sv-parser =  "0.13.5"
-memmap2 = "0.9.12"
+
+[dev-dependencies]
+rayon = "1.10"
