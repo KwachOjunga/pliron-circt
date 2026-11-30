@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-# members = ["v-parser"]
+members = ["v-parser"]
 
 [package]
 name = "pliron-circt"
