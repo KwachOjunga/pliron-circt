@@ -159,6 +159,10 @@ flattening, and FE303.
 
 ## 7. Narrower than the contract
 
+[v-parser/README.md](../v-parser/README.md) lists every current limitation of
+the binary, from the user's side. This section covers the ones that make it
+narrower than the contract.
+
 | Gap | Effect |
 |---|---|
 | D1 is open | A declared synchronous reset whose process keeps some registers unreset is FE412. This is the case for R3 and R5 when their `config.toml` is used. Without the declaration they import with the reset as ordinary logic, which has the same behaviour. |
