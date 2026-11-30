@@ -1,6 +1,8 @@
+//! Pass 1: the command line and `-f` file lists.
+
 use std::path::{Path, PathBuf};
 
-/// Input configuration parsed from CLI flags and filelists.
+/// Input configuration from the command line and file lists.
 #[derive(Debug, Clone)]
 pub struct CmdOptions {
     pub files: Vec<PathBuf>,
@@ -11,10 +13,7 @@ pub struct CmdOptions {
     pub lib_files: Vec<PathBuf>,
     pub top: Option<String>,
     pub threads: usize,
-    pub perf: bool,
-    pub stats: bool,
     pub single_unit: bool,
-    pub output_file: Option<PathBuf>,
 }
 
 impl Default for CmdOptions {
@@ -28,15 +27,12 @@ impl Default for CmdOptions {
             lib_files: Vec::new(),
             top: None,
             threads: num_cpus::get().min(32),
-            perf: false,
-            stats: false,
             single_unit: false,
-            output_file: None,
         }
     }
 }
 
-/// A source or library file discovered with its deterministic priority index.
+/// A source or library file, with a priority equal to its position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
     pub path: PathBuf,
@@ -44,235 +40,124 @@ pub struct FileEntry {
     pub is_library: bool,
 }
 
-/// Result of Pass 1: fully expanded, ordered file entries and preprocessor configuration.
-#[derive(Debug, Clone)]
+/// Result of pass 1: ordered files and preprocessor configuration.
+#[derive(Debug, Clone, Default)]
 pub struct Pass1Output {
     pub file_entries: Vec<FileEntry>,
     pub incdirs: Vec<PathBuf>,
     pub defines: Vec<String>,
     pub lib_dirs: Vec<PathBuf>,
-    pub lib_files: Vec<PathBuf>,
     pub top: Option<String>,
-    pub threads: usize,
-    pub perf: bool,
-    pub stats: bool,
     pub single_unit: bool,
-    pub output_file: Option<PathBuf>,
 }
 
-/// Pass 1: Command line and file list processing.
-///
-/// Expands `-f` file lists recursively, resolves relative paths, parses `+incdir+`
-/// and `+define+`, and assigns each file a deterministic priority equal to its order.
-pub fn run_pass1(options: &CmdOptions) -> std::io::Result<Pass1Output> {
-    let mut file_entries = Vec::new();
-    let mut incdirs = options.incdirs.clone();
-    let mut defines = options.defines.clone();
-    let mut lib_dirs = options.lib_dirs.clone();
-    let mut lib_files = options.lib_files.clone();
-    let mut cur_priority = 0u32;
+struct State {
+    out: Pass1Output,
+    priority: u32,
+    visited: Vec<PathBuf>,
+}
 
-    // Helper closure to process tokens from command line or file lists
-    fn process_token(
-        token: &str,
-        base_dir: &Path,
-        file_entries: &mut Vec<FileEntry>,
-        incdirs: &mut Vec<PathBuf>,
-        defines: &mut Vec<String>,
-        lib_dirs: &mut Vec<PathBuf>,
-        lib_files: &mut Vec<PathBuf>,
-        cur_priority: &mut u32,
-        visited_lists: &mut Vec<PathBuf>,
-    ) -> std::io::Result<()> {
-        let t = token.trim();
-        if t.is_empty() || t.starts_with('#') || t.starts_with("//") {
+impl State {
+    fn add_file(&mut self, path: PathBuf, is_library: bool) {
+        if self.out.file_entries.iter().any(|e| e.path == path) {
+            return;
+        }
+        self.out.file_entries.push(FileEntry {
+            path,
+            priority: self.priority,
+            is_library,
+        });
+        self.priority += 1;
+    }
+
+    /// Expand a file list. Tokens: files, `+incdir+a+b`, `+define+K=V`,
+    /// `-y dir`, `-v file`, `-f list` (nested lists are relative to the list
+    /// that names them).
+    fn expand(&mut self, list: &Path) -> std::io::Result<()> {
+        let canonical = list.canonicalize().unwrap_or_else(|_| list.to_path_buf());
+        if self.visited.contains(&canonical) {
             return Ok(());
         }
-
-        if let Some(inc) = t.strip_prefix("+incdir+") {
-            for part in inc.split('+') {
-                let p = Path::new(part);
-                let full = if p.is_relative() {
-                    base_dir.join(p)
-                } else {
-                    p.to_path_buf()
-                };
-                incdirs.push(full);
-            }
-        } else if let Some(def) = t.strip_prefix("+define+") {
-            defines.push(def.to_string());
-        } else if let Some(y) = t.strip_prefix("-y") {
-            let path_str = y.trim();
-            if !path_str.is_empty() {
-                let p = Path::new(path_str);
-                let full = if p.is_relative() {
-                    base_dir.join(p)
-                } else {
-                    p.to_path_buf()
-                };
-                lib_dirs.push(full);
-            }
-        } else if let Some(v) = t.strip_prefix("-v") {
-            let path_str = v.trim();
-            if !path_str.is_empty() {
-                let p = Path::new(path_str);
-                let full = if p.is_relative() {
-                    base_dir.join(p)
-                } else {
-                    p.to_path_buf()
-                };
-                lib_files.push(full);
-            }
-        } else if t == "-f" || t == "-F" {
-            // Next token handled in caller if separate, or flag
-        } else {
-            // Check if it's a file
+        self.visited.push(canonical);
+        let content = std::fs::read_to_string(list)?;
+        let base = list
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let rel = |t: &str| {
             let p = Path::new(t);
-            let full = if p.is_relative() {
-                base_dir.join(p)
+            if p.is_relative() {
+                base.join(p)
             } else {
                 p.to_path_buf()
-            };
-            file_entries.push(FileEntry {
-                path: full,
-                priority: *cur_priority,
-                is_library: false,
-            });
-            *cur_priority += 1;
-        }
-        Ok(())
-    }
-
-    // Helper to read and expand `-f` file list
-    fn expand_file_list(
-        list_path: &Path,
-        file_entries: &mut Vec<FileEntry>,
-        incdirs: &mut Vec<PathBuf>,
-        defines: &mut Vec<String>,
-        lib_dirs: &mut Vec<PathBuf>,
-        lib_files: &mut Vec<PathBuf>,
-        cur_priority: &mut u32,
-        visited_lists: &mut Vec<PathBuf>,
-    ) -> std::io::Result<()> {
-        let canonical = list_path
-            .canonicalize()
-            .unwrap_or_else(|_| list_path.to_path_buf());
-        if visited_lists.contains(&canonical) {
-            return Ok(()); // Avoid infinite recursion
-        }
-        visited_lists.push(canonical);
-
-        let content = std::fs::read_to_string(list_path)?;
-        let base_dir = list_path.parent().unwrap_or_else(|| Path::new("."));
-
-        let mut tokens = content.split_whitespace().peekable();
-        while let Some(tok) = tokens.next() {
-            if tok == "-f" || tok == "-F" {
-                if let Some(nested) = tokens.next() {
-                    let nested_p = Path::new(nested);
-                    let full_nested = if nested_p.is_relative() {
-                        base_dir.join(nested_p)
-                    } else {
-                        nested_p.to_path_buf()
-                    };
-                    expand_file_list(
-                        &full_nested,
-                        file_entries,
-                        incdirs,
-                        defines,
-                        lib_dirs,
-                        lib_files,
-                        cur_priority,
-                        visited_lists,
-                    )?;
+            }
+        };
+        let mut toks = content
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or(""))
+            .flat_map(|l| l.split_whitespace())
+            .filter(|t| !t.starts_with('#'))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+            .into_iter();
+        while let Some(t) = toks.next() {
+            match t.as_str() {
+                "-f" | "-F" => {
+                    if let Some(n) = toks.next() {
+                        self.expand(&rel(&n))?;
+                    }
                 }
-            } else if tok == "-y" {
-                if let Some(dir) = tokens.next() {
-                    let p = Path::new(dir);
-                    let full = if p.is_relative() {
-                        base_dir.join(p)
-                    } else {
-                        p.to_path_buf()
-                    };
-                    lib_dirs.push(full);
+                "-y" => {
+                    if let Some(d) = toks.next() {
+                        self.out.lib_dirs.push(rel(&d));
+                    }
                 }
-            } else if tok == "-v" {
-                if let Some(file) = tokens.next() {
-                    let p = Path::new(file);
-                    let full = if p.is_relative() {
-                        base_dir.join(p)
-                    } else {
-                        p.to_path_buf()
-                    };
-                    lib_files.push(full);
+                "-v" => {
+                    if let Some(f) = toks.next() {
+                        self.add_file(rel(&f), true);
+                    }
                 }
-            } else {
-                process_token(
-                    tok,
-                    base_dir,
-                    file_entries,
-                    incdirs,
-                    defines,
-                    lib_dirs,
-                    lib_files,
-                    cur_priority,
-                    visited_lists,
-                )?;
+                _ => {
+                    if let Some(inc) = t.strip_prefix("+incdir+") {
+                        for part in inc.split('+').filter(|p| !p.is_empty()) {
+                            self.out.incdirs.push(rel(part));
+                        }
+                    } else if let Some(def) = t.strip_prefix("+define+") {
+                        self.out.defines.extend(def.split('+').map(str::to_string));
+                    } else {
+                        self.add_file(rel(&t), false);
+                    }
+                }
             }
         }
-
         Ok(())
     }
+}
 
-    let mut visited = Vec::new();
-
-    // Process explicit files
-    for file in &options.files {
-        file_entries.push(FileEntry {
-            path: file.clone(),
-            priority: cur_priority,
-            is_library: false,
-        });
-        cur_priority += 1;
+/// Pass 1: expand file lists, and give each file a priority equal to its
+/// position. Command-line files come first, then file-list files, then `-v`
+/// library files.
+pub fn run_pass1(options: &CmdOptions) -> std::io::Result<Pass1Output> {
+    let mut st = State {
+        out: Pass1Output {
+            incdirs: options.incdirs.clone(),
+            defines: options.defines.clone(),
+            lib_dirs: options.lib_dirs.clone(),
+            top: options.top.clone(),
+            single_unit: options.single_unit,
+            ..Default::default()
+        },
+        priority: 0,
+        visited: Vec::new(),
+    };
+    for f in &options.files {
+        st.add_file(f.clone(), false);
     }
-
-    // Process file lists
-    for flist in &options.file_lists {
-        expand_file_list(
-            flist,
-            &mut file_entries,
-            &mut incdirs,
-            &mut defines,
-            &mut lib_dirs,
-            &mut lib_files,
-            &mut cur_priority,
-            &mut visited,
-        )?;
+    for l in &options.file_lists {
+        st.expand(l)?;
     }
-
-    // Add explicit -v library files with high priority number (lower precedence)
-    for lib_file in &options.lib_files {
-        if !file_entries.iter().any(|e| e.path == *lib_file) {
-            file_entries.push(FileEntry {
-                path: lib_file.clone(),
-                priority: cur_priority,
-                is_library: true,
-            });
-            cur_priority += 1;
-        }
+    for f in &options.lib_files {
+        st.add_file(f.clone(), true);
     }
-
-    Ok(Pass1Output {
-        file_entries,
-        incdirs,
-        defines,
-        lib_dirs,
-        lib_files,
-        top: options.top.clone(),
-        threads: options.threads.max(1),
-        perf: options.perf,
-        stats: options.stats,
-        single_unit: options.single_unit,
-        output_file: options.output_file.clone(),
-    })
+    Ok(st.out)
 }
