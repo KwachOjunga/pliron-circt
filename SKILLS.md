@@ -1,6 +1,6 @@
 ---
 name: "sv-frontend-mold-style"
-description: "Design and implement the pliron-circt SystemVerilog front-end (v-parser) as a mold-style parallel pipeline lowering SV to the hw, comb, seq and sv dialects. Use for any v-parser, SV-to-IR or front-end performance work."
+description: "Design and implement the pliron-circt SystemVerilog front-end (v-parser) as a mold-style parallel pipeline that imports SV into the hw, comb and seq dialects. Use for any v-parser, SV-to-IR or front-end performance work."
 ---
 
 # SystemVerilog front-end, built the way mold is built
@@ -8,43 +8,40 @@ description: "Design and implement the pliron-circt SystemVerilog front-end (v-p
 This skill covers work on the SystemVerilog front-end that lives in the `v-parser` crate of
 `pliron-circt`. The goal has two halves and both matter:
 
-1. Correctness: every SystemVerilog construct we accept resolves to verified IR in the
-   `hw`, `comb`, `seq` and `sv` dialects defined by `pliron-circt`, with no silent loss of meaning.
+1. Correctness: every construct we accept has exactly the meaning that
+   `docs/frontend_subset.md` gives it, as verified IR in the `hw`, `comb` and `seq` dialects,
+   and every other construct is rejected with a located FE-coded error. Nothing is dropped
+   silently.
 2. Capacity: the front-end is structured like the mold linker, so a design of thousands of
    files is ingested in a handful of flat, data-parallel passes instead of a recursive walk
    that touches one module at a time.
 
-Facts in this file were checked against `pliron-circt` at commit `bf9bcdc` (v0.2.0,
-pliron 0.18.0, sv-parser 0.13.5) and mold 3.0.0. Both projects move. When the code and this
-file disagree, the code wins, and you should say so in your report.
+Facts in this file were checked against the `bin-parser` branch (pliron 0.18.0,
+sv-parser 0.13.5) and mold 3.0.0. Both projects move. When the code and this file disagree,
+the code wins, and you should say so in your report.
 
 ## Read before you write
 
 In the repository, in this order:
 
 - `AGENTS.md`. The dialect design rules. Binding for anything that adds or changes an op.
+- `docs/frontend_subset.md`. **The language contract**: what is accepted, what it means,
+  what is rejected and with which code. Every front-end change implements part of it, and a
+  change that widens the subset updates it in the same change.
+- `docs/systemverilog_parser_specification.md`. How `v-parser` is built and where it stands
+  against the contract.
 - `docs/pliron_hardware_ir_constraints.md`. What pliron allows and forbids.
-- `docs/dialect_relationships_and_semantic_contracts.md`. Which dialect owns which question.
-- `docs/sv_dialect.md` and `docs/sv_transformations.md`. The op contracts the parser targets.
-- `docs/systemverilog_parser_specification.md` and `docs/sv_parser_migration_challenges.md`.
-  The accepted subset and the staged plan.
-- `v-parser/src/core.rs`. The current `SvModuleLowerer`.
+- `docs/seq_dialect.md`, `docs/comb_dialect.md`, `docs/type_classes.md`. The op contracts the
+  import targets.
+- `v-parser/src/`: `driver.rs` (the pipeline), `syntax.rs` (the only `sv-parser` user),
+  `elab.rs` (the language rules), `link.rs`, `graph.rs`, `passes/pass7_emit.rs`.
 
-Some of those docs are stale. They mention `src/sv/parser.rs` and `pliron-hw`, neither of
-which is where the parser lives now, and they name attributes and ops that differ from the
-code. For names, `src/*/ops.rs` is the only authority. Examples that will bite you:
-
-- The constant op is registered as `sv.constant` (Rust type `ConstantExprOp`), not `sv.constant_expr`.
-- `sv.assign` stores its target under `assign_target`. `sv.always_ff` uses `ff_target`,
-  `ff_async_reset`, `ff_reset_polarity`. Other ops follow the same prefixed pattern
-  (`logic_target`, `wire_target`, `reg_target`, `comb_target`, `ff_nr_target`, `bpa_target`,
-  `nba_target`, `case_target`, `binary_operator`, `unary_operator`, `slice_low_bit`,
-  `slice_width`, `sv_instance_name`, `sv_instance_module`).
+For names, `src/*/ops.rs` is the only authority.
 
 For mold, read `common/concurrent_map.rs`, `common/worker_local.rs`, `common/parallel.rs`,
 `common/mapped_file.rs`, `common/perf.rs`, `elf/driver.rs` and `elf/passes.rs`, plus the paper
-"mold: A Massively Parallel Linker" (arXiv 2608.23228). mold 3.0 is written in Rust on rayon,
-so its code is a direct reference, not an analogy.
+"mold: A Massively Parallel Linker". mold's code is a reference for structure, not something
+to port line by line.
 
 ## Constraints that shape the whole design
 
@@ -62,6 +59,10 @@ These are not preferences. Each one was verified in source.
 - Op names have one dialect separator. `seq.hlmem_read`, not `seq.hlmem.read`.
 - `hw.module` is a graph region. Operation order is for printing, not scheduling. Do not
   encode source order as meaning.
+- `sv-parser`'s `SyntaxTree` is not `Sync`: sharing trees across rayon tasks does not
+  compile (E0275). Convert each tree to the plain AST inside the task that parsed it.
+- `sv-parser` applies no operator precedence and has several ambiguities (a bare name parses
+  as a no-argument call, `T x;` as a user nettype net). `syntax.rs` undoes them.
 - Resolve all values, types and metadata before the mutable borrow that creates an op.
 - A constructor building an op proves nothing. Only `verify` plus `hw::validation` do.
 
@@ -83,7 +84,7 @@ The mold habits to copy:
 
 - The driver is a flat list of named passes over `Vec`s. Each pass is one `par_iter` with a
   timer around it. No pass recurses into another.
-- Inputs are memory-mapped once and leaked to `'static`, so no lifetimes thread through the
+- Inputs are read once and leaked to `'static` (mold maps them), so no lifetimes thread through the
   data structures and nothing is reference counted.
 - Things are referred to by dense `u32` ids (`FileId`, `DefId`, `ModuleId`, `ExprId`), never
   by `Rc`, `Arc` or borrowed pointers. Ids make tables shareable and results reproducible.
@@ -100,133 +101,75 @@ The mold habits to copy:
 
 ## The pipeline
 
-Keep these as separate functions in a `passes` module, called in order from the driver.
-Passes 1 to 6 never touch `Context`.
+`v-parser/src/driver.rs` runs these in order. Passes 1–6b never touch `Context`.
 
-1. **Command line.** Source files, `-f` file lists, `+incdir`, `+define`, `-y`/`-v` library
-   paths, `--top`, `--threads`. Assign each file a priority equal to its position.
-2. **Load.** Map every file (`memmap2`), leak it. Record `FileId -> (path, &'static [u8])`.
-3. **Parse, in parallel per compilation unit.** Preprocess and parse with `sv-parser`. Each
-   task owns its `SyntaxTree`. From the CST extract a `FileSummary` of plain data: the
-   definitions in the file, the names each definition references, and their byte spans.
-   Macro state crosses file boundaries only inside one compilation unit, so the default is
-   one unit per file. A single-unit mode must exist and must fall back to serial
-   preprocessing in command-line order. Never share `` `define `` state between parallel tasks.
-4. **Resolve definitions, in parallel.** Insert every definition name into a concurrent map
-   keyed by the interned name. On collision between two command-line files, report a
-   duplicate definition with both locations. Between a command-line file and a library file,
-   the command-line file wins. Decide by priority with a compare-and-swap minimum so the
-   answer never depends on timing.
-5. **Liveness.** Starting from the top modules (given, or every module nobody instantiates),
-   walk instantiation and import edges in parallel and mark what is reachable. Load library
-   files discovered on the way and loop until nothing new appears. Report unresolved names
-   here, all at once, each with its location. Drop unreachable units.
-6. **Elaborate, in parallel per module.** Turn each live module's CST into a `ModulePlan`:
-   ports (direction, width, clock/reset classification), declarations, and a flat arena of
-   statements and expressions addressed by `ExprId`, each with a resolved width, signedness
-   and span. Constant-fold ranges and parameters here. Collect diagnostics per worker.
-   A `ModulePlan` is `Send`, contains no pliron types, and describes types with a small
-   descriptor enum (`Int(u32)`, `Clock`, `Reset`, `Mem { elem, depth }`, ...).
-   Parameterised modules: key each specialisation by (module, canonical parameter values)
-   in the concurrent map, so one plan is built per distinct key.
-7. **Emit, serial, one `Context`.** Walk plans in a deterministic order (resolved priority,
-   then offset). For each module: create `hw.module` with input types, bind block arguments,
-   create all declarations, then drivers and processes, then `hw.output`. This is the only
-   pass that may import `pliron::context::Context`. Keep it a dumb translation of the plan.
-   Any decision made here is a decision that could not be parallelised or tested without a
-   context, so push it back into pass 6.
-8. **Verify and report.** Run op verification, `validate_module` on each module, and
-   `validate_modules` across the set. Sort diagnostics by (file priority, offset) and print.
+1. **Command line.** Source files, `-f` lists, `+incdir`, `+define`, `-y`/`-v`, `--top`,
+   `--config`, `--threads`. Each file gets a priority equal to its position.
+2. **Load.** Read every file once and leak it to `'static`.
+3. **Parse, in parallel per file.** Preprocess and parse with `sv-parser`, convert the CST to
+   the plain `ast` (re-parsing operator chains with IEEE precedence), report FE1xx/FE2xx/FE7xx
+   rejections, drop the CST. `--single-unit` parses serially and carries `` `define `` state.
+4. **Resolve.** One definition table; collisions are decided by priority, never by timing.
+5. **Liveness.** Choose the top (FE603), walk instantiation edges, load `-y` libraries on
+   demand, reject recursion (FE605).
+6. **Elaborate, in parallel waves.** Each (module, parameter values) specialization becomes a
+   `graph::Spec`: a dataflow graph of `comb`-equivalent ops with explicit widths, variables
+   with one driver each, registers with their reset contract, memories, instances. Each wave
+   yields the next wave's specializations; results merge in key-index order.
+6b. **Link.** Signal kinds flow up through instance ports (a port is a clock if it reaches a
+   `posedge`), design checks (FE302, FE40x), flattening with instance paths, the
+   combinational-loop check (FE303).
+7. **Emit, serial, one `Context`.** A direct translation of the flat plan: one op per node, a
+   named `hw.wire` per variable, `seq.compreg`/`seq.firreg`/`seq.hlmem*`, `hw.output`.
+8. **Verify.** `verify_op` and `validate_module`; sort diagnostics.
 
-Keep `sv-parser` behind one module (`syntax`) whose public surface is `FileSummary` and
-`ModulePlan` builders. `sv-parser` is a full IEEE 1800-2017 CST parser and will be the
-throughput ceiling. If profiling says the CST is the bottleneck, that boundary lets it be
-replaced without touching resolution, elaboration or emission.
+The pipeline stops after the first pass that reports an error.
 
-Start with ordinary crates (`rayon`, `memmap2`, `rustc-hash`, a sharded map). Hand-roll a
-mold-style fixed-size map only when a profile on a real corpus shows the map is the cost.
+## What a construct resolves to
 
-## What each construct resolves to
-
-The front-end emits `hw.module` containing `sv.*` ops, with `seq` clock and reset types on
-ports. That is what `v-parser` does today and what `docs/sv_dialect.md` describes. Raising
-`sv` processes into `seq.firreg` / `seq.compreg` and `comb.*` is a separate pass with its own
-contract, because `docs/sv_transformations.md` marks that direction as not
-semantics-preserving by default. Do not fold it into the parser unless asked.
-
-| SystemVerilog | IR | State at `bf9bcdc` |
-| --- | --- | --- |
-| ANSI module header | `hw.module`, inputs as block arguments, `hw.output` | Lowered |
-| Non-ANSI header | same, after reconciling list and body declarations | Stub that errors |
-| 1-bit `clk`/`clock`, `rst`/`reset` inputs | `!seq.clock`, `!seq.reset` | Lowered, by name heuristic |
-| `logic` / `wire` / `reg` | `sv.logic_decl` / `sv.wire_decl` / `sv.reg_decl` | Lowered |
-| Unpacked array of vectors | `sv.mem_decl` with `MemoryType` | Lowered |
-| `assign` | `sv.assign` | Lowered |
-| `always_comb` | `sv.always_comb` (`sv.bpa` for statements inside a block) | Single target, `sv.bpa` unused |
-| `always_ff` | `sv.always_ff`, `sv.always_ff_no_reset` (`sv.nba` for statements) | Single target, simple reset shape, `sv.nba` unused |
-| Binary, unary | `sv.binary_expr`, `sv.unary_expr` | Lowered |
-| `?:`, `{}`, `a[h:l]`, `a[i]` | `sv.mux_expr`, `sv.concat_expr`, `sv.slice_expr`, `sv.index_expr` | Lowered |
-| Literals | `sv.constant` | u64 only |
-| `case` | `sv.case` | Op exists, not parsed |
-| Instances | `sv.instance` (`hw.instance` is the structural form) | `sv.instance` only, target not resolved across files |
-| `typedef struct` / `enum` / `union` | `hw.struct`, `hw.enum`, `hw.union`, `hw.typealias` | Types exist, not parsed |
-| Parameters | `hw.param_decl`, `hw.param_value` | Ops exist, not parsed |
-| Packages, interfaces, generate | none yet | Needs elaboration design first |
-| Delays, `initial`, classes, system tasks | none | Reject with a located diagnostic |
-
+`docs/frontend_subset.md` is the table. The import emits `hw` + `comb` + `seq` directly:
+the `sv` dialect is the emission layer for printing SystemVerilog, not an import target.
 When a construct has no op that carries its meaning, stop and propose the op under the
-`AGENTS.md` rules. Do not approximate it with a nearby op and do not stash semantics in a
-free-form string attribute.
+`AGENTS.md` rules (decisions D1–D3 in the contract are examples). Do not approximate it with
+a nearby op and do not stash semantics in a free-form attribute.
 
 ## Rules for lowering
 
-- Two steps per module, always: register every port and declaration, then lower drivers.
-  SystemVerilog allows use before declaration and the IR needs the value to exist.
-- Clocks and resets are typed resources. The name heuristic is a fallback. An explicit
-  sensitivity list (`@(posedge x)`) is stronger evidence than a name, and both should lose
-  to an explicit user annotation.
-- Width and signedness are decided in elaboration by the IEEE 1800 sizing rules, and the
-  plan records the result on every expression. Emission never guesses a width.
-- Preserve reset polarity, sync versus async, reset priority, and blocking versus
-  non-blocking kind. These are the properties `sv_dialect.md` says must survive.
-- Track the driver of every output and every net. Multiple drivers, undriven outputs and
-  inferred latches are diagnostics, not undefined behaviour.
+- Clocks and resets are typed resources found from event controls and reset tests, and from
+  a declared synchronous reset. Never from names.
+- Width and signedness follow IEEE 1800-2017 §11.6 and §11.8, decided in elaboration. Every
+  extension and truncation is an explicit node. Emission never chooses a width.
+- Preserve reset kind, polarity and priority, and the memory read-during-write policy.
+- Every variable has one driver. Multiple drivers, undriven reads, latches and loops are
+  diagnostics.
+- The flat plan is what `sim.rs` executes. If an import change alters behaviour, the corpus
+  trace comparison (`v-parser/tests/corpus.rs`) fails.
 
 ## Diagnostics
 
-- Input can never panic the tool. No `unwrap`, `expect` or indexing on anything derived from
-  source text. `parse_number_literal` currently falls back to `0` and width `32` on a parse
-  failure and truncates to `u64`. That is a silent wrong answer and must become an error or
-  a wide `APInt`.
-- Every diagnostic carries a real location. `locate_to_loc` currently returns
-  `Location::Unknown`. Map `Locate { offset, line, len }` to `Location::SrcPos`, and keep the
-  byte span in the plan so pass 8 can sort.
-- An unsupported construct is reported as `unsupported SystemVerilog construct: <name>` with
-  its location. It is never skipped.
-- Collect and report all errors from a pass. Do not stop at the first one.
+- Every error has a stable FE code from the contract, a location in the original file, and a
+  message. Tests match the code, not the text.
+- No input may panic the tool. A construct the importer cannot handle yet is `FE100` with
+  its name. It is never skipped.
+- Report every error of a pass, sorted by (file, offset), independent of thread count.
 
 ## Testing and proof of done
 
 - `./pre-ci.sh` must pass: `cargo fmt --check`, clippy with `-D warnings` across the
   workspace, tarpaulin, and tests with `RUSTFLAGS="-D warnings"`.
-- Snapshot the printed IR with `expect-test`. One positive and one rejection test per
-  construct. `docs/hw_limitations.md` notes the suite leans toward construction, so add the
-  rejection case.
-- Determinism test: run the same design with `--threads 1` and `--threads N`, and with the
-  file order of a library directory shuffled. Printed IR and diagnostics must be identical
-  byte for byte.
-- Round trip where the printer supports it: parse, `render_module`, parse again, compare.
-- Keep a benchmark corpus (a large open design plus a synthetic many-file design) and
-  record per-pass timings before and after any change that claims a speedup. A performance
-  claim without numbers from the timers is not accepted.
-- Work one issue at a time: fix it, verify it, record the status, then move on.
+- `v-parser/tests/frontend.rs`: one rejection test per FE code, plus semantic tests.
+- `v-parser/tests/corpus.rs`: R1–R5 import and verify, and with Verilator installed, the
+  flat plan matches Verilator's trace of the original RTL on every output and cycle.
+- Determinism: diagnostics are identical with 1 and N threads.
+- Record per-pass timings (`--perf`) before and after any change that claims a speedup.
 
 ## Things not to do
 
 - Do not create ops, types or attributes from inside a rayon task.
-- Do not put `Rc`, `RefCell`, `Arc<Mutex<_>>` or pliron handles inside `FileSummary` or `ModulePlan`.
+- Do not put `Rc`, `RefCell`, `Arc<Mutex<_>>`, pliron handles or `sv-parser` nodes inside
+  the AST or the plan.
 - Do not let a `HashMap` iteration order reach output or diagnostics.
-- Do not add a recursive "lower this module, then its children" path. Children are found by
-  the liveness pass and lowered by the same flat loop.
-- Do not widen the accepted subset without updating the mapping table in
-  `docs/systemverilog_parser_specification.md` in the same change.
+- Do not decide anything in pass 7. Push it back into elaboration, where it can be tested
+  without a `Context`.
+- Do not widen the accepted subset without updating `docs/frontend_subset.md` in the same
+  change.
