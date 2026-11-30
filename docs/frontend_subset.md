@@ -9,7 +9,7 @@ Every frontend issue (002–008) implements part of this contract. An
 importer that accepts a construct that is not listed here, or gives a
 construct a different meaning, is wrong, even if the result looks plausible.
 
-Status: **draft for review**. Open decisions are listed in
+Status: **draft for review**. Implemented by `v-parser` on branch `bin-parser`. Open decisions are listed in
 [Open decisions](#open-decisions). They must be settled before the issue that
 needs them starts.
 
@@ -160,6 +160,10 @@ Code ranges:
 | FE5xx | Memories and arrays | 006 |
 | FE6xx | Elaboration and hierarchy | 003 |
 | FE7xx | Widths and literals | 002, 003 |
+
+Codes below FE100 belong to the tool rather than the language: FE001 for a
+file that cannot be read, FE002 for a syntax error from the parser, and FE003
+for emitted IR that fails a dialect verifier (an importer bug).
 
 ## Accepted constructs
 
@@ -581,7 +585,7 @@ that their tests and reasons are fixed.
 | FE101 | non-ANSI module header | `module m(a, y); input a; output y;` | `unsupported SystemVerilog construct: non-ANSI port list` | deferred; ports must be declared in the header in v1 |
 | FE102 | `inout` port | `inout wire pad` | `inout port 'pad' is not supported` | bidirectional nets have no meaning in `comb`; pads belong in `netlist` |
 | FE103 | `.*` port connection | `child u(.*);` | `unsupported SystemVerilog construct: wildcard port connection '.*'` | deferred; needs implicit-name lookup rules |
-| FE104 | `always_latch`, or an `always` with an incomplete sensitivity list | `always @(a) y = a & b;` | `incomplete sensitivity list: 'b' is read but not in the event control` | simulation and synthesis disagree on these; use `always_comb` |
+| FE104 | `always_latch`, or an `always` with a level-sensitive event list | `always @(a) y = a & b;` | `level-sensitive event list @(a): use 'always_comb' or 'always @*'` | an incomplete list means different things in simulation and synthesis; v1 rejects every level-sensitive list rather than checking completeness |
 | FE105 | an event control that mixes edges and levels, or has more than two edges | `always @(posedge clk or rst)` | `event control must be one clock edge, optionally with one reset edge` | no `seq` op has this meaning |
 | FE106 | `#` delays, `wait`, `@` inside a process, `fork` | `assign #2 y = a;` | `delay '#2' is not supported` | timing in RTL is simulation-only; the transition-system model has no delays |
 | FE107 | implicit nets: an undeclared name in a port connection or `assign` | `assign y = undeclared;` | `'undeclared' is not declared` | implicit nets hide typos; `` `default_nettype none `` behaviour is always on |
@@ -640,6 +644,7 @@ every place the policy picked a value.
 | FE409 | config `reset = "srst"`, `srst` is an internal signal | `declared reset 'srst' is not a top-level input port` |
 | FE410 | declared sync reset tested inside another `if` | `declared reset 'rst' must be tested by the outermost 'if' of the process` |
 | FE411 | config `reset_kind = "async"`, but no reset edge | `config says 'rst_n' is an asynchronous reset, but no process has it in its event control` |
+| FE412 | `if (!rst_n) y <= '0; else begin y <= a; z <= a; end` (`z` is not reset) | `register 'z' is not reset, but its process has reset 'rst_n'` (until D1 is decided) |
 
 ### FE5xx: memories and arrays
 
@@ -647,7 +652,9 @@ every place the policy picked a value.
 |---|---|---|
 | FE501 | `m[wa] <= d;` in two different `always_ff` processes | `memory 'm' is written by more than one process` |
 | FE502 | `if (rst) m[i] <= '0;` | `memory 'm' cannot be reset` |
-| FE503 | `assign q = m[ra];` with `m` written at a dynamic index | `combinational read of memory 'm' is not supported in v1` (until D2 is decided) |
+| FE503 | `assign q = m[ra];` with `m` written at a dynamic index | `memory 'm' may only be read by a nonblocking assignment of the whole word in a clocked process` (until D2 is decided) |
+| FE504 | two writes to `m` in one process | `memory 'm' is written more than once in a process; v1 supports one write port` |
+| FE505 | `q <= m[ra];` where `q` is also reset | `'q' is assigned from a memory read and is also reset; this is not supported in v1` |
 
 ### FE6xx: elaboration and hierarchy
 
@@ -700,15 +707,11 @@ need a specific rule above.
 
 ## Relationship to the parser work
 
-- The branch `bin-parser` designs `v-parser` as a parallel pipeline on the
-  `sv-parser` crate, which parses all of IEEE 1800-2017. It already follows
-  several rules from this contract: clocks and resets come from event
-  controls first and from explicit annotations over names; widths and
-  signedness are fixed during elaboration; and every unsupported construct
-  gives a located error. Two things it does today break this contract:
-  classifying `clk` / `rst` ports by name (see [Clocks](#clocks) and
-  [Resets](#resets)), and literals limited to 64 bits (FE702 and
-  arbitrary-width constants).
+- On the branch `bin-parser`, `v-parser` implements this contract as a
+  mold-style parallel pipeline on the `sv-parser` crate, and imports R1–R5.
+  Its corpus test checks the import against Verilator traces cycle by cycle.
+  [systemverilog_parser_specification.md](systemverilog_parser_specification.md)
+  describes it, including where it is narrower than this document.
 - This contract does not depend on the parser. The choice between
   `v-parser` and slang (issue 002) changes how the syntax tree is produced,
   not what it means after import.
@@ -747,7 +750,9 @@ reads `mem[rd_ptr]` only when `do_pop`, and `rdata` holds otherwise.
 `seq.hlmem_read` and a `seq.compreg` hold register selected by the delayed
 enable, or add an `enable` operand to `seq.hlmem_read`. The second keeps the
 memory abstraction and maps directly to SRAM ports, so it is preferred.
-Issue 006 decides.
+Issue 006 decides. Until then, `v-parser` implements the first option, which
+needs no `seq` change: a read port, plus a register holding the read enable
+and a register holding the other value (`<name>$rd_sel`, `<name>$rd_hold`).
 
 **D4. Initial values (needed by 007).** `initial` blocks and `$readmemh` are
 rejected (FE120), so unreset state is undefined. Some FPGA-style designs
@@ -767,3 +772,12 @@ target is an ASIC, where initial values do not exist.
 - Assertions are rejected, not lowered (FE117).
 - Latches are rejected. A `synth.latch` with its own contract may come later
   ([synth_dialect.md](synth_dialect.md)).
+- A continuous assignment must drive a whole variable (or an array element):
+  `assign y[3:0] = ...` is FE100. Procedural partial assignments are accepted.
+- A memory has at most one write per process (FE504), and a memory read must
+  be the whole right-hand side of a `<=` to a whole variable (FE503).
+- A declared synchronous reset applies to the top module's processes. In a
+  child module, the same reset is ordinary logic (same behaviour, no
+  `seq.firreg`).
+- A dynamic indexed part-select (`v[i +: 4]`) is supported on descending
+  vectors only (`[msb:lsb]` with `msb >= lsb`).
