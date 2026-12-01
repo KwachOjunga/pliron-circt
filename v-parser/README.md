@@ -34,6 +34,79 @@ cargo run -p v-parser -- [options] <files...>
 Diagnostics go to standard error, each with an FE code and `file:line:column`.
 The exit status is non-zero if there is any error.
 
+## Examples
+
+The examples are in [examples/](examples/). Run them from the repository root.
+`v-parser/tests/examples.rs` runs each one and checks what it does, so they
+stay correct.
+
+### One file: [counter](examples/counter/counter.sv)
+
+A parameterized counter with a synchronous reset. Declaring the reset makes
+`count` a `seq.firreg` with a synchronous, active-high reset:
+
+```bash
+cargo run -p v-parser -- --reset rst --reset-kind sync v-parser/examples/counter/counter.sv
+```
+
+Without `--reset rst --reset-kind sync`, it still imports. The reset is then
+ordinary logic: a `seq.compreg` with a mux in front, which behaves the same.
+
+### A project: [project](examples/project/)
+
+`top` instantiates `accumulator` (listed in [files.f](examples/project/files.f)),
+which instantiates `sat_add`. `sat_add` is not listed: it is found in the
+library directory given with `-y` and loaded only because it is used.
+
+```bash
+cargo run -p v-parser -- -f v-parser/examples/project/files.f -y v-parser/examples/project/lib --stats
+```
+
+```text
+files loaded    : 2
+definitions     : 2
+live modules    : 3
+specializations : 3
+...
+```
+
+The output is one flattened `hw.module @top`. Variables are named by
+instance path, for example `u_acc.u_add.wide`. `rst_n` is a `!seq.reset` and
+`clk` is a `!seq.clock`, inferred from how they are used. Leave out `-y` and
+the missing module is reported at the instance:
+
+```text
+error[FE604]: module 'sat_add' is not defined
+  --> v-parser/examples/project/rtl/accum.sv:15:20
+```
+
+### Rejected code: [errors](examples/errors/)
+
+```bash
+cargo run -p v-parser -- v-parser/examples/errors/rejected.sv
+```
+
+```text
+error[FE304]: inferred latch: 'y' is not assigned on every path through the process
+  --> v-parser/examples/errors/rejected.sv:17:3
+error[FE403]: falling-edge clock 'clk' is not supported in v1
+  --> v-parser/examples/errors/rejected.sv:19:23
+```
+
+Every error of a pass is reported together. The pipeline stops at the first
+pass with errors, though. In
+[parse_stage.sv](examples/errors/parse_stage.sv), `===` and `#1` are
+rejected while parsing (FE204, FE106), so its latch (FE304) is only reported
+once those are fixed.
+
+### The reference designs
+
+The corpus in [designs/](../designs/) is the larger set of examples:
+
+```bash
+cargo run -p v-parser -- --config designs/R4/config.toml designs/R4/rtl/*.sv
+```
+
 ## Limitations
 
 ### Input and output
