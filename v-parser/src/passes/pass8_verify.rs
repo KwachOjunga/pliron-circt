@@ -6,7 +6,7 @@
 
 use crate::plan::{Diagnostic, SourceSpan, codes};
 use pliron::{context::Context, op::verify_op};
-use pliron_circt::hw::{ModuleOp, validation::validate_module};
+use pliron_circt::hw::{ModuleOp, validation::validate_modules};
 
 pub struct Pass8Output {
     pub diagnostics: Vec<Diagnostic>,
@@ -15,23 +15,28 @@ pub struct Pass8Output {
 
 pub fn run_pass8(
     ctx: &Context,
-    module: Option<&ModuleOp>,
+    modules: &[ModuleOp],
     mut diagnostics: Vec<Diagnostic>,
 ) -> Pass8Output {
-    if let Some(m) = module {
+    for m in modules {
         if let Err(err) = verify_op(m, ctx) {
             diagnostics.push(Diagnostic::error(
                 codes::VERIFY.0,
                 SourceSpan::UNKNOWN,
                 format!("emitted IR does not verify: {err}"),
             ));
-        } else if let Err(err) = validate_module(ctx, m) {
-            diagnostics.push(Diagnostic::error(
-                codes::VERIFY.0,
-                SourceSpan::UNKNOWN,
-                format!("emitted module does not validate: {err}"),
-            ));
         }
+    }
+    // Each module, then the instances between them against their callees.
+    if !diagnostics.iter().any(|d| d.is_error())
+        && !modules.is_empty()
+        && let Err(err) = validate_modules(ctx, modules)
+    {
+        diagnostics.push(Diagnostic::error(
+            codes::VERIFY.0,
+            SourceSpan::UNKNOWN,
+            format!("emitted modules do not validate: {err}"),
+        ));
     }
     diagnostics.sort();
     diagnostics.dedup();

@@ -14,6 +14,8 @@ pub struct CmdOptions {
     pub top: Option<String>,
     pub threads: usize,
     pub single_unit: bool,
+    /// Emit one `hw.module` per module instead of flattening into the top.
+    pub keep_hierarchy: bool,
 }
 
 impl Default for CmdOptions {
@@ -28,6 +30,7 @@ impl Default for CmdOptions {
             top: None,
             threads: num_cpus::get().min(32),
             single_unit: false,
+            keep_hierarchy: false,
         }
     }
 }

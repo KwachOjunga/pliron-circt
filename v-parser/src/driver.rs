@@ -62,6 +62,10 @@ pub struct DriverStats {
 pub struct DriverResult {
     /// The imported top module, when there are no errors.
     pub module: Option<ModuleOp>,
+    /// Every emitted module, children before parents (the top is last). With
+    /// the default flattening this is just the top; with `keep_hierarchy`,
+    /// one module per elaborated module specialization.
+    pub modules: Vec<ModuleOp>,
     /// The flat elaborated design, before emission.
     pub flat: Option<Spec>,
     pub diagnostics: Vec<Diagnostic>,
@@ -99,12 +103,17 @@ pub fn run_pipeline(
     options: &CmdOptions,
     config: &DesignConfig,
 ) -> DriverResult {
+    let mode = if options.keep_hierarchy {
+        Emit::Hierarchical
+    } else {
+        Emit::Flat
+    };
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(options.threads.max(1))
         .build();
     match pool {
-        Ok(pool) => pool.install(|| run(ctx, Input::Options(options), config, true)),
-        Err(_) => run(ctx, Input::Options(options), config, true),
+        Ok(pool) => pool.install(|| run(ctx, Input::Options(options), config, mode)),
+        Err(_) => run(ctx, Input::Options(options), config, mode),
     }
 }
 
@@ -114,14 +123,24 @@ pub fn compile_sources(
     sources: &[(&str, &str)],
     config: &DesignConfig,
 ) -> DriverResult {
-    run(ctx, Input::Sources(sources), config, true)
+    run(ctx, Input::Sources(sources), config, Emit::Flat)
+}
+
+/// Like [`compile_sources`], but keep the hierarchy: one `hw.module` per
+/// elaborated module specialization, connected by `hw.instance`.
+pub fn compile_sources_hierarchical(
+    ctx: &mut Context,
+    sources: &[(&str, &str)],
+    config: &DesignConfig,
+) -> DriverResult {
+    run(ctx, Input::Sources(sources), config, Emit::Hierarchical)
 }
 
 /// Run passes 1–6b on in-memory sources, without a `Context`: the flat plan
 /// and the diagnostics.
 pub fn elaborate_sources(sources: &[(&str, &str)], config: &DesignConfig) -> DriverResult {
     let mut ctx = Context::new();
-    run(&mut ctx, Input::Sources(sources), config, false)
+    run(&mut ctx, Input::Sources(sources), config, Emit::None)
 }
 
 enum Input<'a> {
@@ -129,7 +148,18 @@ enum Input<'a> {
     Sources(&'a [(&'a str, &'a str)]),
 }
 
-fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -> DriverResult {
+/// What pass 7 emits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Emit {
+    /// Stop after pass 6b.
+    None,
+    /// One flattened `hw.module`.
+    Flat,
+    /// One `hw.module` per specialization, with `hw.instance`.
+    Hierarchical,
+}
+
+fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: Emit) -> DriverResult {
     let start = Instant::now();
     let mut t = DriverTimings::default();
     let mut stats = DriverStats::default();
@@ -139,13 +169,14 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
                   t: DriverTimings,
                   stats: DriverStats,
                   flat: Option<Spec>,
-                  module: Option<ModuleOp>| {
+                  modules: Vec<ModuleOp>| {
         let mut diags = diags;
         diags.sort();
         diags.dedup();
         let has_errors = diags.iter().any(|d| d.is_error());
         DriverResult {
-            module,
+            module: modules.last().copied(),
+            modules,
             flat,
             has_errors,
             diagnostics: diags,
@@ -167,7 +198,7 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
                         SourceSpan::UNKNOWN,
                         format!("file list: {e}"),
                     ));
-                    return result(diags, &[], t, stats, None, None);
+                    return result(diags, &[], t, stats, None, Vec::new());
                 }
             };
             t.cmdline = p0.elapsed();
@@ -188,7 +219,7 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
     };
     stats.files_loaded = files.len();
     if diags.iter().any(|d| d.is_error()) {
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     }
 
     // Pass 3.
@@ -206,7 +237,7 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
     let mut defs = p4.defs;
     stats.definitions = defs.len();
     if diags.iter().any(|d| d.is_error()) {
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     }
 
     // Pass 5.
@@ -222,10 +253,10 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
     diags.extend(p5.diagnostics);
     stats.live_modules = p5.live_modules.len();
     let Some(top) = p5.top else {
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     };
     if diags.iter().any(|d| d.is_error()) {
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     }
 
     // Pass 6.
@@ -241,11 +272,11 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
     t.elaborate = p.elapsed();
     diags.extend(p6.diagnostics);
     let Some(mut design) = p6.design else {
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     };
     stats.specializations = design.specs.len();
     if diags.iter().any(|d| d.is_error()) {
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     }
 
     // Pass 6b.
@@ -253,23 +284,29 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
     diags.extend(link(&mut design, config));
     if diags.iter().any(|d| d.is_error()) {
         t.link = p.elapsed();
-        return result(diags, &files, t, stats, None, None);
+        return result(diags, &files, t, stats, None, Vec::new());
     }
     let flat = flatten(&design);
     diags.extend(check_comb_loops(&flat));
     t.link = p.elapsed();
     stats.flat_vars = flat.vars.len();
     stats.flat_nodes = flat.graph.nodes.len();
-    if diags.iter().any(|d| d.is_error()) || !emit {
+    if diags.iter().any(|d| d.is_error()) || emit == Emit::None {
         t.total = start.elapsed();
-        return result(diags, &files, t, stats, Some(flat), None);
+        return result(diags, &files, t, stats, Some(flat), Vec::new());
     }
 
     // Pass 7.
     let p = Instant::now();
-    let p7 = run_pass7(ctx, &flat);
+    let (modules, errors) = if emit == Emit::Hierarchical {
+        let p7 = run_pass7_hierarchical(ctx, &design);
+        (p7.modules, p7.errors)
+    } else {
+        let p7 = run_pass7(ctx, &flat);
+        (p7.module.into_iter().collect(), p7.errors)
+    };
     t.emit = p.elapsed();
-    for e in p7.errors {
+    for e in errors {
         diags.push(Diagnostic::error(
             3,
             SourceSpan::UNKNOWN,
@@ -279,11 +316,11 @@ fn run(ctx: &mut Context, input: Input<'_>, config: &DesignConfig, emit: bool) -
 
     // Pass 8.
     let p = Instant::now();
-    let p8 = run_pass8(ctx, p7.module.as_ref(), diags);
+    let p8 = run_pass8(ctx, &modules, diags);
     t.verify = p.elapsed();
     t.total = start.elapsed();
-    let module = if p8.has_errors { None } else { p7.module };
-    result(p8.diagnostics, &files, t, stats, Some(flat), module)
+    let modules = if p8.has_errors { Vec::new() } else { modules };
+    result(p8.diagnostics, &files, t, stats, Some(flat), modules)
 }
 
 /// Read the keys this front-end uses from a design's `config.toml`
