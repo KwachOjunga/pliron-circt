@@ -96,8 +96,15 @@ expressions.
 
 ## 4. What the import produces
 
-For the top module, `v-parser` emits one `hw.module`, with the hierarchy
-flattened (v1):
+By default, `v-parser` emits one `hw.module` for the top, with the hierarchy
+flattened into it. With `--keep-hierarchy` (`run_pass7_hierarchical`), it
+emits one `hw.module` per (module, parameter values) specialization, children
+before parents, with each instance as an `hw.instance`. Instance outputs drive
+the parent's wires, resized explicitly where the widths differ. Module names
+are the source names, with a parameter suffix (`add_W8`) when a module has
+several specializations. Pass 8 then validates the whole set
+(`validate_modules`), including each instance against its callee. Either way,
+the contents are as follows:
 
 - **Ports.** Data ports are `iN`. A port is `!seq.clock` if it reaches a
   `posedge` (directly or through instance ports). It is `!seq.reset` if it is
@@ -182,5 +189,7 @@ narrower than the contract.
 - **Performance** has not been measured on a large corpus. `--perf` reports
   per-pass times. `sv-parser` is expected to be the ceiling, and issue 002
   weighs it against slang.
-- **Hierarchy is flattened.** Keeping it (issue 047) means emitting one
-  `hw.module` per specialization from the same plans.
+- **Hierarchy.** It is flattened by default, and `--keep-hierarchy` keeps
+  it. The checks that need the whole design (FE303 across modules, FE404) and
+  the corpus simulation still run on the flattened design. Parallel and
+  incremental emission per module is issue 047.

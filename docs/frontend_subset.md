@@ -73,8 +73,9 @@ The import never drops a construct without an error.
   [4-state policy](#4-state-policy)).
 - Latches, tri-state buses, `inout`, multiple drivers and resolved nets.
 - More than one clock, clocks on the falling edge, gated or derived clocks.
-- Keeping hierarchy. v1 flattens it (issue 003). Hierarchy is preserved from
-  M3 on (issue 047).
+- Hierarchy is flattened by default (issue 003). `v-parser
+  --keep-hierarchy` keeps it: one `hw.module` per module specialization,
+  connected by `hw.instance`. The meaning is the same either way.
 - Matching any synthesis tool's behaviour where it differs from the
   standard's simulation semantics. Examples are `full_case` and
   `parallel_case` pragmas, and synthesis tools ignoring incomplete
@@ -315,9 +316,11 @@ explicit op:
 
 - Every instantiated module must be defined in the input (FE604). A module
   that instantiates itself, directly or indirectly, is an error (FE605).
-- v1 flattens hierarchy. Each op created from an instance keeps its instance
-  path (for example `uart.u_rx`) as an `origin` location. Port connections
-  become direct connections. An expression in a port connection is evaluated
+- By default, hierarchy is flattened. Each op created from an instance keeps
+  its instance path (for example `uart.u_rx`) in its name. Port connections
+  become direct connections. With `--keep-hierarchy`, each distinct (module,
+  parameter values) pair is one `hw.module`, and each instance an
+  `hw.instance`. An expression in a port connection is evaluated
   in the parent and sized to the port width as an assignment would be.
 - A port left unconnected is an error for inputs (FE606) and allowed for
   outputs.
@@ -763,7 +766,8 @@ target is an ASIC, where initial values do not exist.
 
 - One clock, rising edge only. Multi-clock designs need clock-domain identity
   (audit M4, issue 043).
-- Hierarchy is flattened. Keeping it is issue 047.
+- Hierarchy is flattened by default. `--keep-hierarchy` keeps it. Parallel
+  and incremental compilation of the hierarchy is issue 047.
 - Multiple drivers are checked per variable, not per bit. A design that
   drives bits of one vector from different processes must be split by hand.
 - Functions, tasks, packages, structs, procedural loops and interfaces are
