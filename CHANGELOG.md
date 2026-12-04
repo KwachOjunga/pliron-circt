@@ -1,3 +1,77 @@
+# v0.3.0
+
+A breaking release. It makes the dialects' verifiers total and stricter (the
+soundness audit in `docs/soundness_audit.md`), gives modules a real port
+signature, and changes several public signatures. This entry lists every
+change since 0.2.0, including those already published in 0.2.1, which has no
+entry of its own.
+
+## Breaking: API
+
+  - `hw::ModuleOp::new` and `hw::ExternModuleOp::new` take a
+    `TypedHandle<ModuleType>` signature instead of a list of input types.
+    Build it with `ModuleType::from_ports(ctx, &[(name, ty)], &[(name, ty)])`
+    (audit M3).
+  - Attribute accessors on `comb`, `hw`, `seq` and `sv` ops return
+    `pliron::result::Result` instead of panicking on a missing attribute:
+    `predicate`, `low_bit`, `count`, `instance_name`, `module_name`, `name`,
+    `target`, `operator`, `value`, `width`, `is_async_reset`,
+    `reset_polarity`, `read_during_write` (audit H1).
+  - `comb::eval`: `eval_not`, `eval_neg` and `eval_all` return
+    `Result<APInt, EvalError>`. `eval_extract` takes the result width
+    (`res_width`).
+  - `hw::cycles::check_comb_cycles` takes the module body (`Ptr<BasicBlock>`)
+    instead of a `ModuleOp`. `is_combinational_op` and
+    `assert_binary_arithmetic` are removed.
+  - `comb` constructors no longer assert operand widths. The verifier is the
+    single authority (audit M16).
+
+## Breaking: IR that no longer verifies
+
+  - Clocks, resets and memory handles cannot be used as data. Ops that
+    compute, reinterpret or store bits accept data types only (audit H5, H8,
+    H12; `docs/type_classes.md`).
+  - `hw.output` must match the module's declared outputs, and `hw.instance`
+    must match its callee's ports. `hw::validation::validate_design` rejects
+    duplicate symbols, unresolved callees and recursive instantiation (M3).
+  - Combinational cycles in an `hw.module` are rejected, through any op that
+    does not declare a state boundary (H4, H6).
+  - `seq.firreg` with an asynchronous reset needs a constant reset value.
+    Memory ports must take their memory directly from a `seq.hlmem`, and
+    addresses must be at least `ceil(log2(depth))` bits. No module port may
+    carry a `!seq.mem` (M5, H12).
+
+## Added
+
+  - `type_class`: `TypeClassInterface` classifies every type as data, clock,
+    reset, storage or reference.
+  - `state_boundary`: `StateBoundaryInterface`, for ops that break a
+    combinational path (registers, registered memory reads).
+  - `hw::Ports`, `hw::module_ports`, `ModuleOp::ports`,
+    `ModuleOp::declare_outputs`, `ModuleType::from_ports`, `input_types`,
+    `output_types`, and `hw::validation::validate_design`.
+  - A `fuzzing` feature that exposes `comb` evaluation to the fuzz targets in
+    `fuzz/`. It is not a stable API.
+
+## Fixed
+
+  - Verifiers no longer panic on missing or malformed attributes. Width
+    arithmetic is checked, and integer attributes that do not fit in 64 bits
+    are rejected instead of truncated (H1, H2, H9).
+  - `validate_module` verifies nested ops before reading them (H3).
+  - Folding `concat`, `extract`, `replicate` and shifts by 2^64 or more gives
+    the right result (C7, C8).
+  - Op dispatch compares dialect and name (C1). The canonicalizer no longer
+    panics on swaps and non-binary ops (M12).
+  - SV lowering checks memory sources before changing the module (H11).
+
+## Build
+
+  - Each dialect feature declares its real dependencies, and builds and tests
+    on its own (`ci/check-features.sh`; M11).
+  - Lints that catch silent errors (`unwrap`, `expect`, unchecked indexing and
+    arithmetic) are on for the crate, and `pre-ci.sh` runs in CI.
+
 # v0.2.0
 
   - Remove [`parser`](sv::parser) from `sv` dialect module.
