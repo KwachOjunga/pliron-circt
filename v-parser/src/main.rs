@@ -58,6 +58,11 @@ struct CliArgs {
     /// Parse all files as one compilation unit (macros carry over).
     #[arg(long = "single-unit")]
     single_unit: bool,
+    /// Keep the hierarchy: emit one hw.module per module (one per distinct
+    /// parameter set), connected by hw.instance, instead of flattening
+    /// everything into the top module.
+    #[arg(long = "keep-hierarchy")]
+    keep_hierarchy: bool,
     /// Print per-pass timings.
     #[arg(long)]
     perf: bool,
@@ -67,6 +72,16 @@ struct CliArgs {
     /// Write the IR here instead of standard output.
     #[arg(short = 'o', long = "output", value_name = "OUT")]
     output: Option<PathBuf>,
+    /// How to print the IR: `generic` (pliron's full syntax) or `compact`
+    /// (one short line per op, for reading).
+    #[arg(long, value_enum, default_value_t = Format::Generic)]
+    format: Format,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum Format {
+    Generic,
+    Compact,
 }
 
 fn normalize_args() -> Vec<String> {
@@ -141,6 +156,7 @@ fn main() -> ExitCode {
             .unwrap_or_else(|| num_cpus::get().min(32))
             .max(1),
         single_unit: args.single_unit,
+        keep_hierarchy: args.keep_hierarchy,
     };
 
     let mut ctx = Context::new();
@@ -169,10 +185,18 @@ fn main() -> ExitCode {
         eprintln!("flat variables  : {}", s.flat_vars);
         eprintln!("flat nodes      : {}", s.flat_nodes);
     }
-    let Some(module) = res.module else {
+    if res.modules.is_empty() {
         return ExitCode::FAILURE;
+    }
+    let text = match args.format {
+        Format::Generic => res
+            .modules
+            .iter()
+            .map(|m| format!("{}\n", m.get_operation().disp(&ctx)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Format::Compact => v_parser::print::render_compact_design(&ctx, &res.modules),
     };
-    let text = format!("{}\n", module.get_operation().disp(&ctx));
     match &args.output {
         Some(p) => {
             if let Err(e) = std::fs::write(p, text) {
