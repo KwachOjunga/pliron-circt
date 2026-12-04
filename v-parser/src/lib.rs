@@ -22,5 +22,6 @@ pub mod link;
 pub mod lit;
 pub mod passes;
 pub mod plan;
+pub mod print;
 pub mod sim;
 pub mod syntax;
