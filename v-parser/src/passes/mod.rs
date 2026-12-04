@@ -15,5 +15,7 @@ pub use pass3_parse::{ParsedUnit, Pass3Output, make_defines_map, run_pass3};
 pub use pass4_resolve::{Pass4Output, ResolvedDef, run_pass4};
 pub use pass5_liveness::{LibraryContext, Pass5Output, run_pass5};
 pub use pass6_elaborate::{Pass6Output, run_pass6};
-pub use pass7_emit::{Pass7Output, run_pass7};
+pub use pass7_emit::{
+    Pass7HierOutput, Pass7Output, module_names, run_pass7, run_pass7_hierarchical,
+};
 pub use pass8_verify::{Pass8Output, run_pass8};

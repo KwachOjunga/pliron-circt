@@ -38,7 +38,7 @@ pub struct Design {
 }
 
 /// Children before parents, from the top.
-fn bottom_up(design: &Design) -> Vec<usize> {
+pub fn bottom_up(design: &Design) -> Vec<usize> {
     let mut order = Vec::new();
     let mut state = vec![0u8; design.specs.len()]; // 0 new, 1 open, 2 done
     let mut stack = vec![(design.top, 0usize)];

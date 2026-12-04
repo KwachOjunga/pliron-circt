@@ -9,6 +9,13 @@
 //! The module body is a graph region, so a variable's wire is created first
 //! with a placeholder input and connected to its driver afterwards. That is
 //! how register feedback (and anything read before it is defined) is built.
+//!
+//! Two modes:
+//!
+//! - [`run_pass7`] emits the flattened design as one `hw.module` (the
+//!   default).
+//! - [`run_pass7_hierarchical`] emits one `hw.module` per elaborated module
+//!   specialization, connected by `hw.instance`, as CIRCT's import does.
 
 use crate::graph::*;
 use pliron::{
@@ -30,7 +37,7 @@ use pliron_circt::{
         ModSOp, ModUOp, MulOp, MuxOp, NegOp, NotOp, OrOp, ParityOp, ReplicateOp, ShlOp, ShrSOp,
         ShrUOp, SubOp, XorOp,
     },
-    hw::{ConstantOp, ModuleOp, ModuleType, OutputOp, WireOp},
+    hw::{ConstantOp, InstanceOp, ModuleOp, ModuleType, OutputOp, WireOp},
     register_all,
     seq::{
         ClockType, CompRegOp, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp, MemoryType, ResetType,
@@ -42,6 +49,20 @@ pub struct Pass7Output {
     pub module: Option<ModuleOp>,
     /// Problems the emitter found (an importer bug if they ever occur).
     pub errors: Vec<String>,
+}
+
+/// Output of the hierarchical mode.
+pub struct Pass7HierOutput {
+    /// One module per specialization, children before parents. The top is
+    /// last.
+    pub modules: Vec<ModuleOp>,
+    pub errors: Vec<String>,
+}
+
+/// What the emitter needs to turn instances into `hw.instance`.
+struct Hier<'d> {
+    specs: &'d [Spec],
+    names: &'d [String],
 }
 
 fn int_ty(ctx: &mut Context, w: u32) -> TypeHandle {
@@ -212,6 +233,9 @@ fn live_nodes(flat: &Spec) -> Vec<bool> {
     for p in &flat.mem_ports {
         stack.push(p.addr);
     }
+    for inst in &flat.insts {
+        stack.extend(inst.inputs.iter().map(|c| c.node));
+    }
     for m in &flat.mems {
         for w in &m.writes {
             stack.extend([w.addr, w.data, w.enable]);
@@ -238,6 +262,145 @@ impl APIntZero {
 /// Emit the flat design as one `hw.module`.
 pub fn run_pass7(ctx: &mut Context, flat: &Spec) -> Pass7Output {
     register_all(ctx);
+    match emit_module(ctx, flat, &flat.module, None) {
+        Ok(m) => Pass7Output {
+            module: Some(m),
+            errors: Vec::new(),
+        },
+        Err(errors) => Pass7Output {
+            module: None,
+            errors,
+        },
+    }
+}
+
+/// Emit every specialization of `design` as its own `hw.module`, with
+/// instances as `hw.instance`. `design` must have been through `link`, which
+/// decides which ports are clocks and resets.
+pub fn run_pass7_hierarchical(ctx: &mut Context, design: &crate::link::Design) -> Pass7HierOutput {
+    register_all(ctx);
+    let names = module_names(design);
+    let hier = Hier {
+        specs: &design.specs,
+        names: &names,
+    };
+    let mut modules = Vec::new();
+    let mut errors = Vec::new();
+    for s in crate::link::bottom_up(design) {
+        match emit_module(ctx, &design.specs[s], &names[s], Some(&hier)) {
+            Ok(m) => modules.push(m),
+            Err(e) => errors.extend(e),
+        }
+    }
+    Pass7HierOutput { modules, errors }
+}
+
+/// A module name for each specialization. A module elaborated once keeps its
+/// source name. When one module has several specializations, each gets a
+/// suffix from its parameter values: `adder_W8`. Names are unique.
+pub fn module_names(design: &crate::link::Design) -> Vec<String> {
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for s in &design.specs {
+        *count.entry(s.module.as_str()).or_default() += 1;
+    }
+    let mut used = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for s in &design.specs {
+        let mut name = if count[s.module.as_str()] == 1 {
+            s.module.clone()
+        } else {
+            format!("{}{}", s.module, param_suffix(&s.key))
+        };
+        while !used.insert(name.clone()) {
+            name.push('_');
+        }
+        out.push(name);
+    }
+    out
+}
+
+/// `_W8_D16` from a specialization key `m#(D=32's10,W=32's8)`.
+fn param_suffix(key: &str) -> String {
+    let inner = key
+        .split_once("#(")
+        .and_then(|(_, r)| r.strip_suffix(')'))
+        .unwrap_or("");
+    let mut out = String::new();
+    for part in inner.split(',').filter(|p| !p.is_empty()) {
+        let Some((name, value)) = part.split_once('=') else {
+            continue;
+        };
+        let hex = value
+            .rsplit('\'')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('s');
+        let v = u128::from_str_radix(hex, 16)
+            .map(|v| v.to_string())
+            .unwrap_or_else(|_| hex.to_string());
+        out.push_str(&format!("_{name}{v}"));
+    }
+    out.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Resize `v` from `from` to `to` bits: truncate, or extend with zeros or
+/// with copies of the sign bit.
+fn emit_resize(
+    ctx: &mut Context,
+    body: Ptr<BasicBlock>,
+    v: Value,
+    from: u32,
+    to: u32,
+    signed: bool,
+) -> Value {
+    if from == to {
+        return v;
+    }
+    let ty = int_ty(ctx, to);
+    if from > to {
+        let lo = u64_attr(ctx, 0);
+        let op = ExtractOp::new(ctx, v, lo, ty);
+        op.get_operation().insert_at_back(body, ctx);
+        return op.result(ctx);
+    }
+    let ext = to - from;
+    let hi = if signed {
+        let i1 = int_ty(ctx, 1);
+        let at = u64_attr(ctx, (from - 1) as u64);
+        let sign = ExtractOp::new(ctx, v, at, i1);
+        sign.get_operation().insert_at_back(body, ctx);
+        let ety = int_ty(ctx, ext);
+        let n = u64_attr(ctx, ext as u64);
+        let rep = ReplicateOp::new(ctx, sign.result(ctx), n, ety);
+        rep.get_operation().insert_at_back(body, ctx);
+        rep.result(ctx)
+    } else {
+        let ity = IntegerType::get(ctx, ext, Signedness::Signless);
+        let c = ConstantOp::new(ctx, IntegerAttr::new(ity, APIntZero::zero(ext)));
+        c.get_operation().insert_at_back(body, ctx);
+        c.result(ctx)
+    };
+    let cat = ConcatOp::new(ctx, vec![hi, v], ty);
+    cat.get_operation().insert_at_back(body, ctx);
+    cat.result(ctx)
+}
+
+/// Emit one specialization as an `hw.module` named `name`. Without `hier`,
+/// the spec must have no instances (it is the flattened design).
+fn emit_module(
+    ctx: &mut Context,
+    flat: &Spec,
+    name: &str,
+    hier: Option<&Hier<'_>>,
+) -> Result<ModuleOp, Vec<String>> {
     let mut errors = Vec::new();
 
     // Signature.
@@ -256,24 +419,15 @@ pub fn run_pass7(ctx: &mut Context, flat: &Spec) -> Pass7Output {
     let signature = match ModuleType::from_ports(ctx, &ins, &outs) {
         Ok(s) => s,
         Err(e) => {
-            errors.push(format!("module signature: {e}"));
-            return Pass7Output {
-                module: None,
-                errors,
-            };
+            errors.push(format!("module signature of '{name}': {e}"));
+            return Err(errors);
         }
     };
-    let ident: Identifier = match flat.module.as_str().try_into() {
+    let ident: Identifier = match name.try_into() {
         Ok(i) => i,
         Err(_) => {
-            errors.push(format!(
-                "module name '{}' is not a valid identifier",
-                flat.module
-            ));
-            return Pass7Output {
-                module: None,
-                errors,
-            };
+            errors.push(format!("module name '{name}' is not a valid identifier"));
+            return Err(errors);
         }
     };
     let module = ModuleOp::new(ctx, ident, signature);
@@ -338,10 +492,59 @@ pub fn run_pass7(ctx: &mut Context, flat: &Spec) -> Pass7Output {
             Ok(v) => e.nodes[i] = Some(v),
             Err(msg) => {
                 errors.push(msg);
-                return Pass7Output {
-                    module: None,
-                    errors,
-                };
+                return Err(errors);
+            }
+        }
+    }
+    // Instances (hierarchical mode): one `hw.instance` each, its inputs in
+    // the child's port order.
+    let mut inst_results: HashMap<(usize, String), (Value, u32, bool)> = HashMap::new();
+    if !flat.insts.is_empty() {
+        let Some(h) = hier else {
+            errors.push(format!("module '{name}' still has instances"));
+            return Err(errors);
+        };
+        for (k, inst) in flat.insts.iter().enumerate() {
+            let child = &h.specs[inst.spec];
+            let mut inputs = Vec::new();
+            let mut out_types = Vec::new();
+            let mut out_ports = Vec::new();
+            for p in &child.ports {
+                let pv = child.var(p.var);
+                match p.dir {
+                    Dir::In => match inst.inputs.iter().find(|c| c.port == p.name) {
+                        Some(c) => inputs.push(e.node(c.node)),
+                        None => {
+                            errors.push(format!(
+                                "instance '{}' has no connection for input '{}'",
+                                inst.name, p.name
+                            ));
+                            return Err(errors);
+                        }
+                    },
+                    Dir::Out => {
+                        out_types.push(int_ty(ctx, pv.width));
+                        out_ports.push((p.name.clone(), pv.width, pv.signed));
+                    }
+                }
+            }
+            let module_name: Identifier = match h.names[inst.spec].as_str().try_into() {
+                Ok(i) => i,
+                Err(_) => {
+                    errors.push(format!("module name '{}' is not valid", h.names[inst.spec]));
+                    return Err(errors);
+                }
+            };
+            let op = InstanceOp::new(
+                ctx,
+                inst.name.clone().into(),
+                module_name.into(),
+                inputs,
+                out_types,
+            );
+            e.append(ctx, op.get_operation());
+            for (r, (pname, w, signed)) in op.results(ctx).into_iter().zip(out_ports) {
+                inst_results.insert((k, pname), (r, w, signed));
             }
         }
     }
@@ -379,6 +582,16 @@ pub fn run_pass7(ctx: &mut Context, flat: &Spec) -> Pass7Output {
                 e.append(ctx, op);
                 op.deref(ctx).get_result(0)
             }
+            Driver::InstOut { inst, port } => {
+                let Some((r, w, signed)) = inst_results.get(&(*inst, port.clone())).copied() else {
+                    errors.push(format!(
+                        "'{}' is driven by a missing instance output",
+                        v.name
+                    ));
+                    continue;
+                };
+                emit_resize(ctx, body, r, w, v.width, signed)
+            }
             _ => continue,
         };
         Operation::replace_operand(wire, ctx, 0, value);
@@ -408,10 +621,7 @@ pub fn run_pass7(ctx: &mut Context, flat: &Spec) -> Pass7Output {
                 Some(v) => outs.push(v),
                 None => {
                     errors.push(format!("output '{}' has no value", p.name));
-                    return Pass7Output {
-                        module: None,
-                        errors,
-                    };
+                    return Err(errors);
                 }
             }
         }
@@ -426,8 +636,9 @@ pub fn run_pass7(ctx: &mut Context, flat: &Spec) -> Pass7Output {
             Operation::erase(op, ctx);
         }
     }
-    Pass7Output {
-        module: Some(module),
-        errors,
+    if errors.is_empty() {
+        Ok(module)
+    } else {
+        Err(errors)
     }
 }
