@@ -1,213 +1,195 @@
-# SystemVerilog Parser Specification & Capabilities
+# `v-parser`: the Verilog/SystemVerilog front-end
 
-## 1. Overview & Architecture
+> **Note.** This document describes how `v-parser` is built and where it
+> stands. The accepted language and its meaning after import are defined by
+> [frontend_subset.md](frontend_subset.md). Where they disagree, that document
+> wins, and section 7 lists where `v-parser` is narrower.
 
-The SystemVerilog front-end in `pliron-hw` (`src/sv/parser.rs`) implements a lightweight, hand-crafted recursive-descent lexer and parser. Its primary objective is to ingest synthesizable SystemVerilog RTL modules directly into verified Pliron hardware Intermediate Representation (IR), bridging textual hardware descriptions into structured representations across the `sv` and `hw` dialects.
+## 1. Status
 
-The parser does **not** attempt full IEEE 1800 compliance. Instead, it defines a deterministic, synthesizable subset focused on:
-- Module interface extraction (`hw.module`, `hw.output`).
-- Signal and net declarations (`sv.logic_decl`, `sv.wire_decl`, `sv.reg_decl`).
-- Continuous concurrent assignments (`sv.assign`).
-- Procedural combinational blocks (`sv.always_comb`).
-- Procedural sequential clock/reset processes (`sv.always_ff`, `sv.always_ff_no_reset`).
-- Sized literals and expression trees (`sv.binary_expr`, `sv.unary_expr`, `sv.constant_expr`).
+- `v-parser` is a member of the workspace. `pre-ci.sh` builds, lints and
+  tests it.
+- It imports the reference corpus R1–R5 into `hw` + `comb` + `seq`, and the
+  emitted IR passes `verify_op` and `validate_module`.
+- `v-parser/tests/corpus.rs` checks the import against Verilator. It replays
+  each testbench's stimulus through the elaborated design and compares every
+  output on every cycle of the trace (about 100 000 cycles over the five
+  designs). All five match.
+- `v-parser/tests/frontend.rs` has one rejection test per FE code in the
+  contract, and semantic tests for precedence, widths, signedness, shifts,
+  case matching, generate, hierarchy, memories and wide literals.
 
----
+## 2. Use
 
-## 2. Lexical Grammar (Tokens)
-
-The lexer (`Lexer<'a>`) transforms raw UTF-8 SystemVerilog source text into a sequential token stream (`Vec<Token>`).
-
-### 2.1 Whitespace & Comments
-- **Whitespace**: Standard whitespace characters (` `, `\t`, `\r`, `\n`) are ignored between tokens.
-- **Line Comments**: Single-line comments starting with `//` discard all characters until the terminating newline `\n`.
-- **Block Comments**: Multi-line comments enclosed in `/* ... */` are skipped, handling nested characters until the matching `*/`.
-
-### 2.2 Keywords
-The following reserved SystemVerilog keywords are recognized:
-```text
-module        endmodule     input         output        inout
-logic         wire          reg           assign        always_ff
-always_comb   posedge       negedge       begin         end
-if            else
+```bash
+cargo run -p v-parser -- --config designs/R4/config.toml designs/R4/rtl/*.sv
 ```
 
-### 2.3 Identifiers
-- An identifier matches `[a-zA-Z_][a-zA-Z0-9_$]*`.
-- Identifiers that match keywords are tokenized as the corresponding keyword token; all other identifiers produce `Token::Ident(String)`.
+The options are the usual simulator ones (`-f`, `-y`, `-v`, `+incdir+`,
+`+define+`, `--top`), plus:
 
-### 2.4 Numeric Literals
-The lexer parses two categories of integer literals into `Token::Number { value: u64, width: u32 }`:
-1. **Unsized Decimal Literals**:
-   - Matches a sequence of decimal digits `[0-9]+` (with optional embedded underscores `_`).
-   - Default bit width is assigned as **32** bits (`IntegerType::get(ctx, 32, Signless)`).
-   - Example: `42`, `1000`.
-2. **Sized Base Literals**:
-   - Matches `<width>'<base><value>`, where:
-     - `<width>` is a non-zero decimal integer.
-     - `<base>` is one of `'d`, `'D` (decimal), `'h`, `'H` (hexadecimal), `'b`, `'B` (binary), or `'o`, `'O` (octal).
-     - `<value>` consists of digits valid for the chosen base.
-   - Example: `8'hFF` (width = 8, value = 255), `1'b0` (width = 1, value = 0), `16'd1024` (width = 16, value = 1024).
+- `--config <config.toml>` reads `top`, `clock`, `reset`, `reset_kind` and
+  `reset_polarity`. They are claims the import checks (FE405, FE409, FE411).
+  `reset_kind = "sync"` declares a synchronous reset.
+- `--clock`, `--reset`, `--reset-kind`, `--reset-polarity` set the same
+  claims on the command line.
+- `--threads`, `--single-unit`, `--perf` (per-pass timings), `--stats`.
 
-### 2.5 Operators & Punctuation
-The following symbols are tokenized:
-```text
-(    )    [    ]    {    }    ;    :    ,    @
-=    <=   +    -    *    /    &    |    ^    ~    !
-==   !=   <    >    >=   <=
+Diagnostics go to standard error in the contract's format. The IR goes to
+standard output, or to `-o`.
+
+From Rust:
+
+```rust
+use v_parser::{driver::compile_sources, link::DesignConfig};
+let res = compile_sources(&mut ctx, &[("top.sv", text)], &DesignConfig::default());
+// res.module: Option<ModuleOp>, res.diagnostics, res.flat (the elaborated plan)
 ```
 
----
+`driver::elaborate_sources` runs everything up to emission without a
+`Context`, and returns the flat plan that [`sim::Sim`](../v-parser/src/sim.rs)
+executes.
 
-## 3. Syntactic Grammar & Supported Constructs
+## 3. Architecture
 
-### 3.1 Module Definition
-```text
-module <module_name> (
-  [ <port_decl> { , <port_decl> } ]
-);
-  { <module_item> }
-endmodule
-```
-- **Module Name**: Extracted and recorded as the symbol name of `hw.module`.
-- **Port Declarations**: ANSI-style port lists are supported.
-  - Syntax: `[input | output | inout] [logic | wire | reg] [ [msb:lsb] ] <ident>`
-  - If direction is omitted, it defaults to `input`.
-  - If type is omitted, it defaults to signless `logic`.
-  - Width ranges `[msb:lsb]` calculate bit width as `(msb - lsb + 1)`. If omitted, the default width is `1` bit.
-  - **SSA Mapping**:
-    - Input ports become entry block arguments of the `hw.module` graph region. Port identifiers are bound to SSA value names via `.set_name()`.
-    - Output ports are collected and driven by the terminating `hw.output` operation at the end of the module body.
+The pipeline is built like the mold linker. Most of the work is in a few flat
+passes over independent items. Each pass is either data-parallel or a cheap
+serial merge in a deterministic order.
 
-### 3.2 Signal & Net Declarations
-Local signal declarations within the module body:
-```text
-logic [ [msb:lsb] ] <name> ;
-wire  [ [msb:lsb] ] <name> ;
-reg   [ [msb:lsb] ] <name> ;
-```
-- **`logic` Declaration**: Emits `sv.logic_decl` with result type `iN` and attribute `logic_target = "<name>"`.
-- **`wire` Declaration**: Emits `sv.wire_decl` with result type `iN` and attribute `wire_target = "<name>"`.
-- **`reg` Declaration**: Emits `sv.reg_decl` with result type `iN` and attribute `reg_target = "<name>"`.
-- The newly declared signal is registered in the parser's local identifier scope for resolution in subsequent expressions.
+| Pass | File | Work | Parallel over |
+|---|---|---|---|
+| 1 | `passes/pass1_cmdline.rs` | expand `-f` lists, assign file priorities | serial |
+| 2 | `passes/pass2_load.rs` | read each file once, leak it to `'static` | serial |
+| 3 | `passes/pass3_parse.rs`, `syntax.rs` | preprocess, parse, convert to the AST | files |
+| 4 | `passes/pass4_resolve.rs` | one definition table, collisions decided by priority | serial |
+| 5 | `passes/pass5_liveness.rs` | top selection, reachability, lazy `-y` loading, recursion | serial |
+| 6 | `passes/pass6_elaborate.rs`, `elab.rs` | each (module, parameters) specialization into a plan | specializations, in waves |
+| 6b | `link.rs` | signal kinds, design checks, flattening, loop check | serial |
+| 7 | `passes/pass7_emit.rs` | the flat plan into IR | serial (one `Context`) |
+| 8 | `passes/pass8_verify.rs` | dialect verifiers, diagnostic sort | serial |
 
-### 3.3 Continuous Assignments
-```text
-assign <target_name> = <expression> ;
-```
-- `<target_name>`: Must refer to a previously declared net, variable, or output port.
-- `<expression>`: Evaluated recursively into an SSA `Value`.
-- Emits an `sv.assign` operation with operand `<expression>` and attribute `target = "<target_name>"`.
-- The result of `sv.assign` updates the identifier scope for `<target_name>`.
+The rules that shape it:
 
-### 3.4 Procedural Combinational Blocks (`always_comb`)
-```text
-always_comb begin
-  <target_name> = <expression> ;
-end
-```
-*(Also accepts single-statement forms without `begin ... end`)*
-- Parses a blocking assignment (`=`).
-- Emits an `sv.always_comb` operation with:
-  - Operand: Evaluated SSA `Value` of `<expression>`.
-  - Attribute: `comb_target = "<target_name>"`.
-- **Semantics**: Represents combinational logic evaluated whenever any input in `<expression>` changes.
+- **One writer.** A pliron `Context` is not `Sync`, so passes 1–6b never touch
+  it. They produce plain data, and pass 7 translates it. Pass 7 makes no
+  decisions, so every decision can be tested without a `Context`.
+- **No parser types across threads.** `sv-parser`'s `SyntaxTree` is not
+  `Sync`. Each parse task converts its tree into [`ast`](../v-parser/src/ast.rs)
+  and drops it. Only `syntax.rs` imports `sv-parser`, so the parser can be
+  replaced (issue 002) without touching the rest.
+- **Specializations, not modules.** Pass 6 elaborates each distinct (module,
+  parameter values) pair once. The top is wave 0. Each wave yields the
+  children of the next wave. Results are merged in key-index order.
+- **Determinism.** Diagnostics are sorted by (file, offset, code). Tables are
+  keyed by priority and offset, never by thread timing. A test checks that
+  one thread and four threads give the same output.
+- **Stop early.** The pipeline stops after a pass that reports an error, so a
+  later pass never reports a consequence of an earlier problem.
 
-### 3.5 Procedural Sequential Blocks (`always_ff`)
+Elaboration's output is [`graph::Spec`](../v-parser/src/graph.rs): a dataflow
+graph whose nodes are exactly the `comb` ops (with explicit widths), plus
+variables with one driver each, registers with their reset contract,
+memories with read and write ports, and instances. Creating a node folds it
+when its operands are constant. That is how parameters, genvars and ranges
+are evaluated: with the same code and the same width rules as hardware
+expressions.
 
-#### 3.5.1 Unclocked / Plain Register (No Reset)
-```text
-always_ff @(posedge <clock_name>) begin
-  <target_name> <= <next_expr> ;
-end
-```
-- Sensitivity: `@(posedge <clk>)`.
-- Statement: Non-blocking assignment (`<=`).
-- Emits `sv.always_ff_no_reset` with:
-  - Operand 0: SSA clock value (`clk_val`).
-  - Operand 1: Evaluated SSA value of `<next_expr>`.
-  - Attribute: `ff_nr_target = "<target_name>"`.
+## 4. What the import produces
 
-#### 3.5.2 Register with Asynchronous / Synchronous Reset
-```text
-always_ff @(posedge <clock_name> or posedge <reset_name>) begin
-  if (<reset_name>) begin
-    <target_name> <= <reset_value_expr> ;
-  end else begin
-    <target_name> <= <next_expr> ;
-  end
-end
-```
-*(Also supports `@(posedge <clock_name>)` with synchronous reset condition `if (<reset>) ...`)*
-- Sensitivity list: Parses clock edge and optional reset edge (`posedge` or `negedge`).
-- Reset branch: Extracted from `if (<reset_expr>)` matching `<target_name> <= <reset_val>`.
-- Next-state branch: Extracted from `else` matching `<target_name> <= <next_val>`.
-- Emits `sv.always_ff` with:
-  - Operand 0: SSA clock value.
-  - Operand 1: Evaluated SSA next-state value.
-  - Operand 2: SSA reset signal value.
-  - Operand 3: Evaluated SSA reset value.
-  - Attributes: `target`, `is_async_reset = bool`, `reset_polarity = "active_high" | "active_low"`.
+By default, `v-parser` emits one `hw.module` for the top, with the hierarchy
+flattened into it. With `--keep-hierarchy` (`run_pass7_hierarchical`), it
+emits one `hw.module` per (module, parameter values) specialization, children
+before parents, with each instance as an `hw.instance`. Instance outputs drive
+the parent's wires, resized explicitly where the widths differ. Module names
+are the source names, with a parameter suffix (`add_W8`) when a module has
+several specializations. Pass 8 then validates the whole set
+(`validate_modules`), including each instance against its callee. Either way,
+the contents are as follows:
 
----
+- **Ports.** Data ports are `iN`. A port is `!seq.clock` if it reaches a
+  `posedge` (directly or through instance ports). It is `!seq.reset` if it is
+  an asynchronous reset or the declared synchronous reset. These kinds come
+  from use, never from names.
+- **Variables.** Every driven variable is one `hw.wire`, named with its
+  instance and generate path (`u_rx.state`, `g_reg[3].x`, `regs[5]`). The body
+  is a graph region, so the wire is created first and connected to its driver
+  afterwards. That is how register feedback is built.
+- **Logic.** One `comb` op per node: `add`, `sub`, `mul`, `divu`/`divs`,
+  `modu`/`mods`, `and`, `or`, `xor`, `not`, `neg`, `shl`, `shru`, `shrs`,
+  `icmp`, `mux`, `concat`, `extract`, `replicate`, `all`, `any`, `parity`,
+  plus `hw.constant`. A constant chosen for a source `x` carries an
+  `x_assumed` attribute.
+- **Registers.** `seq.compreg` when there is no reset. Otherwise
+  `seq.firreg`, with `is_async_reset` and `reset_polarity` taken from the
+  process and a constant reset value.
+- **Memories.** `seq.hlmem` with `read_during_write = "read-first"`,
+  `seq.hlmem_write` with the path condition as enable, and `seq.hlmem_read`.
+  A read with an enable (R3's `if (do_pop) rdata <= mem[rd_ptr]`) uses option
+  1 of decision D3: the read port, plus registers `rdata$rd_sel` and
+  `rdata$rd_hold`.
+- **Arrays written only at constant indices** become one variable per element,
+  and a dynamic read becomes a mux chain (R5's register file).
 
-## 4. Expression Grammar & Evaluation
+## 5. Semantics in `elab.rs`
 
-Expressions are parsed via recursive descent into a hierarchy of `sv` expression operations:
+| Rule (`frontend_subset.md`) | Where |
+|---|---|
+| IEEE 1800 §11.6 / §11.8 sizing and signedness | `Elab::ty` (self-determined), `Elab::lower` (context propagation), `Elab::lower_assign` |
+| 4-state policy (FE201–FE205) | literal lowering with the `Use::Value` / `Use::Operand` context, `case_label` |
+| Combinational processes, latches (FE304, FE305) | `always`, `stmt`, `merge`: symbolic execution with per-bit assignment masks |
+| Sequential processes, temporaries (FE307) | `ff`: nonblocking targets read the pre-edge value; blocking temporaries read the process value |
+| Resets (FE403–FE412) | `ff`, `reset_test`: reset extracted from the outermost `if` |
+| Case (first match, `casez` / `casex` masks) | `case`, `case_label` |
+| Memories and arrays (FE501–FE505) | `classify_arrays`, `write`, `assign_stmt` |
+| Parameters and generate (FE601, FE602) | `header`, `param`, `collect`, `gen_for` |
+| Hierarchy (FE604–FE606) | `instance`, `header_ports` |
 
-### 4.1 Operator Precedence (Current Parser Model)
-The current expression parser uses a right-leaning binary expression structure with the following operators:
-- **Unary Operators**:
-  - `~` (Bitwise NOT) $\rightarrow$ `sv.unary_expr` with operator `"~"`.
-  - `!` (Logical NOT) $\rightarrow$ `sv.unary_expr` with operator `"!"`.
-- **Binary Operators**:
-  - Arithmetic: `+`, `-`, `*`, `/`.
-  - Bitwise: `&`, `|`, `^`.
-  - Relational / Equality: `==`, `!=`, `<`, `<=`, `>`, `>=`.
-  - Generated Op: `sv.binary_expr` with attributes `operator`, `lhs`, `rhs`, and computed result type.
-- **Parentheses**: `( <expression> )` forces grouping.
-- **Primary Atoms**:
-  - Variable Identifiers: Resolved against the symbol scope.
-  - Numeric Constants: Emits `sv.constant_expr` with value attribute, width attribute, and signless integer type.
+`link.rs` holds the rules that need every specialization: clock and reset
+kinds through ports, FE302, FE401, FE402, FE404, FE405, FE408, FE409, FE411,
+flattening, and FE303.
 
----
+## 6. `sv-parser` workarounds
 
-## 5. Comprehensive Summary: Supported vs. Unsupported Constructs
+`syntax.rs` corrects these behaviours of `sv-parser` 0.13.5:
 
-| SystemVerilog Construct | Status | Pliron IR Mapping | Notes |
-| :--- | :---: | :--- | :--- |
-| **Module Header (ANSI ports)** | Supported | `hw.module` | `input`, `output`, `inout` with bit-width ranges |
-| **Non-ANSI Module Header** | Not Supported | - | E.g. `module foo(a, b); input a;` |
-| **Logic / Wire / Reg Decls** | Supported | `sv.logic_decl`, `sv.wire_decl`, `sv.reg_decl` | Supports 1D packed bit-vectors `[msb:lsb]` |
-| **Continuous Assignment (`assign`)** | Supported | `sv.assign` | Continuous net assignment |
-| **`always_comb`** | Supported | `sv.always_comb` | Blocking assignments to single target |
-| **`always_ff` (No Reset)** | Supported | `sv.always_ff_no_reset` | Single-edge triggered non-blocking assign |
-| **`always_ff` (Async/Sync Reset)** | Supported | `sv.always_ff` | Reset polarity and async status preserved |
-| **Basic Binary Expressions** | Supported | `sv.binary_expr` | `+`, `-`, `*`, `/`, `&`, `|`, `^`, `==`, `!=`, `<`, `<=`, `>`, `>=` |
-| **Basic Unary Expressions** | Supported | `sv.unary_expr` | `~`, `!` |
-| **Constant Literals** | Supported | `sv.constant_expr` | Unsized decimal and sized base (`8'hFF`, `1'b0`) |
-| **Ternary Operator (`? :`)** | Defined in IR | `sv.mux_expr` | Op supported in IR; AST parser pending |
-| **Concatenation (`{a, b}`)** | Defined in IR | `sv.concat_expr` | Op supported in IR; AST parser pending |
-| **Bit Slicing (`a[msb:lsb]`)** | Defined in IR | `sv.slice_expr` | Op supported in IR; AST parser pending |
-| **Array Indexing (`a[idx]`)** | Defined in IR | `sv.index_expr` | Op supported in IR; AST parser pending |
-| **Case Statements (`case`)** | Defined in IR | `sv.case` | Op supported in IR; AST parser pending |
-| **Module Instantiations** | Defined in IR | `sv.instance`, `hw.instance` | Op supported in IR; AST parser pending |
-| **Packages (`package`)** | Not Supported | - | Planned for future elaboration layer |
-| **Interfaces & Modports** | Not Supported | - | Planned for future protocol modeling |
-| **Generate Blocks (`generate`)** | Not Supported | - | Compile-time elaboration feature |
-| **Procedural Loops (`for`, `while`)** | Not Supported | - | Not allowed in standard synthesizable IR |
-| **Delays (`#5`) & Timing** | Not Supported | - | Non-synthesizable simulation constructs |
-| **User Types (`typedef struct`)** | Supported in `hw` | `hw.struct`, `hw.enum` | Direct SV syntax parsing pending |
-| **SVA / Assertions (`assert property`)** | Not Supported | - | Planned for verification dialect |
-| **Classes & OOP** | Excluded by Design | - | Non-synthesizable / testbench constructs |
+- **No operator precedence.** `a + b * c` can come back as `(a + b) * c`. Each
+  unparenthesized operator chain, including `?:`, is flattened back into
+  tokens and re-parsed with the precedence of IEEE 1800 table 11-2.
+- **A bare name can parse as a call with no arguments** (`WIDTH` in a range).
+  It is read as an identifier.
+- **`T x;` with a typedef `T` can parse as a net of a user nettype.** It is
+  read as a variable of type `T`.
+- **Plain names carry an empty class-qualifier node.** An empty qualifier is
+  ignored.
+- **A parameter value such as `#(.W(XLEN))` can parse as a type.** A bare type
+  name is read back as an identifier.
 
----
+## 7. Narrower than the contract
 
-## 6. Error Reporting & Diagnostic Guarantees
+[v-parser/README.md](../v-parser/README.md) lists every current limitation of
+the binary, from the user's side. This section covers the ones that make it
+narrower than the contract.
 
-1. **Unresolved Identifier**: Accessing an identifier that has not been declared as an input port or local signal returns a descriptive error:
-   ```text
-   unresolved identifier '<name>' at <location>
-   ```
-2. **Syntax Expectation Failures**: Encountering an unexpected token emits a structured parser error identifying the expected token and the actual token encountered.
-3. **Module Verification**: Upon completing parsing, `hw.module` and all child `sv` operations are immediately subject to Pliron's `Verify::verify` contract before being returned to caller code.
+| Gap | Effect |
+|---|---|
+| D1 is open | A declared synchronous reset whose process keeps some registers unreset is FE412. This is the case for R3 and R5 when their `config.toml` is used. Without the declaration they import with the reset as ordinary logic, which has the same behaviour. |
+| D2 is open | Combinational memory reads are FE503. |
+| D3 is open | Implemented with option 1 (section 4). |
+| Continuous partial assignment | `assign y[3:0] = ...` is FE100. |
+| Level-sensitive event lists | Every `always @(a or b)` is FE104, complete or not. |
+| Declared synchronous reset | Applies to the top module's processes only. |
+| Memories | One write per process (FE504). A read must be the whole right-hand side of a `<=` (FE503). |
+| Indexed part-select | Dynamic `v[i +: w]` only on descending vectors. |
+| `` `include `` locations | A diagnostic inside an included file points at the preprocessed line, not at the included file. |
+
+## 8. Not done yet
+
+- **Gate G1** (issue 007) runs the comparison on the emitted IR. The corpus
+  test runs it on the flat plan, which pass 7 translates one to one.
+- **Performance** has not been measured on a large corpus. `--perf` reports
+  per-pass times. `sv-parser` is expected to be the ceiling, and issue 002
+  weighs it against slang.
+- **Hierarchy.** It is flattened by default, and `--keep-hierarchy` keeps
+  it. The checks that need the whole design (FE303 across modules, FE404) and
+  the corpus simulation still run on the flattened design. Parallel and
+  incremental emission per module is issue 047.
