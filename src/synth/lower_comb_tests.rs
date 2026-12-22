@@ -22,8 +22,8 @@ use pliron::{
 use super::*;
 use crate::{
     comb::{
-        AddOp, AllOp, AndOp, AnyOp, CombFn, MuxOp, NegOp, NotOp, OrOp, ParityOp, SubOp, XorOp,
-        eval::get_constant_value,
+        AddOp, AllOp, AndOp, AnyOp, CombFn, ICmpOp, ICmpPredicate, MuxOp, NegOp, NotOp, OrOp,
+        ParityOp, SubOp, XorOp, eval::get_constant_value,
     },
     hw::OutputOp,
     test_support::{apint, arg, constant, context, int_ty, module},
@@ -383,6 +383,20 @@ fn adder_depth(adder: Adder, width: u32) -> usize {
 fn a_kogge_stone_adder_has_logarithmic_depth() {
     assert!(adder_depth(Adder::RippleCarry, 64) > 100);
     assert!(adder_depth(Adder::KoggeStone, 64) < 25);
+}
+
+#[test]
+fn comparisons_are_preserved() {
+    use ICmpPredicate::*;
+    for options in OPTIONS {
+        for predicate in [EQ, NE, SLT, SLE, SGT, SGE, ULT, ULE, UGT, UGE] {
+            for w in WIDTHS {
+                check_with(options, &[w, w], 1, |ctx, v, ty| {
+                    ICmpOp::new(ctx, predicate, v[0], v[1], ty).get_operation()
+                });
+            }
+        }
+    }
 }
 
 #[test]

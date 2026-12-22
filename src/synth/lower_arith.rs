@@ -20,7 +20,7 @@ use pliron::{
 
 use super::{builder::Builder, ops::AndInvOp};
 use crate::{
-    comb::{ConcatOp, eval::get_constant_value},
+    comb::{ConcatOp, ICmpPredicate, eval::get_constant_value},
     hw::ConstantOp,
 };
 
@@ -226,5 +226,66 @@ impl Builder<'_> {
     fn negate_if(&mut self, negate: Bit, a: &[Bit]) -> Vec<Bit> {
         let flipped: Vec<Bit> = a.iter().map(|a| self.xor_bit(*a, negate)).collect();
         self.add(&flipped, &vec![ZERO; a.len()], negate).0
+    }
+}
+
+/// Comparisons.
+impl Builder<'_> {
+    /// The AND of any number of bits, as one n-ary node.
+    fn all_of(&mut self, bits: &[Bit]) -> Bit {
+        let mut literals = Vec::new();
+        for bit in bits {
+            match bit {
+                Bit::Const(false) => return ZERO,
+                Bit::Const(true) => {}
+                Bit::Lit(v, inverted) => literals.push((*v, *inverted)),
+            }
+        }
+        match literals[..] {
+            [] => ONE,
+            [(v, inverted)] => Bit::Lit(v, inverted),
+            _ => {
+                let ty = self.i1();
+                Bit::Lit(self.and(&literals, ty), false)
+            }
+        }
+    }
+
+    fn equal(&mut self, a: &[Bit], b: &[Bit]) -> Bit {
+        let same: Vec<Bit> = a
+            .iter()
+            .zip(b)
+            .map(|(a, b)| self.xor_bit(*a, *b).not())
+            .collect();
+        self.all_of(&same)
+    }
+
+    /// `a < b`, unsigned: the borrow of `a - b`.
+    fn less(&mut self, a: &[Bit], b: &[Bit]) -> Bit {
+        let pg = self.propagate_generate(a, &invert(b));
+        let carry_out = self.carries(&pg, ONE).pop();
+        carry_out.unwrap_or(ONE).not()
+    }
+
+    pub(super) fn compare(&mut self, predicate: ICmpPredicate, a: &[Bit], b: &[Bit]) -> Bit {
+        // Flipping the sign bits maps the signed order to the unsigned one.
+        let order = |word: &[Bit]| {
+            let mut word = word.to_vec();
+            if predicate.is_signed()
+                && let Some(sign) = word.last_mut()
+            {
+                *sign = sign.not();
+            }
+            word
+        };
+        let (x, y) = (order(a), order(b));
+        match predicate {
+            ICmpPredicate::EQ => self.equal(a, b),
+            ICmpPredicate::NE => self.equal(a, b).not(),
+            ICmpPredicate::ULT | ICmpPredicate::SLT => self.less(&x, &y),
+            ICmpPredicate::UGT | ICmpPredicate::SGT => self.less(&y, &x),
+            ICmpPredicate::UGE | ICmpPredicate::SGE => self.less(&x, &y).not(),
+            ICmpPredicate::ULE | ICmpPredicate::SLE => self.less(&y, &x).not(),
+        }
     }
 }
