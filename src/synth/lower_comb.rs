@@ -60,6 +60,7 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
         CombFn::And => Some(b.and(&literals(&operands, false), ty)),
         CombFn::Not => Some(b.and(&literals(&operands, true), ty)),
         CombFn::Or => Some(b.or(&literals(&operands, false), ty)),
+        CombFn::Xor => b.xor(operands, ty),
         _ => None,
     })
 }
@@ -87,6 +88,28 @@ impl Builder<'_> {
     fn and(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
         let node = AndInvOp::new(self.ctx, literals, ty);
         self.insert(&node)
+    }
+
+    /// `~(a & b) & ~(~a & ~b)`: three nodes for each bit.
+    fn xor2(&mut self, a: Value, b: Value, ty: TypeHandle) -> Value {
+        let both = self.and(&[(a, false), (b, false)], ty);
+        let neither = self.and(&[(a, true), (b, true)], ty);
+        self.and(&[(both, true), (neither, true)], ty)
+    }
+
+    /// A balanced tree of two-operand XORs, or `None` without values. XOR is
+    /// not an AND of literals, so it has no n-ary node.
+    fn xor(&mut self, mut values: Vec<Value>, ty: TypeHandle) -> Option<Value> {
+        while values.len() > 1 {
+            values = values
+                .chunks(2)
+                .filter_map(|pair| match *pair {
+                    [a, b] => Some(self.xor2(a, b, ty)),
+                    _ => pair.first().copied(),
+                })
+                .collect();
+        }
+        values.first().copied()
     }
 
     /// `~(~l_0 & ~l_1 & ...)`
