@@ -6,7 +6,6 @@ use pliron::{
     context::{Context, Ptr},
     identifier::Identifier,
     linked_list::ContainsLinkedList,
-    op::Op,
     operation::Operation,
     result::Result,
 };

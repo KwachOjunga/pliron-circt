@@ -1,6 +1,9 @@
 //! Every lowered `comb` op computes what `comb::eval` says it does:
 //! exhaustively for small widths, with random values up to 64 bits.
 
+// The widths are fixed and small, so the arithmetic on them cannot overflow.
+#![allow(clippy::arithmetic_side_effects)]
+
 use std::collections::HashMap;
 
 use pliron::{
