@@ -23,7 +23,7 @@ use super::*;
 use crate::{
     comb::{
         AddOp, AllOp, AndOp, AnyOp, CombFn, ICmpOp, ICmpPredicate, MuxOp, NegOp, NotOp, OrOp,
-        ParityOp, SubOp, XorOp, eval::get_constant_value,
+        ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp, XorOp, eval::get_constant_value,
     },
     hw::OutputOp,
     test_support::{apint, arg, constant, context, int_ty, module},
@@ -396,6 +396,22 @@ fn comparisons_are_preserved() {
                 });
             }
         }
+    }
+}
+
+#[test]
+fn shifts_are_preserved() {
+    // Shifts have no adder.
+    for w in WIDTHS {
+        check(&[w, w], w, |ctx, v, ty| {
+            ShlOp::new(ctx, v[0], v[1], ty).get_operation()
+        });
+        check(&[w, w], w, |ctx, v, ty| {
+            ShrUOp::new(ctx, v[0], v[1], ty).get_operation()
+        });
+        check(&[w, w], w, |ctx, v, ty| {
+            ShrSOp::new(ctx, v[0], v[1], ty).get_operation()
+        });
     }
 }
 

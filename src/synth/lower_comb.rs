@@ -153,6 +153,12 @@ fn lower_arithmetic(b: &mut Builder, f: CombFn, operands: &[Value]) -> Result<Op
         (CombFn::Sub, [x, y]) => b.sub(x, y).0,
         (CombFn::Neg, [x]) => b.neg(x),
         (CombFn::ICmp(predicate), [x, y]) => vec![b.compare(predicate, x, y)],
+        (CombFn::Shl, [x, amount]) => b.shift(x, amount, true, Bit::Const(false)),
+        (CombFn::ShrU, [x, amount]) => b.shift(x, amount, false, Bit::Const(false)),
+        (CombFn::ShrS, [x, amount]) => {
+            let sign = x.last().copied().unwrap_or(Bit::Const(false));
+            b.shift(x, amount, false, sign)
+        }
         _ => return Ok(None),
     };
     b.join(&bits).map(Some)

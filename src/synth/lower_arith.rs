@@ -289,3 +289,57 @@ impl Builder<'_> {
         }
     }
 }
+
+/// Shifts.
+impl Builder<'_> {
+    fn mux_bit(&mut self, c: Bit, t: Bit, f: Bit) -> Bit {
+        if t == f {
+            return t;
+        }
+        let t = self.and2(c, t);
+        let f = self.and2(c.not(), f);
+        self.or2(t, f)
+    }
+
+    fn mux_word(&mut self, c: Bit, t: &[Bit], f: &[Bit]) -> Vec<Bit> {
+        t.iter()
+            .zip(f)
+            .map(|(t, f)| self.mux_bit(c, *t, *f))
+            .collect()
+    }
+
+    /// Shift `word` by `amount`, which is unsigned, and shift `fill` in.
+    /// One row of muxes for each amount bit that is worth less than the
+    /// width. Any higher bit moves everything out, so the result is all
+    /// `fill`.
+    pub(super) fn shift(
+        &mut self,
+        word: &[Bit],
+        amount: &[Bit],
+        left: bool,
+        fill: Bit,
+    ) -> Vec<Bit> {
+        let width = word.len();
+        let mut word = word.to_vec();
+        let mut in_range = Vec::new();
+        for (i, bit) in amount.iter().enumerate() {
+            let distance = u32::try_from(i)
+                .ok()
+                .and_then(|i| 1usize.checked_shl(i))
+                .filter(|d| *d < width);
+            let Some(distance) = distance else {
+                in_range.push(bit.not());
+                continue;
+            };
+            let filler = std::iter::repeat_n(fill, distance);
+            let shifted: Vec<Bit> = if left {
+                filler.chain(word.iter().copied()).take(width).collect()
+            } else {
+                word.iter().copied().skip(distance).chain(filler).collect()
+            };
+            word = self.mux_word(*bit, &shifted, &word);
+        }
+        let in_range = self.all_of(&in_range);
+        self.mux_word(in_range, &word, &vec![fill; width])
+    }
+}
