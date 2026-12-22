@@ -5,6 +5,7 @@
 //! before it is mapped onto library cells. State stays in `seq` registers.
 //! See `docs/synth_dialect.md`.
 
+pub(crate) mod builder;
 pub(crate) mod canonicalization;
 pub(crate) mod forms;
 pub(crate) mod lower_comb;
