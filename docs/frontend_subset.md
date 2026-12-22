@@ -465,7 +465,10 @@ the design config or the command line declares it
 
 - the declared port must be a top-level input (FE409);
 - every sequential process that uses it must have the shape above, with the
-  reset test as the outermost `if` (FE410). Variables assigned in the reset
+  reset test as the outermost `if`. Any other read of the port in a
+  sequential process of the top module is an error (FE410). A reset that
+  reaches a process under another name, through an `assign` or a port of a
+  submodule, is not recognized and stays ordinary logic. Variables assigned in the reset
   branch become `seq.firreg` with `is_async_reset = false` and the declared
   polarity;
 - reset values must be constants (FE407);

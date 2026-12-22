@@ -1492,6 +1492,20 @@ impl<'a> Elab<'a> {
                 );
                 return None;
             }
+            // The outermost test of a declared synchronous reset is not a
+            // read. Any other use would make the reset ordinary logic.
+            let var = self.spec.var(v);
+            if p.kind == ProcKind::Seq
+                && !var.local
+                && self.sync_reset.is_some_and(|r| r.port == var.name)
+            {
+                let msg = format!(
+                    "declared reset '{}' must be tested by the outermost 'if' of the process",
+                    var.name
+                );
+                self.err(410, sp, msg);
+                return None;
+            }
             let in_env = p.env.vals.get(&v).cloned();
             let comb = p.kind == ProcKind::Comb;
             let targeted = p.targets.contains(&v);
