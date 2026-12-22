@@ -66,6 +66,8 @@ impl core::fmt::Display for EvalError {
     }
 }
 
+impl core::error::Error for EvalError {}
+
 // -----------------------------------------------------------------------------
 // Helpers
 // -----------------------------------------------------------------------------
@@ -377,7 +379,7 @@ pub fn get_constant_value(ctx: &Context, val: Value) -> Option<APInt> {
     Some(const_op.get_attr_value(ctx)?.value().clone())
 }
 
-fn unary<'a>(values: &'a [APInt], op: &str) -> Result<&'a APInt, EvalError> {
+fn unary<'a>(values: &[&'a APInt], op: &str) -> Result<&'a APInt, EvalError> {
     match values {
         [a] => Ok(a),
         _ => Err(EvalError::OperandCount(format!(
@@ -387,7 +389,7 @@ fn unary<'a>(values: &'a [APInt], op: &str) -> Result<&'a APInt, EvalError> {
     }
 }
 
-fn binary<'a>(values: &'a [APInt], op: &str) -> Result<(&'a APInt, &'a APInt), EvalError> {
+fn binary<'a>(values: &[&'a APInt], op: &str) -> Result<(&'a APInt, &'a APInt), EvalError> {
     match values {
         [a, b] => Ok((a, b)),
         _ => Err(EvalError::OperandCount(format!(
@@ -413,15 +415,152 @@ fn undefined_is_none(r: Result<APInt, EvalError>) -> Result<Option<APInt>, EvalE
     }
 }
 
+/// The function a `comb` op computes, with its attributes read out.
+///
+/// This is the one place that maps an op to its evaluator. The constant
+/// folder decodes and applies in one step. A simulator decodes each op once
+/// and applies it on every cycle, without the [`Context`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CombFn {
+    Add,
+    Sub,
+    Mul,
+    DivU,
+    DivS,
+    ModU,
+    ModS,
+    Shl,
+    ShrU,
+    ShrS,
+    And,
+    Or,
+    Xor,
+    Not,
+    Neg,
+    Any,
+    All,
+    Parity,
+    Mux,
+    ICmp(ICmpPredicate),
+    Concat,
+    Extract { low_bit: usize, width: usize },
+    Replicate { count: usize },
+}
+
+impl CombFn {
+    /// Read the function of `op_ptr`, which must be a `comb` op.
+    pub fn decode(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Self, EvalError> {
+        let name = Operation::get_opid(op_ptr, ctx).to_string();
+        Ok(match name.as_str() {
+            "comb.add" => Self::Add,
+            "comb.sub" => Self::Sub,
+            "comb.mul" => Self::Mul,
+            "comb.divu" => Self::DivU,
+            "comb.divs" => Self::DivS,
+            "comb.modu" => Self::ModU,
+            "comb.mods" => Self::ModS,
+            "comb.shl" => Self::Shl,
+            "comb.shru" => Self::ShrU,
+            "comb.shrs" => Self::ShrS,
+            "comb.and" => Self::And,
+            "comb.or" => Self::Or,
+            "comb.xor" => Self::Xor,
+            "comb.not" => Self::Not,
+            "comb.neg" => Self::Neg,
+            "comb.any" => Self::Any,
+            "comb.all" => Self::All,
+            "comb.parity" => Self::Parity,
+            "comb.mux" => Self::Mux,
+            "comb.concat" => Self::Concat,
+            "comb.icmp" => {
+                let icmp_op = Operation::get_op::<ICmpOp>(op_ptr, ctx)
+                    .ok_or_else(|| EvalError::UnsupportedOperation(name.clone()))?;
+                Self::ICmp(
+                    icmp_op
+                        .predicate(ctx)
+                        .map_err(|e| EvalError::MissingAttribute(e.to_string()))?,
+                )
+            }
+            "comb.extract" => {
+                let ext_op = Operation::get_op::<ExtractOp>(op_ptr, ctx)
+                    .ok_or_else(|| EvalError::UnsupportedOperation(name.clone()))?;
+                let low_attr = ext_op
+                    .low_bit(ctx)
+                    .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
+                let res_ty = ext_op.result(ctx).get_type(ctx);
+                let width = res_ty
+                    .deref(ctx)
+                    .downcast_ref::<IntegerType>()
+                    .map(|t| t.width() as usize)
+                    .ok_or_else(|| {
+                        EvalError::BitWidthMismatch("extract result must be an integer".into())
+                    })?;
+                Self::Extract {
+                    low_bit: attr_usize(ctx, &low_attr, "extract low_bit")?,
+                    width,
+                }
+            }
+            "comb.replicate" => {
+                let rep_op = Operation::get_op::<ReplicateOp>(op_ptr, ctx)
+                    .ok_or_else(|| EvalError::UnsupportedOperation(name.clone()))?;
+                let count_attr = rep_op
+                    .count(ctx)
+                    .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
+                Self::Replicate {
+                    count: attr_usize(ctx, &count_attr, "replicate count")?,
+                }
+            }
+            _ => {
+                return Err(EvalError::UnsupportedOperation(format!(
+                    "{name} is not a comb operation with an evaluator"
+                )));
+            }
+        })
+    }
+
+    /// Apply the function to operand values, in operand order.
+    ///
+    /// Division and remainder by zero are undefined and return an error.
+    pub fn apply(self, v: &[&APInt]) -> Result<APInt, EvalError> {
+        match self {
+            Self::Add => binary(v, "add").and_then(|(a, b)| eval_add(a, b)),
+            Self::Sub => binary(v, "sub").and_then(|(a, b)| eval_sub(a, b)),
+            Self::Mul => binary(v, "mul").and_then(|(a, b)| eval_mul(a, b)),
+            Self::DivU => binary(v, "divu").and_then(|(a, b)| eval_divu(a, b)),
+            Self::DivS => binary(v, "divs").and_then(|(a, b)| eval_divs(a, b)),
+            Self::ModU => binary(v, "modu").and_then(|(a, b)| eval_modu(a, b)),
+            Self::ModS => binary(v, "mods").and_then(|(a, b)| eval_mods(a, b)),
+            Self::Shl => binary(v, "shl").and_then(|(a, b)| eval_shl(a, b)),
+            Self::ShrU => binary(v, "shru").and_then(|(a, b)| eval_shru(a, b)),
+            Self::ShrS => binary(v, "shrs").and_then(|(a, b)| eval_shrs(a, b)),
+            Self::And => eval_and(v),
+            Self::Or => eval_or(v),
+            Self::Xor => eval_xor(v),
+            Self::Not => eval_not(unary(v, "not")?),
+            Self::Neg => eval_neg(unary(v, "neg")?),
+            Self::Any => Ok(eval_any(unary(v, "any")?)),
+            Self::All => eval_all(unary(v, "all")?),
+            Self::Parity => Ok(eval_parity(unary(v, "parity")?)),
+            Self::Mux => match v {
+                [c, t, f] => eval_mux(c, t, f),
+                _ => Err(EvalError::OperandCount(format!(
+                    "mux expects 3 operands, found {}",
+                    v.len()
+                ))),
+            },
+            Self::ICmp(pred) => binary(v, "icmp").and_then(|(a, b)| eval_icmp(pred, a, b)),
+            Self::Concat => eval_concat(v),
+            Self::Extract { low_bit, width } => eval_extract(unary(v, "extract")?, low_bit, width),
+            Self::Replicate { count } => eval_replicate(unary(v, "replicate")?, count),
+        }
+    }
+}
+
 /// Attempt to constant fold a `comb` operation if all of its operands are known constants.
 ///
 /// Returns `Ok(Some(result_apint))` if folded successfully.
 /// Returns `Ok(None)` if the operation has non-constant inputs or division/remainder by zero (undefined).
 pub fn fold_comb_op(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<APInt>, EvalError> {
-    let op_id = Operation::get_opid(op_ptr, ctx);
-    let dialect_name = op_id.dialect.as_ref();
-    let op_name: &str = op_id.name.as_ref();
-
     // All comb ops require constant operands to fold
     let operands: Vec<Value> = op_ptr.deref(ctx).operands().collect();
     let mut v = Vec::with_capacity(operands.len());
@@ -432,84 +571,5 @@ pub fn fold_comb_op(ctx: &Context, op_ptr: Ptr<Operation>) -> Result<Option<APIn
         }
     }
     let refs: Vec<&APInt> = v.iter().collect();
-
-    let result = match format!("{dialect_name}.{op_name}").as_str() {
-        "comb.add" => binary(&v, op_name).and_then(|(a, b)| eval_add(a, b))?,
-        "comb.sub" => binary(&v, op_name).and_then(|(a, b)| eval_sub(a, b))?,
-        "comb.mul" => binary(&v, op_name).and_then(|(a, b)| eval_mul(a, b))?,
-        "comb.divu" => {
-            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_divu(a, b)));
-        }
-        "comb.divs" => {
-            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_divs(a, b)));
-        }
-        "comb.modu" => {
-            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_modu(a, b)));
-        }
-        "comb.mods" => {
-            return undefined_is_none(binary(&v, op_name).and_then(|(a, b)| eval_mods(a, b)));
-        }
-        "comb.shl" => binary(&v, op_name).and_then(|(a, b)| eval_shl(a, b))?,
-        "comb.shru" => binary(&v, op_name).and_then(|(a, b)| eval_shru(a, b))?,
-        "comb.shrs" => binary(&v, op_name).and_then(|(a, b)| eval_shrs(a, b))?,
-        "comb.and" => eval_and(&refs)?,
-        "comb.or" => eval_or(&refs)?,
-        "comb.xor" => eval_xor(&refs)?,
-        "comb.not" => eval_not(unary(&v, op_name)?)?,
-        "comb.neg" => eval_neg(unary(&v, op_name)?)?,
-        "comb.any" => eval_any(unary(&v, op_name)?),
-        "comb.all" => eval_all(unary(&v, op_name)?)?,
-        "comb.parity" => eval_parity(unary(&v, op_name)?),
-        "comb.mux" => match v.as_slice() {
-            [c, t, f] => eval_mux(c, t, f)?,
-            _ => {
-                return Err(EvalError::OperandCount(format!(
-                    "mux expects 3 operands, found {}",
-                    v.len()
-                )));
-            }
-        },
-        "comb.icmp" => {
-            let icmp_op = Operation::get_op::<ICmpOp>(op_ptr, ctx)
-                .ok_or_else(|| EvalError::UnsupportedOperation("comb.icmp".into()))?;
-            let pred = icmp_op
-                .predicate(ctx)
-                .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
-            let (a, b) = binary(&v, op_name)?;
-            eval_icmp(pred, a, b)?
-        }
-        "comb.concat" => eval_concat(&refs)?,
-        "comb.extract" => {
-            let ext_op = Operation::get_op::<ExtractOp>(op_ptr, ctx)
-                .ok_or_else(|| EvalError::UnsupportedOperation("comb.extract".into()))?;
-            let low_attr = ext_op
-                .low_bit(ctx)
-                .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
-            let low_bit = attr_usize(ctx, &low_attr, "extract low_bit")?;
-            let res_ty = ext_op.result(ctx).get_type(ctx);
-            let res_w = res_ty
-                .deref(ctx)
-                .downcast_ref::<IntegerType>()
-                .map(|t| t.width() as usize)
-                .ok_or_else(|| {
-                    EvalError::BitWidthMismatch("extract result must be an integer".into())
-                })?;
-            eval_extract(unary(&v, op_name)?, low_bit, res_w)?
-        }
-        "comb.replicate" => {
-            let rep_op = Operation::get_op::<ReplicateOp>(op_ptr, ctx)
-                .ok_or_else(|| EvalError::UnsupportedOperation("comb.replicate".into()))?;
-            let count_attr = rep_op
-                .count(ctx)
-                .map_err(|e| EvalError::MissingAttribute(e.to_string()))?;
-            let count = attr_usize(ctx, &count_attr, "replicate count")?;
-            eval_replicate(unary(&v, op_name)?, count)?
-        }
-        _ => {
-            return Err(EvalError::UnsupportedOperation(format!(
-                "{dialect_name}.{op_name} could not be constant folded"
-            )));
-        }
-    };
-    Ok(Some(result))
+    undefined_is_none(CombFn::decode(ctx, op_ptr)?.apply(&refs))
 }

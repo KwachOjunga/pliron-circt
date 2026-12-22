@@ -12,6 +12,7 @@ mod utils;
 mod eval_tests;
 
 // Re-exports
+pub use eval::{CombFn, EvalError};
 pub use ops::*;
 pub use types::*;
 
