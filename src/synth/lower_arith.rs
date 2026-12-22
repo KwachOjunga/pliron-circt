@@ -427,3 +427,44 @@ impl Builder<'_> {
         }
     }
 }
+
+/// Division.
+impl Builder<'_> {
+    /// Unsigned quotient and remainder, by restoring division: one trial
+    /// subtraction for each quotient bit, from the highest down. If `b` is 0
+    /// every subtraction succeeds, so the quotient is all ones.
+    fn divide(&mut self, a: &[Bit], b: &[Bit]) -> (Vec<Bit>, Vec<Bit>) {
+        let mut divisor = b.to_vec();
+        divisor.push(ZERO);
+        let mut remainder = vec![ZERO; b.len()];
+        let mut quotient = Vec::new();
+        for bit in a.iter().rev() {
+            // One bit wider than the operands: up to `2 * b - 1`.
+            let mut partial = vec![*bit];
+            partial.append(&mut remainder);
+            let (difference, fits) = self.sub(&partial, &divisor);
+            remainder = self.mux_word(fits, &difference, &partial);
+            // The top bit is 0 now, unless `b` is 0.
+            remainder.pop();
+            quotient.push(fits);
+        }
+        quotient.reverse();
+        (quotient, remainder)
+    }
+
+    /// `word`, or all ones if `divisor` is 0. `comb` leaves division and
+    /// remainder by zero undefined, and this is the value `synth` chooses.
+    fn unless_zero(&mut self, divisor: &[Bit], word: &[Bit]) -> Vec<Bit> {
+        let is_zero = self.all_of(&invert(divisor));
+        word.iter().map(|b| self.or2(*b, is_zero)).collect()
+    }
+
+    pub(super) fn divu(&mut self, a: &[Bit], b: &[Bit]) -> Vec<Bit> {
+        self.divide(a, b).0
+    }
+
+    pub(super) fn modu(&mut self, a: &[Bit], b: &[Bit]) -> Vec<Bit> {
+        let remainder = self.divide(a, b).1;
+        self.unless_zero(b, &remainder)
+    }
+}

@@ -22,8 +22,9 @@ use pliron::{
 use super::*;
 use crate::{
     comb::{
-        AddOp, AllOp, AndOp, AnyOp, CombFn, ICmpOp, ICmpPredicate, MulOp, MuxOp, NegOp, NotOp,
-        OrOp, ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp, XorOp, eval::get_constant_value,
+        AddOp, AllOp, AndOp, AnyOp, CombFn, DivUOp, EvalError, ICmpOp, ICmpPredicate, ModUOp,
+        MulOp, MuxOp, NegOp, NotOp, OrOp, ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp, XorOp,
+        eval::get_constant_value,
     },
     hw::OutputOp,
     test_support::{apint, arg, constant, context, int_ty, module},
@@ -228,7 +229,12 @@ fn check_with(
             .map(|(v, w)| apint(*w as usize, u128::from(*v)))
             .collect();
         let operands: Vec<&APInt> = operands.iter().collect();
-        function.apply(&operands).unwrap().to_u64()
+        match function.apply(&operands) {
+            Ok(v) => v.to_u64(),
+            // Undefined in `comb`. The lowering makes it all ones.
+            Err(EvalError::DivisionByZero | EvalError::RemainderByZero) => u64::MAX >> (64 - out),
+            Err(e) => panic!("{e}"),
+        }
     };
 
     assert_eq!(lower_comb(&mut ctx, body, options).unwrap(), 1);
@@ -466,6 +472,20 @@ fn signed_orders_are_preserved() {
 fn products_are_preserved() {
     check_arithmetic(&OPTIONS, SQUARE_WIDTHS, |ctx, v, ty| {
         MulOp::new(ctx, v, ty).get_operation()
+    });
+}
+
+#[test]
+fn unsigned_division_is_preserved() {
+    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+        DivUOp::new(ctx, v[0], v[1], ty).get_operation()
+    });
+}
+
+#[test]
+fn unsigned_remainder_is_preserved() {
+    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+        ModUOp::new(ctx, v[0], v[1], ty).get_operation()
     });
 }
 
