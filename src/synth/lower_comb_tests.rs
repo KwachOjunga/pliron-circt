@@ -281,6 +281,22 @@ fn check_variadic(build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Op
 }
 
 #[test]
+fn shifts_are_preserved() {
+    // Shifts have no adder.
+    for w in WIDTHS {
+        check(&[w, w], w, |ctx, v, ty| {
+            ShlOp::new(ctx, v[0], v[1], ty).get_operation()
+        });
+        check(&[w, w], w, |ctx, v, ty| {
+            ShrUOp::new(ctx, v[0], v[1], ty).get_operation()
+        });
+        check(&[w, w], w, |ctx, v, ty| {
+            ShrSOp::new(ctx, v[0], v[1], ty).get_operation()
+        });
+    }
+}
+
+#[test]
 fn and_is_preserved() {
     check_variadic(|ctx, v, ty| AndOp::new(ctx, v, ty).get_operation());
 }
@@ -313,10 +329,16 @@ const OPTIONS: [LowerOptions; 2] = [
     },
 ];
 
+/// For ops whose networks grow with the square of the width.
+const SQUARE_WIDTHS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 13, 64];
+
 /// Check an op on two words with every option.
-fn check_arithmetic(build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>) {
+fn check_arithmetic(
+    widths: &[u32],
+    build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>,
+) {
     for options in OPTIONS {
-        for w in WIDTHS {
+        for w in widths.iter().copied() {
             check_with(options, &[w, w], w, &build);
         }
     }
@@ -324,8 +346,10 @@ fn check_arithmetic(build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<
 
 #[test]
 fn sums_are_preserved() {
-    check_arithmetic(|ctx, v, ty| AddOp::new(ctx, v, ty).get_operation());
-    check_arithmetic(|ctx, v, ty| SubOp::new(ctx, v[0], v[1], ty).get_operation());
+    check_arithmetic(&WIDTHS, |ctx, v, ty| AddOp::new(ctx, v, ty).get_operation());
+    check_arithmetic(&WIDTHS, |ctx, v, ty| {
+        SubOp::new(ctx, v[0], v[1], ty).get_operation()
+    });
     for options in OPTIONS {
         for w in WIDTHS {
             check_with(options, &[w], w, |ctx, v, ty| {
@@ -385,14 +409,12 @@ fn a_kogge_stone_adder_has_logarithmic_depth() {
     assert!(adder_depth(Adder::KoggeStone, 64) < 25);
 }
 
-#[test]
-fn comparisons_are_preserved() {
-    use ICmpPredicate::*;
+fn check_comparisons(predicates: &[ICmpPredicate]) {
     for options in OPTIONS {
-        for predicate in [EQ, NE, SLT, SLE, SGT, SGE, ULT, ULE, UGT, UGE] {
+        for predicate in predicates {
             for w in WIDTHS {
                 check_with(options, &[w, w], 1, |ctx, v, ty| {
-                    ICmpOp::new(ctx, predicate, v[0], v[1], ty).get_operation()
+                    ICmpOp::new(ctx, *predicate, v[0], v[1], ty).get_operation()
                 });
             }
         }
@@ -400,19 +422,20 @@ fn comparisons_are_preserved() {
 }
 
 #[test]
-fn shifts_are_preserved() {
-    // Shifts have no adder.
-    for w in WIDTHS {
-        check(&[w, w], w, |ctx, v, ty| {
-            ShlOp::new(ctx, v[0], v[1], ty).get_operation()
-        });
-        check(&[w, w], w, |ctx, v, ty| {
-            ShrUOp::new(ctx, v[0], v[1], ty).get_operation()
-        });
-        check(&[w, w], w, |ctx, v, ty| {
-            ShrSOp::new(ctx, v[0], v[1], ty).get_operation()
-        });
-    }
+fn equality_is_preserved() {
+    check_comparisons(&[ICmpPredicate::EQ, ICmpPredicate::NE]);
+}
+
+#[test]
+fn unsigned_orders_are_preserved() {
+    use ICmpPredicate::*;
+    check_comparisons(&[ULT, ULE, UGT, UGE]);
+}
+
+#[test]
+fn signed_orders_are_preserved() {
+    use ICmpPredicate::*;
+    check_comparisons(&[SLT, SLE, SGT, SGE]);
 }
 
 #[test]
