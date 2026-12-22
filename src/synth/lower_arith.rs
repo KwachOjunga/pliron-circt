@@ -468,3 +468,32 @@ impl Builder<'_> {
         self.unless_zero(b, &remainder)
     }
 }
+
+/// Signed division: divide the magnitudes, then set the sign. The magnitude
+/// of the most negative value is right when read as unsigned, so
+/// `MIN / -1` wraps to `MIN`.
+impl Builder<'_> {
+    fn sign_magnitude(&mut self, word: &[Bit]) -> (Bit, Vec<Bit>) {
+        let sign = word.last().copied().unwrap_or(ZERO);
+        (sign, self.negate_if(sign, word))
+    }
+
+    /// Rounds toward zero.
+    pub(super) fn divs(&mut self, a: &[Bit], b: &[Bit]) -> Vec<Bit> {
+        let (a_sign, a_abs) = self.sign_magnitude(a);
+        let (b_sign, b_abs) = self.sign_magnitude(b);
+        let quotient = self.divide(&a_abs, &b_abs).0;
+        let negative = self.xor_bit(a_sign, b_sign);
+        let quotient = self.negate_if(negative, &quotient);
+        self.unless_zero(b, &quotient)
+    }
+
+    /// The remainder has the sign of `a`.
+    pub(super) fn mods(&mut self, a: &[Bit], b: &[Bit]) -> Vec<Bit> {
+        let (a_sign, a_abs) = self.sign_magnitude(a);
+        let (_, b_abs) = self.sign_magnitude(b);
+        let remainder = self.divide(&a_abs, &b_abs).1;
+        let remainder = self.negate_if(a_sign, &remainder);
+        self.unless_zero(b, &remainder)
+    }
+}

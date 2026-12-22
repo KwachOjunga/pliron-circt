@@ -22,9 +22,9 @@ use pliron::{
 use super::*;
 use crate::{
     comb::{
-        AddOp, AllOp, AndOp, AnyOp, CombFn, DivUOp, EvalError, ICmpOp, ICmpPredicate, ModUOp,
-        MulOp, MuxOp, NegOp, NotOp, OrOp, ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp, XorOp,
-        eval::get_constant_value,
+        AddOp, AllOp, AndOp, AnyOp, CombFn, DivSOp, DivUOp, EvalError, ICmpOp, ICmpPredicate,
+        ModSOp, ModUOp, MulOp, MuxOp, NegOp, NotOp, OrOp, ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp,
+        XorOp, eval::get_constant_value,
     },
     hw::OutputOp,
     test_support::{apint, arg, constant, context, int_ty, module},
@@ -486,6 +486,20 @@ fn unsigned_division_is_preserved() {
 fn unsigned_remainder_is_preserved() {
     check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
         ModUOp::new(ctx, v[0], v[1], ty).get_operation()
+    });
+}
+
+#[test]
+fn signed_division_is_preserved() {
+    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+        DivSOp::new(ctx, v[0], v[1], ty).get_operation()
+    });
+}
+
+#[test]
+fn signed_remainder_is_preserved() {
+    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+        ModSOp::new(ctx, v[0], v[1], ty).get_operation()
     });
 }
 

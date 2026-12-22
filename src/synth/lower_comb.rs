@@ -155,6 +155,8 @@ fn lower_arithmetic(b: &mut Builder, f: CombFn, operands: &[Value]) -> Result<Op
         (CombFn::Mul, [x, y]) => b.mul(x, y),
         (CombFn::DivU, [x, y]) => b.divu(x, y),
         (CombFn::ModU, [x, y]) => b.modu(x, y),
+        (CombFn::DivS, [x, y]) => b.divs(x, y),
+        (CombFn::ModS, [x, y]) => b.mods(x, y),
         (CombFn::ICmp(predicate), [x, y]) => vec![b.compare(predicate, x, y)],
         (CombFn::Shl, [x, amount]) => b.shift(x, amount, true, Bit::Const(false)),
         (CombFn::ShrU, [x, amount]) => b.shift(x, amount, false, Bit::Const(false)),
