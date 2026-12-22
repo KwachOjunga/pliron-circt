@@ -51,6 +51,7 @@ use pliron_circt::{
         ClockGateOp, ClockType, CompRegOp, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp,
         MemoryType, ResetType,
     },
+    synth::AndInvOp,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::NonZero;
@@ -91,6 +92,8 @@ enum Def {
     Const,
     Alias(Slot),
     Comb(CombFn, Vec<Slot>),
+    /// `synth.and_inv`: operands and whether each is inverted.
+    AndInv(Vec<(Slot, bool)>),
     /// A register; the index is into `Sim::regs`.
     Reg(usize),
     /// A memory read port.
@@ -161,6 +164,7 @@ struct Memory {
 #[derive(Clone, Debug)]
 enum Step {
     Comb(Slot, CombFn, Vec<Slot>),
+    AndInv(Slot, Vec<(Slot, bool)>),
     /// The output of a register with an asynchronous reset.
     AsyncReg(usize),
 }
@@ -347,6 +351,16 @@ impl Sim {
                     }
                     let args: Vec<&Word> = args.iter().map(|a| &self.values[*a]).collect();
                     (*slot, Word::apply(*f, &args)?)
+                }
+                Step::AndInv(slot, literals) => {
+                    if !literals.iter().any(|(a, _)| self.changed[*a]) {
+                        continue;
+                    }
+                    let literals: Vec<(&Word, bool)> = literals
+                        .iter()
+                        .map(|(a, inv)| (&self.values[*a], *inv))
+                        .collect();
+                    (*slot, Word::and_inv(&literals)?)
                 }
                 Step::AsyncReg(r) => {
                     let reg = &self.regs[*r];
@@ -544,6 +558,7 @@ impl Elaborator<'_> {
         for def in &mut self.defs {
             match def {
                 Def::Comb(_, args) => args.iter_mut().for_each(|a| *a = at(*a)),
+                Def::AndInv(literals) => literals.iter_mut().for_each(|(a, _)| *a = at(*a)),
                 Def::ClockGate { clock, enable } => {
                     *clock = at(*clock);
                     *enable = at(*enable);
@@ -768,6 +783,14 @@ impl Elaborator<'_> {
                     let mem = mems[&read.memory(ctx)];
                     self.mems[mem].reads.push(port);
                     Def::ReadPort
+                } else if let Some(node) = Operation::get_op::<AndInvOp>(op, ctx) {
+                    let flags = node.inverted(ctx).map_err(invalid)?;
+                    let literals = flags
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, inv)| Ok((arg(i)?, inv)))
+                        .collect::<Result<_, SimError>>()?;
+                    Def::AndInv(literals)
                 } else {
                     let f = CombFn::decode(ctx, op)
                         .map_err(|e| SimError::Unsupported(e.to_string()))?;
@@ -877,6 +900,7 @@ impl Elaborator<'_> {
         let deps = |s: Slot| -> Vec<Slot> {
             match &self.defs[s] {
                 Def::Comb(_, args) => args.clone(),
+                Def::AndInv(literals) => literals.iter().map(|(a, _)| *a).collect(),
                 Def::Reg(r) => match &self.regs[*r].reset {
                     Some(r) if r.is_async => vec![r.slot, r.value],
                     _ => Vec::new(),
@@ -909,6 +933,7 @@ impl Elaborator<'_> {
                 stack.pop();
                 match &self.defs[slot] {
                     Def::Comb(f, args) => steps.push(Step::Comb(slot, *f, args.clone())),
+                    Def::AndInv(literals) => steps.push(Step::AndInv(slot, literals.clone())),
                     Def::Reg(r) if self.regs[*r].reset.as_ref().is_some_and(|r| r.is_async) => {
                         steps.push(Step::AsyncReg(*r));
                     }

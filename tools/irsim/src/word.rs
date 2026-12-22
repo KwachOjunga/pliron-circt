@@ -140,6 +140,19 @@ impl Word {
         let unknown = unknown_bits(f, args, &bits)?;
         Ok(Word::with_unknown(bits, unknown))
     }
+
+    /// Apply `synth.and_inv` to operands and their inversion flags. The
+    /// inverse of an unknown bit is unknown.
+    pub fn and_inv(literals: &[(&Word, bool)]) -> Result<Word, EvalError> {
+        let values: Vec<Word> = literals
+            .iter()
+            .map(|(w, inverted)| match inverted {
+                true => Word::with_unknown(invert(&w.bits), w.unknown()),
+                false => (*w).clone(),
+            })
+            .collect();
+        Word::apply(CombFn::And, &values.iter().collect::<Vec<_>>())
+    }
 }
 
 /// The unknown bits of `f(args)`, whose concrete value is `bits`. Some
@@ -191,6 +204,7 @@ fn unknown_bits(f: CombFn, args: &[&Word], bits: &APInt) -> Result<APInt, EvalEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pliron_circt::synth::eval_and_inv;
 
     /// Every value a word of up to 3 bits with unknown bits can take.
     fn completions(w: &Word) -> Vec<APInt> {
@@ -269,6 +283,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn and_inv_inverts_operands_and_keeps_deciding_bits() {
+        let words = all_words(2);
+        for a in &words {
+            for b in &words {
+                for (i, j) in [(false, false), (false, true), (true, false), (true, true)] {
+                    let out = Word::and_inv(&[(a, i), (b, j)]).unwrap();
+                    for x in completions(a) {
+                        for y in completions(b) {
+                            let v = eval_and_inv(&[(&x, i), (&y, j)]).unwrap();
+                            assert!(out.agrees_with(&v), "{a:?} {i} {b:?} {j}: {out:?}");
+                        }
+                    }
+                }
+            }
+        }
+        // An inverted 1 decides the AND, whatever the other operand is.
+        let one = Word::known(APInt::from_u64(3, nz(2)));
+        let out = Word::and_inv(&[(&one, true), (&Word::undefined(2), false)]).unwrap();
+        assert!(out.is_known());
     }
 
     #[test]
