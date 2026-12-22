@@ -79,7 +79,26 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
             let bits = b.bits(&operands)?;
             Some(b.or(&literals(&bits, false), ty))
         }
-        _ => None,
+        CombFn::Parity => {
+            let bits = b.bits(&operands)?;
+            b.xor(bits, ty)
+        }
+        // Arithmetic, shifts and comparisons are issue 011. Routing stays.
+        CombFn::Add
+        | CombFn::Sub
+        | CombFn::Mul
+        | CombFn::DivU
+        | CombFn::DivS
+        | CombFn::ModU
+        | CombFn::ModS
+        | CombFn::Neg
+        | CombFn::Shl
+        | CombFn::ShrU
+        | CombFn::ShrS
+        | CombFn::ICmp(_)
+        | CombFn::Concat
+        | CombFn::Extract { .. }
+        | CombFn::Replicate { .. } => None,
     })
 }
 

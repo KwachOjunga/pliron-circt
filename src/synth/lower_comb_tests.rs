@@ -7,6 +7,7 @@ use pliron::{
     basic_block::BasicBlock,
     context::{Context, Ptr},
     linked_list::ContainsLinkedList,
+    location::{Located, Location},
     op::{Op, verify_op},
     operation::Operation,
     r#type::TypeHandle,
@@ -16,7 +17,10 @@ use pliron::{
 
 use super::*;
 use crate::{
-    comb::{AllOp, AndOp, AnyOp, CombFn, MuxOp, NotOp, OrOp, XorOp, eval::get_constant_value},
+    comb::{
+        AddOp, AllOp, AndOp, AnyOp, CombFn, MuxOp, NotOp, OrOp, ParityOp, XorOp,
+        eval::get_constant_value,
+    },
     hw::OutputOp,
     test_support::{apint, arg, context, int_ty, module},
 };
@@ -220,6 +224,9 @@ fn reductions_are_preserved() {
         check(&[w], 1, |ctx, v, ty| {
             AnyOp::new(ctx, v[0], ty).get_operation()
         });
+        check(&[w], 1, |ctx, v, ty| {
+            ParityOp::new(ctx, v[0], ty).get_operation()
+        });
     }
 }
 
@@ -230,4 +237,37 @@ fn not_is_preserved() {
             NotOp::new(ctx, v[0], ty).get_operation()
         });
     }
+}
+
+/// Ops that are not bitwise stay, and their operands are rewired. The new ops
+/// have the location of the op they replace.
+#[test]
+fn other_ops_are_left_alone() {
+    let mut ctx = context();
+    let i4 = int_ty(&ctx, 4);
+    let (m, body) = module(&mut ctx, "t", vec![i4, i4]);
+    let (a, b) = (arg(&ctx, body, 0), arg(&ctx, body, 1));
+    let or = OrOp::new(&mut ctx, vec![a, b], i4).get_operation();
+    let loc = Location::Named {
+        name: "here".to_string(),
+        child_loc: Box::new(Location::Unknown),
+    };
+    or.deref_mut(&ctx).set_loc(loc.clone());
+    or.insert_at_back(body, &ctx);
+    let or = or.deref(&ctx).get_result(0);
+    let add = AddOp::new(&mut ctx, vec![or, a], i4);
+    add.get_operation().insert_at_back(body, &ctx);
+    let sum = add.result(&ctx);
+    let output = OutputOp::new(&mut ctx, vec![sum]);
+    output.get_operation().insert_at_back(body, &ctx);
+    m.declare_numbered_outputs(&ctx).unwrap();
+
+    assert_eq!(lower_comb_bitwise(&mut ctx, body).unwrap(), 1);
+    verify_op(&m, &ctx).unwrap();
+    let new = add.lhs(&ctx).defining_op().unwrap();
+    assert!(Operation::is_op::<AndInvOp>(new, &ctx));
+    assert_eq!(new.deref(&ctx).loc(), loc);
+    // A second run finds nothing to do.
+    assert_eq!(lower_comb_bitwise(&mut ctx, body).unwrap(), 0);
+    assert!(!is_synth_form(&ctx, &m));
 }
