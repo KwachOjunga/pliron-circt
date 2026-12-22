@@ -22,11 +22,11 @@ use pliron::{
 use super::*;
 use crate::{
     comb::{
-        AddOp, AllOp, AndOp, AnyOp, CombFn, MuxOp, NotOp, OrOp, ParityOp, XorOp,
+        AddOp, AllOp, AndOp, AnyOp, CombFn, MuxOp, NegOp, NotOp, OrOp, ParityOp, SubOp, XorOp,
         eval::get_constant_value,
     },
     hw::OutputOp,
-    test_support::{apint, arg, context, int_ty, module},
+    test_support::{apint, arg, constant, context, int_ty, module},
 };
 
 /// One bit of a value in 64 test cases, one case for each bit of the word.
@@ -197,7 +197,16 @@ fn cases(widths: &[u32]) -> Vec<Vec<u64>> {
 fn check(
     widths: &[u32],
     out: u32,
-    build: impl FnOnce(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>,
+    build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>,
+) {
+    check_with(LowerOptions::default(), widths, out, build);
+}
+
+fn check_with(
+    options: LowerOptions,
+    widths: &[u32],
+    out: u32,
+    build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>,
 ) {
     let mut ctx = context();
     let types = widths.iter().map(|w| int_ty(&ctx, *w)).collect();
@@ -222,7 +231,7 @@ fn check(
         function.apply(&operands).unwrap().to_u64()
     };
 
-    assert_eq!(lower_comb_bitwise(&mut ctx, body).unwrap(), 1);
+    assert_eq!(lower_comb(&mut ctx, body, options).unwrap(), 1);
     check_form(&ctx, &m, Form::Synth).unwrap();
     let lowered = Program::new(&ctx, body);
     canonicalize_and_inv(&mut ctx, body, Flatten::Yes).unwrap();
@@ -247,7 +256,10 @@ fn check(
             for (program, bits) in ["lowered", "canonical"].iter().zip(&results) {
                 let value = |acc, (i, b): (usize, &Lanes)| acc | (b >> lane & 1) << i;
                 let found: u64 = bits.iter().enumerate().fold(0, value);
-                assert_eq!(found, expected, "{program} {function:?} i{out} {case:?}");
+                assert_eq!(
+                    found, expected,
+                    "{program} {function:?} {widths:?} {options:?} {case:?}"
+                );
             }
         }
     }
@@ -290,6 +302,56 @@ fn mux_is_preserved() {
             MuxOp::new(ctx, v[0], v[1], v[2], ty).get_operation()
         });
     }
+}
+
+const OPTIONS: [LowerOptions; 1] = [LowerOptions {
+    adder: Adder::RippleCarry,
+}];
+
+/// Check an op on two words with every option.
+fn check_arithmetic(build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>) {
+    for options in OPTIONS {
+        for w in WIDTHS {
+            check_with(options, &[w, w], w, &build);
+        }
+    }
+}
+
+#[test]
+fn sums_are_preserved() {
+    check_arithmetic(|ctx, v, ty| AddOp::new(ctx, v, ty).get_operation());
+    check_arithmetic(|ctx, v, ty| SubOp::new(ctx, v[0], v[1], ty).get_operation());
+    for options in OPTIONS {
+        for w in WIDTHS {
+            check_with(options, &[w], w, |ctx, v, ty| {
+                NegOp::new(ctx, v[0], ty).get_operation()
+            });
+        }
+    }
+}
+
+/// Constant operands are folded while the network is built.
+#[test]
+fn constant_operands_make_smaller_networks() {
+    let mut ctx = context();
+    let i8t = int_ty(&ctx, 8);
+    let (m, body) = module(&mut ctx, "t", vec![i8t]);
+    let a = arg(&ctx, body, 0);
+    let zero = constant(&mut ctx, body, 8, 0);
+    let add = AddOp::new(&mut ctx, vec![a, zero], i8t);
+    add.get_operation().insert_at_back(body, &ctx);
+    let sum = add.result(&ctx);
+    let output = OutputOp::new(&mut ctx, vec![sum]);
+    output.get_operation().insert_at_back(body, &ctx);
+    m.declare_numbered_outputs(&ctx).unwrap();
+    lower_comb(&mut ctx, body, LowerOptions::default()).unwrap();
+    verify_op(&m, &ctx).unwrap();
+    let nodes = body
+        .deref(&ctx)
+        .iter(&ctx)
+        .filter(|op| Operation::is_op::<AndInvOp>(*op, &ctx))
+        .count();
+    assert_eq!(nodes, 0);
 }
 
 #[test]

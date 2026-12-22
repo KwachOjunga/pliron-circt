@@ -19,10 +19,33 @@ use pliron::{
     verify_error,
 };
 
-use super::builder::{Builder, literals};
+use super::{
+    builder::{Builder, literals},
+    lower_arith::{Bit, LowerOptions},
+};
 use crate::comb::CombFn;
 
-/// Replace the bitwise `comb` ops in `block` by `synth.and_inv` nodes.
+/// Replace the `comb` ops in `block`, other than routing (`concat`, `extract`
+/// and `replicate`), by `synth.and_inv` nodes. Returns the number of ops
+/// replaced.
+///
+/// Bitwise ops stay as wide as they are. The others become networks of `i1`
+/// nodes, whose structure `options` chooses.
+///
+/// The result has redundant nodes, which
+/// [`canonicalize_and_inv`](super::canonicalize_and_inv) removes. A module
+/// without memories and wires is then in [`Form::Synth`](super::Form::Synth).
+///
+/// The block must verify.
+pub fn lower_comb(
+    ctx: &mut Context,
+    block: Ptr<BasicBlock>,
+    options: LowerOptions,
+) -> Result<usize> {
+    lower_block(ctx, block, Some(options))
+}
+
+/// Replace only the bitwise `comb` ops in `block` by `synth.and_inv` nodes.
 /// Returns the number of ops replaced.
 ///
 /// Every other op is left as it is. Use [`check_form`](super::check_form) to
@@ -31,13 +54,22 @@ use crate::comb::CombFn;
 ///
 /// The block must verify.
 pub fn lower_comb_bitwise(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<usize> {
+    lower_block(ctx, block, None)
+}
+
+/// Without `arithmetic`, only the bitwise ops are lowered.
+fn lower_block(
+    ctx: &mut Context,
+    block: Ptr<BasicBlock>,
+    arithmetic: Option<LowerOptions>,
+) -> Result<usize> {
     let ops: Vec<Ptr<Operation>> = block.deref(ctx).iter(ctx).collect();
     let mut count = 0usize;
     for op in ops {
         if Operation::get_opid(op, ctx).dialect.as_ref() != "comb" {
             continue;
         }
-        let Some(value) = lower_op(ctx, op)? else {
+        let Some(value) = lower_op(ctx, op, arithmetic)? else {
             continue;
         };
         let result = op.deref(ctx).get_result(0);
@@ -48,13 +80,22 @@ pub fn lower_comb_bitwise(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<u
     Ok(count)
 }
 
-/// Build the value of `op` out of nodes, or `None` if it is not bitwise.
-fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
+/// Build the value of `op` out of nodes, or `None` if it is to stay.
+fn lower_op(
+    ctx: &mut Context,
+    op: Ptr<Operation>,
+    arithmetic: Option<LowerOptions>,
+) -> Result<Option<Value>> {
     let loc = op.deref(ctx).loc();
     let f = CombFn::decode(ctx, op).map_err(|e| verify_error!(loc.clone(), "{}", e))?;
     let operands: Vec<Value> = op.deref(ctx).operands().collect();
     let ty = op.deref(ctx).get_result(0).get_type(ctx);
-    let mut b = Builder { ctx, at: op, loc };
+    let mut b = Builder {
+        ctx,
+        at: op,
+        loc,
+        options: arithmetic.unwrap_or_default(),
+    };
     Ok(match f {
         CombFn::And => Some(b.and(&literals(&operands, false), ty)),
         CombFn::Not => Some(b.and(&literals(&operands, true), ty)),
@@ -76,7 +117,7 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
             let bits = b.bits(&operands)?;
             b.xor(bits, ty)
         }
-        // Arithmetic, shifts and comparisons are issue 011. Routing stays.
+        _ if arithmetic.is_some() => return lower_arithmetic(&mut b, f, &operands),
         CombFn::Add
         | CombFn::Sub
         | CombFn::Mul
@@ -93,4 +134,25 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
         | CombFn::Extract { .. }
         | CombFn::Replicate { .. } => None,
     })
+}
+
+/// Build an op whose result bits depend on operand bits in other positions.
+fn lower_arithmetic(b: &mut Builder, f: CombFn, operands: &[Value]) -> Result<Option<Value>> {
+    if matches!(
+        f,
+        CombFn::Concat | CombFn::Extract { .. } | CombFn::Replicate { .. }
+    ) {
+        return Ok(None);
+    }
+    let words = operands
+        .iter()
+        .map(|v| b.split(*v))
+        .collect::<Result<Vec<_>>>()?;
+    let bits = match (f, &words[..]) {
+        (CombFn::Add, [x, y]) => b.add(x, y, Bit::Const(false)).0,
+        (CombFn::Sub, [x, y]) => b.sub(x, y).0,
+        (CombFn::Neg, [x]) => b.neg(x),
+        _ => return Ok(None),
+    };
+    b.join(&bits).map(Some)
 }

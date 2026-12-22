@@ -16,7 +16,10 @@ use pliron::{
     value::Value,
 };
 
-use super::ops::{AndInvOp, Literal};
+use super::{
+    lower_arith::LowerOptions,
+    ops::{AndInvOp, Literal},
+};
 use crate::comb::{ExtractOp, ReplicateOp, types::get_integer_width};
 
 pub(super) fn literals(values: &[Value], inverted: bool) -> Vec<Literal> {
@@ -35,6 +38,7 @@ pub(super) struct Builder<'a> {
     /// The op being replaced. New ops go before it.
     pub(super) at: Ptr<Operation>,
     pub(super) loc: Location,
+    pub(super) options: LowerOptions,
 }
 
 impl Builder<'_> {

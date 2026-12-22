@@ -1,0 +1,205 @@
+//! Networks of single bits for the arithmetic, shift and comparison ops of
+//! `comb`.
+//!
+//! These functions mix bits of different positions, so they are built on
+//! `i1` nodes. An operand is split with `comb.extract`, and a result is put
+//! together with `comb.concat`. Words are slices of [`Bit`]s, lowest first.
+
+use awint::bw;
+use pliron::{
+    builtin::{
+        attributes::IntegerAttr,
+        types::{IntegerType, Signedness},
+    },
+    result::Result,
+    r#type::TypeHandle,
+    utils::apint::APInt,
+    value::Value,
+    verify_error,
+};
+
+use super::{builder::Builder, ops::AndInvOp};
+use crate::{
+    comb::{ConcatOp, eval::get_constant_value},
+    hw::ConstantOp,
+};
+
+/// How to build the adders in `add`, `sub`, `neg`, comparisons, division and
+/// the last step of a Wallace tree.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Adder {
+    /// A chain of full adders: the fewest nodes, and a depth that grows with
+    /// the width.
+    #[default]
+    RippleCarry,
+}
+
+/// Choices of [`lower_comb`](super::lower_comb). They change the structure
+/// and cost of the result, never its function.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LowerOptions {
+    pub adder: Adder,
+}
+
+/// One bit: a constant, or a value that may be inverted. Working on literals
+/// keeps inversions on edges, and constants are folded as nodes are made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Bit {
+    Const(bool),
+    Lit(Value, bool),
+}
+
+impl Bit {
+    fn not(self) -> Self {
+        match self {
+            Bit::Const(c) => Bit::Const(!c),
+            Bit::Lit(v, inverted) => Bit::Lit(v, !inverted),
+        }
+    }
+}
+
+const ZERO: Bit = Bit::Const(false);
+const ONE: Bit = Bit::Const(true);
+
+fn invert(word: &[Bit]) -> Vec<Bit> {
+    word.iter().map(|b| b.not()).collect()
+}
+
+/// Words and gates.
+impl Builder<'_> {
+    fn i1(&self) -> TypeHandle {
+        IntegerType::get(self.ctx, 1, Signedness::Signless).into()
+    }
+
+    /// Split a value into bits. A constant gives constant bits.
+    pub(super) fn split(&mut self, v: Value) -> Result<Vec<Bit>> {
+        if let Some(c) = get_constant_value(self.ctx, v) {
+            let mut bytes = vec![0u8; c.bw().div_ceil(8)];
+            c.to_u8_slice(&mut bytes);
+            let bits = bytes.iter().flat_map(|b| (0..8).map(move |i| b >> i & 1));
+            return Ok(bits.take(c.bw()).map(|b| Bit::Const(b == 1)).collect());
+        }
+        let bits = self.bits(&[v])?;
+        Ok(bits.into_iter().map(|b| Bit::Lit(b, false)).collect())
+    }
+
+    /// Join bits into a value.
+    pub(super) fn join(&mut self, word: &[Bit]) -> Result<Value> {
+        let bits: Vec<Value> = word.iter().rev().map(|b| self.value(*b)).collect();
+        if let [bit] = bits[..] {
+            return Ok(bit);
+        }
+        let width = u32::try_from(bits.len())
+            .map_err(|_| verify_error!(self.loc.clone(), "the result is too wide"))?;
+        let ty = IntegerType::get(self.ctx, width, Signedness::Signless).into();
+        let concat = ConcatOp::new(self.ctx, bits, ty);
+        Ok(self.insert(&concat))
+    }
+
+    fn value(&mut self, bit: Bit) -> Value {
+        match bit {
+            Bit::Lit(v, false) => v,
+            Bit::Lit(v, true) => {
+                let inverter = AndInvOp::inverter(self.ctx, v);
+                self.insert(&inverter)
+            }
+            Bit::Const(c) => {
+                let ty = IntegerType::get(self.ctx, 1, Signedness::Signless);
+                let value = APInt::from_u32(u32::from(c), bw(1));
+                let constant = ConstantOp::new(self.ctx, IntegerAttr::new(ty, value));
+                self.insert(&constant)
+            }
+        }
+    }
+
+    fn and2(&mut self, a: Bit, b: Bit) -> Bit {
+        match (a, b) {
+            (ZERO, _) | (_, ZERO) => ZERO,
+            (ONE, x) | (x, ONE) => x,
+            _ if a == b => a,
+            _ if a == b.not() => ZERO,
+            (Bit::Lit(x, i), Bit::Lit(y, j)) => {
+                let ty = self.i1();
+                Bit::Lit(self.and(&[(x, i), (y, j)], ty), false)
+            }
+        }
+    }
+
+    fn or2(&mut self, a: Bit, b: Bit) -> Bit {
+        self.and2(a.not(), b.not()).not()
+    }
+
+    fn xor_bit(&mut self, a: Bit, b: Bit) -> Bit {
+        match (a, b) {
+            (Bit::Const(c), x) | (x, Bit::Const(c)) => {
+                if c {
+                    x.not()
+                } else {
+                    x
+                }
+            }
+            _ => {
+                let both = self.and2(a, b);
+                let neither = self.and2(a.not(), b.not());
+                self.and2(both.not(), neither.not())
+            }
+        }
+    }
+}
+
+/// Adders.
+impl Builder<'_> {
+    /// The carry into every position of a sum, then the carry out. `pg` holds
+    /// for each position whether it propagates and whether it generates a
+    /// carry.
+    fn carries(&mut self, pg: &[(Bit, Bit)], carry_in: Bit) -> Vec<Bit> {
+        match self.options.adder {
+            Adder::RippleCarry => {
+                let mut carry = carry_in;
+                let mut carries = vec![carry];
+                for (p, g) in pg {
+                    let through = self.and2(*p, carry);
+                    carry = self.or2(*g, through);
+                    carries.push(carry);
+                }
+                carries
+            }
+        }
+    }
+
+    fn propagate_generate(&mut self, a: &[Bit], b: &[Bit]) -> Vec<(Bit, Bit)> {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (self.xor_bit(*a, *b), self.and2(*a, *b)))
+            .collect()
+    }
+
+    /// `a + b + carry_in`, modulo 2^width, and the carry out.
+    pub(super) fn add(&mut self, a: &[Bit], b: &[Bit], carry_in: Bit) -> (Vec<Bit>, Bit) {
+        let pg = self.propagate_generate(a, b);
+        let mut carries = self.carries(&pg, carry_in);
+        let carry_out = carries.pop().unwrap_or(carry_in);
+        let sum = pg
+            .iter()
+            .zip(carries)
+            .map(|((p, _), c)| self.xor_bit(*p, c))
+            .collect();
+        (sum, carry_out)
+    }
+
+    /// `a - b = a + ~b + 1`. The carry out is 1 if `a >= b`, unsigned.
+    pub(super) fn sub(&mut self, a: &[Bit], b: &[Bit]) -> (Vec<Bit>, Bit) {
+        self.add(a, &invert(b), ONE)
+    }
+
+    /// `-a = ~a + 1`
+    pub(super) fn neg(&mut self, a: &[Bit]) -> Vec<Bit> {
+        self.negate_if(ONE, a)
+    }
+
+    /// `if negate { -a } else { a }`, as `(a ^ negate) + negate`.
+    fn negate_if(&mut self, negate: Bit, a: &[Bit]) -> Vec<Bit> {
+        let flipped: Vec<Bit> = a.iter().map(|a| self.xor_bit(*a, negate)).collect();
+        self.add(&flipped, &vec![ZERO; a.len()], negate).0
+    }
+}
