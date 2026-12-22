@@ -1,5 +1,6 @@
 //! Every lowered `comb` op computes what `comb::eval` says it does:
-//! exhaustively for small widths, with random values up to 64 bits.
+//! exhaustively for widths up to 8, with corner cases and random values up to
+//! 64 bits.
 
 // The widths are fixed and small, so the arithmetic on them cannot overflow.
 #![allow(clippy::arithmetic_side_effects)]
@@ -28,16 +29,21 @@ use crate::{
     test_support::{apint, arg, context, int_ty, module},
 };
 
+/// One bit of a value in 64 test cases, one case for each bit of the word.
+type Lanes = u64;
+
 /// What one step of a [`Program`] computes.
 enum Function {
     Node(Vec<bool>),
-    Comb(CombFn),
+    /// `comb.concat`, `comb.extract` or `comb.replicate`.
+    Routing(CombFn),
 }
 
-/// The body of a module with one output, decoded once so that it can be
-/// evaluated on many inputs.
+/// The body of a module in synth form with one output, decoded once and
+/// evaluated on 64 cases at a time. This is what makes exhaustive checks of
+/// large networks cheap.
 struct Program {
-    constants: Vec<APInt>,
+    constants: Vec<Vec<Lanes>>,
     steps: Vec<(Function, Vec<usize>)>,
     output: usize,
 }
@@ -55,7 +61,14 @@ impl Program {
             for r in op.deref(ctx).results() {
                 if let Some(c) = get_constant_value(ctx, r) {
                     slots.insert(r, slots.len());
-                    constants.push(c);
+                    let bit = |i| {
+                        if c.to_u64() >> i & 1 == 1 {
+                            Lanes::MAX
+                        } else {
+                            0
+                        }
+                    };
+                    constants.push((0..c.bw()).map(bit).collect());
                 }
             }
         }
@@ -76,7 +89,7 @@ impl Program {
             }
             let function = match Operation::get_op::<AndInvOp>(op, ctx) {
                 Some(node) => Function::Node(node.inverted(ctx).unwrap()),
-                None => Function::Comb(CombFn::decode(ctx, op).unwrap()),
+                None => Function::Routing(CombFn::decode(ctx, op).unwrap()),
             };
             steps.push((function, args));
             slots.insert(result, slots.len());
@@ -84,67 +97,103 @@ impl Program {
         panic!("no hw.output");
     }
 
-    fn run(&self, inputs: &[APInt]) -> APInt {
-        let mut values = inputs.to_vec();
+    /// The bits of the output, lowest first.
+    fn run(&self, inputs: Vec<Vec<Lanes>>) -> Vec<Lanes> {
+        let mut values = inputs;
         values.extend(self.constants.iter().cloned());
         for (function, args) in &self.steps {
-            let args = args.iter().map(|a| &values[*a]);
+            let first = &values[args[0]];
             let value = match function {
-                Function::Node(flags) => {
-                    let literals: Vec<_> = args.zip(flags.iter().copied()).collect();
-                    eval_and_inv(&literals)
+                Function::Node(flags) => (0..first.len())
+                    .map(|bit| {
+                        args.iter().zip(flags).fold(Lanes::MAX, |acc, (a, inv)| {
+                            acc & if *inv {
+                                !values[*a][bit]
+                            } else {
+                                values[*a][bit]
+                            }
+                        })
+                    })
+                    .collect(),
+                Function::Routing(CombFn::Extract { low_bit, width }) => {
+                    first[*low_bit..low_bit + width].to_vec()
                 }
-                Function::Comb(f) => f.apply(&args.collect::<Vec<_>>()),
+                Function::Routing(CombFn::Replicate { count }) => first.repeat(*count),
+                // The first operand is the highest.
+                Function::Routing(CombFn::Concat) => {
+                    args.iter().rev().flat_map(|a| values[*a].clone()).collect()
+                }
+                Function::Routing(f) => panic!("{f:?} is not in synth form"),
             };
-            values.push(value.unwrap());
+            values.push(value);
         }
         values[self.output].clone()
     }
 }
 
-/// Input values to try: all of them if there are at most 2^16, otherwise
-/// corner cases and random values.
-fn cases(widths: &[u32]) -> Vec<Vec<APInt>> {
+/// Input values to try: all of them if there are at most 2^17, which covers
+/// two 8-bit operands and a select bit. Otherwise corner cases and random
+/// values.
+fn cases(widths: &[u32]) -> Vec<Vec<u64>> {
     let total: u32 = widths.iter().sum();
-    let split = |mut bits: u128| {
-        let mut take = |w: &u32| {
-            let v = apint(*w as usize, bits & ((1 << w) - 1));
-            bits >>= w;
-            v
+    let mask = |w: u32| u64::MAX >> (64 - w);
+    if total <= 17 {
+        let split = |mut bits: u64| {
+            let mut take = |w: &u32| {
+                let v = bits & mask(*w);
+                bits >>= w;
+                v
+            };
+            widths.iter().map(&mut take).collect()
         };
-        widths.iter().map(&mut take).collect()
-    };
-    if total <= 16 {
-        return (0..1u128 << total).map(split).collect();
+        return (0..1u64 << total).map(split).collect();
     }
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;
     let mut random = || {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
-        u128::from(seed)
+        seed
     };
-    (0..500)
-        .map(|i| {
-            let value = |w: &u32| {
-                let bits = match (i, random()) {
-                    (0, _) => 0,
-                    (1, _) => u128::MAX,
-                    // One bit set, and one bit clear.
-                    (2..100, r) => 1 << (r % u128::from(*w)),
-                    (100..200, r) => !(1 << (r % u128::from(*w))),
-                    (_, r) => r,
+    let mut cases: Vec<Vec<u64>> = (0..2000)
+        .map(|_| {
+            let mut value = |w: &u32| {
+                let (shape, r) = (random() % 5, random());
+                let bits = match shape {
+                    // One bit set, one bit clear, small, and of any length.
+                    0 => 1 << (r % u64::from(*w)),
+                    1 => !(1 << (r % u64::from(*w))),
+                    2 => r % 70,
+                    3 => r >> (random() % 64),
+                    _ => r,
                 };
-                apint(*w as usize, bits)
+                bits & mask(*w)
             };
-            widths.iter().map(value).collect()
+            widths.iter().map(&mut value).collect()
         })
-        .collect()
+        .collect();
+    // Every combination of the extreme values.
+    let corners = |w: u32| [0, 1, mask(w) >> 1, (mask(w) >> 1) + 1, mask(w)];
+    let mut corner_cases = vec![Vec::new()];
+    for w in widths {
+        corner_cases = corner_cases
+            .iter()
+            .flat_map(|c| {
+                corners(*w).map(|v| {
+                    let mut c: Vec<u64> = c.clone();
+                    c.push(v & mask(*w));
+                    c
+                })
+            })
+            .collect();
+    }
+    cases.extend(corner_cases);
+    cases
 }
 
 /// Lower a module holding the one op that `build` makes from inputs of
 /// `widths`. The nodes, before and after canonicalization, must compute what
-/// the op did, and the module must reach synth form.
+/// `comb::eval` says the op does, and the module must reach synth form.
 fn check(
     widths: &[u32],
     out: u32,
@@ -162,20 +211,45 @@ fn check(
     output.get_operation().insert_at_back(body, &ctx);
     m.declare_numbered_outputs(&ctx).unwrap();
     verify_op(&m, &ctx).unwrap();
-    let name = Operation::get_opid(op, &ctx).to_string();
-    let reference = Program::new(&ctx, body);
+    let function = CombFn::decode(&ctx, op).unwrap();
+    let expected = |case: &[u64]| {
+        let operands: Vec<APInt> = case
+            .iter()
+            .zip(widths)
+            .map(|(v, w)| apint(*w as usize, u128::from(*v)))
+            .collect();
+        let operands: Vec<&APInt> = operands.iter().collect();
+        function.apply(&operands).unwrap().to_u64()
+    };
 
-    assert_eq!(lower_comb_bitwise(&mut ctx, body).unwrap(), 1, "{name}");
+    assert_eq!(lower_comb_bitwise(&mut ctx, body).unwrap(), 1);
     check_form(&ctx, &m, Form::Synth).unwrap();
     let lowered = Program::new(&ctx, body);
     canonicalize_and_inv(&mut ctx, body, Flatten::Yes).unwrap();
     check_form(&ctx, &m, Form::Synth).unwrap();
     let canonical = Program::new(&ctx, body);
 
-    for case in cases(widths) {
-        let expected = reference.run(&case);
-        assert_eq!(lowered.run(&case), expected, "{name} {case:?}");
-        assert_eq!(canonical.run(&case), expected, "canonical {name} {case:?}");
+    for batch in cases(widths).chunks(64) {
+        let inputs: Vec<Vec<Lanes>> = widths
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let lanes = |bit: u32| {
+                    let case = |acc, (lane, c): (usize, &Vec<u64>)| acc | (c[i] >> bit & 1) << lane;
+                    batch.iter().enumerate().fold(0, case)
+                };
+                (0..*w).map(lanes).collect()
+            })
+            .collect();
+        let results = [lowered.run(inputs.clone()), canonical.run(inputs)];
+        for (lane, case) in batch.iter().enumerate() {
+            let expected = expected(case);
+            for (program, bits) in ["lowered", "canonical"].iter().zip(&results) {
+                let value = |acc, (i, b): (usize, &Lanes)| acc | (b >> lane & 1) << i;
+                let found: u64 = bits.iter().enumerate().fold(0, value);
+                assert_eq!(found, expected, "{program} {function:?} i{out} {case:?}");
+            }
+        }
     }
 }
 
