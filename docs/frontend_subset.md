@@ -180,7 +180,7 @@ fixes its meaning.
 | `input` port used as a clock | `!seq.clock` input | [Clocks](#clocks) |
 | `input` port used as an asynchronous reset | `!seq.reset` input | [Resets](#resets) |
 | `output logic` driven by a process | output driven by that process's value | [Drivers](#drivers) |
-| module instance with named (`.p(e)`), implicit named (`.p`) or positional port connections | flattened; instance path kept as an `origin` location | [Hierarchy](#hierarchy) |
+| module instance with named (`.p(e)`), implicit named (`.p`) or positional port connections | flattened by default, with the instance path kept in names; `hw.instance` with `--keep-hierarchy` | [Hierarchy](#hierarchy) |
 | parameter overrides `#(.P(v))` or `#(v)` | elaborated to constants | [Parameters](#parameters) |
 
 ### Types and declarations
