@@ -184,12 +184,11 @@ narrower than the contract.
 
 ## 8. Not done yet
 
-- **Gate G1** (issue 007) runs the comparison on the emitted IR. The corpus
-  test runs it on the flat plan, which pass 7 translates one to one.
 - **Performance** has not been measured on a large corpus. `--perf` reports
   per-pass times. `sv-parser` is expected to be the ceiling, and issue 002
   weighs it against slang.
 - **Hierarchy.** It is flattened by default, and `--keep-hierarchy` keeps
   it. The checks that need the whole design (FE303 across modules, FE404) and
-  the corpus simulation still run on the flattened design. Parallel and
-  incremental emission per module is issue 047.
+  the corpus test's simulation still run on the flattened design. Gate G1
+  ([tools/irsim](../tools/irsim/README.md)) simulates the emitted IR in both
+  forms. Parallel and incremental emission per module is issue 047.

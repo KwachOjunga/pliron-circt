@@ -3,8 +3,8 @@
 //! Every design must import and verify. When Verilator is installed, the
 //! import is also checked cycle by cycle against the Verilator trace of the
 //! original RTL: the same stimulus goes into [`Sim`] and every output must
-//! match on every cycle. This is the comparison gate G1 (issue 007) will make
-//! on the emitted IR.
+//! match on every cycle. Gate G1 (`tools/irsim/tests/g1.rs`) makes the same
+//! comparison on the emitted IR.
 
 use pliron::context::Context;
 use std::path::{Path, PathBuf};

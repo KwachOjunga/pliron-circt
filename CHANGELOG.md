@@ -1,3 +1,14 @@
+# Unreleased
+
+## Added
+
+  - `comb::CombFn`: the function a `comb` op computes, decoded once and
+    applied to values without a `Context`. The constant folder uses it too.
+    `comb::EvalError` is now public and implements `Error`.
+  - `tools/irsim`: a cycle simulator for `hw` / `comb` / `seq` IR, and gate
+    G1, which compares the imported IR of R1–R5 with Verilator on the
+    original RTL. It is a workspace tool and is not published.
+
 # v0.3.0
 
 A breaking release. It makes the dialects' verifiers total and stricter (the

@@ -3,7 +3,7 @@
 //! It executes the transition system the import defines
 //! (`docs/frontend_subset.md`, "Semantic model"): one rising clock edge per
 //! [`Sim::step`]. It exists to check the import against Verilator traces of
-//! the reference corpus. Gate G1 (issue 007) will run the same comparison on
+//! the reference corpus. Gate G1 (`tools/irsim`) runs the same comparison on
 //! the emitted IR.
 //!
 //! Undefined state (unreset registers and memories before their first write)

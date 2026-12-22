@@ -11,13 +11,13 @@ The first proof that import preserves behaviour.
 
 ## Scope
 
-- [ ] Add `tools/irsim`: a cycle stepper over `comb::eval` and the `seq` semantics.
-- [ ] Co-simulate it against Verilator on the original RTL with random stimulus, 10^5 cycles per design.
-- [ ] Add the `G1` CI job.
+- [x] Add `tools/irsim`: a cycle stepper over `comb::eval` and the `seq` semantics.
+- [x] Co-simulate it against Verilator on the original RTL with random stimulus, 10^5 cycles per design.
+- [x] Add the `G1` CI job.
 
 ## Acceptance criteria
 
-- [ ] G1 passes for R1–R5.
+- [x] G1 passes for R1–R5.
 
 ## What this unlocks
 

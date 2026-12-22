@@ -267,8 +267,8 @@ These are decisions D1–D3 in
 ### Verification and performance
 
 - The import is checked against Verilator only on the reference designs
-  R1–R5 (`v-parser/tests/corpus.rs`), through the simulator on the elaborated
-  plan. Gate G1 (issue 007) will make the same comparison on the emitted IR.
+  R1–R5: on the elaborated plan (`v-parser/tests/corpus.rs`), and on the
+  emitted IR by gate G1 ([tools/irsim](../tools/irsim/README.md)).
 - It has not been run on any design larger than R5, and its speed on large
   projects has not been measured. `sv-parser` is expected to be the
   bottleneck.

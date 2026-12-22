@@ -8,6 +8,7 @@ What checks exist, what each one catches, and how to run it locally.
 | `pre-ci.sh` | Everything CI checks: format, clippy `-D warnings`, coverage, tests, each feature on its own | `./pre-ci.sh` | Before pushing |
 | Audit ratchet | Open soundness findings (`docs/soundness_audit.md`) | `cargo test -- --ignored` | When fixing a finding |
 | Reference designs | Behaviour of the corpus R1–R5 in Verilator | `make -C designs sim` | When touching `designs/` |
+| **Gate G1** | An import that changes behaviour: the emitted IR of R1–R5 against Verilator, cycle by cycle ([tools/irsim](../tools/irsim/README.md)) | `G1_REQUIRE_VERILATOR=1 G1_CYCLES=100000 cargo test -p irsim --test g1` | When touching `v-parser` or `comb`/`seq` semantics; in CI |
 | **Fuzzing** (cargo-fuzz) | Panics and wrong results on inputs nobody wrote a test for | `scripts/fuzz.sh <target>` | Locally, before merging verifier or `eval` changes |
 | **Mutation testing** (cargo-mutants) | Code whose bugs the tests would not notice | `scripts/mutants.sh` | Locally, after adding rules or tests |
 

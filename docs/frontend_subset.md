@@ -43,7 +43,7 @@ flat modules with constant widths
    │  process lowering                        (issue 005)
    │  memory import                           (issue 006)
    ▼
-hw.module + comb + seq                        checked against source by gate G1 (issue 007)
+hw.module + comb + seq                        checked against source by gate G1 (tools/irsim)
 ```
 
 The import is for **synthesizable RTL**. It reads a design as a synchronous,
@@ -556,7 +556,8 @@ differ from the import's choice. So G1 must not compare a value that came
 from a don't-care: an `x_assumed` constant, an out-of-range read, a division
 by zero, or state before its first write or reset. The testbenches already
 avoid most of these. R2's result register is compared only after the first
-edge, for example. Issue 007 owns the details.
+edge, for example. `tools/irsim` tracks these values bit by bit and leaves
+them out of the comparison ([its README](../tools/irsim/README.md)).
 
 **Optimizations.** An optimization that is correct under 2-state semantics,
 such as `and(a, 0) → 0`, can be wrong under 4-state simulation. It is legal
