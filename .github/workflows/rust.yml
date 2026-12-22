@@ -54,3 +54,19 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y verilator
     - name: make -C designs sim
       run: verilator --version && make -C designs sim
+
+  # Gate G1: the imported IR of R1–R5 matches Verilator on the original RTL,
+  # for 10^5 cycles per design (tools/irsim/README.md).
+  g1:
+    name: G1 (import co-simulation)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Install Verilator
+      run: sudo apt-get update && sudo apt-get install -y verilator
+    - name: Gate G1
+      run: cargo test -p irsim --test g1 -- --nocapture
+      env:
+        G1_REQUIRE_VERILATOR: "1"
+        G1_CYCLES: "100000"
