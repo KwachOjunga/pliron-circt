@@ -7,8 +7,7 @@ set -ex
 
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo tarpaulin --workspace
-RUSTFLAGS="-D warnings" cargo test --workspace
+RUSTFLAGS="-D warnings" cargo tarpaulin --workspace
 #RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 
 # Each feature on its own. CI runs these as a separate matrix job.
