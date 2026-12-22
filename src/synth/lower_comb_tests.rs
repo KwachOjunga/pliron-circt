@@ -304,9 +304,14 @@ fn mux_is_preserved() {
     }
 }
 
-const OPTIONS: [LowerOptions; 1] = [LowerOptions {
-    adder: Adder::RippleCarry,
-}];
+const OPTIONS: [LowerOptions; 2] = [
+    LowerOptions {
+        adder: Adder::RippleCarry,
+    },
+    LowerOptions {
+        adder: Adder::KoggeStone,
+    },
+];
 
 /// Check an op on two words with every option.
 fn check_arithmetic(build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>) {
@@ -352,6 +357,32 @@ fn constant_operands_make_smaller_networks() {
         .filter(|op| Operation::is_op::<AndInvOp>(*op, &ctx))
         .count();
     assert_eq!(nodes, 0);
+}
+
+/// The longest path through nodes of one adder, before canonicalization.
+fn adder_depth(adder: Adder, width: u32) -> usize {
+    let mut ctx = context();
+    let ty = int_ty(&ctx, width);
+    let (_m, body) = module(&mut ctx, "t", vec![ty, ty]);
+    let (a, b) = (arg(&ctx, body, 0), arg(&ctx, body, 1));
+    let add = AddOp::new(&mut ctx, vec![a, b], ty);
+    add.get_operation().insert_at_back(body, &ctx);
+    lower_comb(&mut ctx, body, LowerOptions { adder }).unwrap();
+    let mut depth: HashMap<Value, usize> = HashMap::new();
+    for op in body.deref(&ctx).iter(&ctx) {
+        let level = |v: Value| depth.get(&v).copied().unwrap_or(0);
+        let inputs = op.deref(&ctx).operands().map(level).max().unwrap_or(0);
+        let node = usize::from(Operation::is_op::<AndInvOp>(op, &ctx));
+        depth.insert(op.deref(&ctx).get_result(0), inputs + node);
+    }
+    depth.into_values().max().unwrap()
+}
+
+/// The options really build different structures.
+#[test]
+fn a_kogge_stone_adder_has_logarithmic_depth() {
+    assert!(adder_depth(Adder::RippleCarry, 64) > 100);
+    assert!(adder_depth(Adder::KoggeStone, 64) < 25);
 }
 
 #[test]

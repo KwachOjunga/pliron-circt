@@ -32,6 +32,8 @@ pub enum Adder {
     /// the width.
     #[default]
     RippleCarry,
+    /// A parallel-prefix tree: the smallest depth, for many more nodes.
+    KoggeStone,
 }
 
 /// Choices of [`lower_comb`](super::lower_comb). They change the structure
@@ -163,6 +165,29 @@ impl Builder<'_> {
                     carries.push(carry);
                 }
                 carries
+            }
+            Adder::KoggeStone => {
+                // `(p, g)` of position i covers positions `i - distance + 1`
+                // to i. The carry in is part of position 0.
+                let mut pg = pg.to_vec();
+                if let Some((p, g)) = pg.first_mut() {
+                    let through = self.and2(*p, carry_in);
+                    *g = self.or2(*g, through);
+                    *p = ZERO;
+                }
+                let mut distance = 1usize;
+                while distance < pg.len() {
+                    let lower = pg.clone();
+                    for ((p, g), (lower_p, lower_g)) in pg.iter_mut().skip(distance).zip(lower) {
+                        let through = self.and2(*p, lower_g);
+                        *g = self.or2(*g, through);
+                        *p = self.and2(*p, lower_p);
+                    }
+                    distance = distance.saturating_mul(2);
+                }
+                std::iter::once(carry_in)
+                    .chain(pg.into_iter().map(|(_, g)| g))
+                    .collect()
             }
         }
     }
