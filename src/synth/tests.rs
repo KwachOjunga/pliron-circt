@@ -7,6 +7,7 @@ use pliron::{
     basic_block::BasicBlock,
     builtin::attributes::{BoolAttr, StringAttr, VecAttr},
     combine::Parser,
+    common_traits::Named,
     context::{Context, Ptr},
     irfmt::parsers::spaced,
     linked_list::ContainsLinkedList,
@@ -420,6 +421,49 @@ fn canonicalization_preserves_every_output_of_random_networks() {
         assert!(count_nodes(&ctx, body) <= nodes);
         assert_eq!(canonicalize_and_inv(&mut ctx, body, flatten).unwrap(), 0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Wires
+// ---------------------------------------------------------------------------
+
+#[test]
+fn wires_are_removed_and_registers_keep_their_names() {
+    let mut ctx = context();
+    let i1 = int_ty(&ctx, 1);
+    let clock: TypeHandle = ClockType::get(&ctx).into();
+    let (m, body) = module(&mut ctx, "t", vec![clock, i1]);
+    let (clk, a) = (arg(&ctx, body, 0), arg(&ctx, body, 1));
+    let q = CompRegOp::new(&mut ctx, clk, a, i1);
+    append(&ctx, body, &q);
+    let q = q.result(&ctx);
+    // The first name that is an identifier wins.
+    let mut v = q;
+    for name in ["u.state", "state", "alias"] {
+        let w = WireOp::new(&mut ctx, name.to_string().into(), v);
+        append(&ctx, body, &w);
+        v = w.result(&ctx);
+    }
+    finish(&mut ctx, &m, body, &[v]);
+    assert!(!is_synth_form(&ctx, &m));
+
+    assert_eq!(remove_wires(&mut ctx, body).unwrap(), 3);
+    assert!(is_strict_aig(&ctx, &m));
+    assert_eq!(outputs(&ctx, body), [q]);
+    assert_eq!(q.given_name(&ctx).unwrap().to_string(), "state");
+}
+
+#[test]
+fn a_wire_that_feeds_itself_is_an_error() {
+    let mut ctx = context();
+    let i1 = int_ty(&ctx, 1);
+    let (_m, body) = module(&mut ctx, "t", vec![i1]);
+    let a = arg(&ctx, body, 0);
+    let w = WireOp::new(&mut ctx, "w".to_string().into(), a);
+    append(&ctx, body, &w);
+    let v = w.result(&ctx);
+    Operation::replace_operand(w.get_operation(), &ctx, 0, v);
+    assert!(remove_wires(&mut ctx, body).is_err());
 }
 
 // ---------------------------------------------------------------------------
