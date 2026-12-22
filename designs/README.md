@@ -33,6 +33,7 @@ Requires Verilator 5 (`--binary` and `--timing`).
 make -C designs sim          # lint, build and run all five
 make -C designs sim-R4       # one design
 make -C designs sim SEED=7   # another seed
+make -C designs sim CYCLES=100000   # at least this many cycles per design
 ```
 
 `make lint` lints each design's RTL on its own with `verilator -Wall`. The

@@ -16,6 +16,7 @@ module tb;
   end
 
   int unsigned seed;
+  int cycles;
   string trace_path;
   int fd;
   logic [WIDTH-1:0] model[$];
@@ -27,12 +28,13 @@ module tb;
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("trace=%s", trace_path)) trace_path = "trace.txt";
+    if (!$value$plusargs("cycles=%d", cycles)) cycles = CYCLES;
     void'($urandom(seed));
     fd = $fopen(trace_path, "w");
     if (fd == 0) $fatal(1, "cannot open trace file %s", trace_path);
 
     pops = 0;
-    for (int cycle = 0; cycle < CYCLES; cycle++) begin
+    for (int cycle = 0; cycle < cycles; cycle++) begin
       @(negedge clk);
       // Drift between mostly-pushing and mostly-popping phases, so the FIFO
       // spends time both full and empty.
@@ -72,7 +74,7 @@ module tb;
                                                 empty, model.size());
     end
     $fclose(fd);
-    $display("PASS R3 fifo: %0d cycles, %0d pops, seed %0d", CYCLES, pops, seed);
+    $display("PASS R3 fifo: %0d cycles, %0d pops, seed %0d", cycles, pops, seed);
     $finish;
   end
 endmodule

@@ -15,6 +15,7 @@ module tb;
   end
 
   int unsigned seed;
+  int cycles;
   string trace_path;
   int fd;
   int unsigned model;
@@ -22,12 +23,13 @@ module tb;
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("trace=%s", trace_path)) trace_path = "trace.txt";
+    if (!$value$plusargs("cycles=%d", cycles)) cycles = CYCLES;
     void'($urandom(seed));
     fd = $fopen(trace_path, "w");
     if (fd == 0) $fatal(1, "cannot open trace file %s", trace_path);
 
     model = 0;
-    for (int cycle = 0; cycle < CYCLES; cycle++) begin
+    for (int cycle = 0; cycle < cycles; cycle++) begin
       @(negedge clk);
       // Reset is asserted for the first cycle, then about 1 in 32 cycles.
       rst = (cycle == 0) || ($urandom_range(31) == 0);
@@ -42,7 +44,7 @@ module tb;
       end
     end
     $fclose(fd);
-    $display("PASS R1 counter: %0d cycles, seed %0d", CYCLES, seed);
+    $display("PASS R1 counter: %0d cycles, seed %0d", cycles, seed);
     $finish;
   end
 endmodule

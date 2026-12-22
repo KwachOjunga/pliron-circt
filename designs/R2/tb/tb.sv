@@ -50,6 +50,7 @@ module tb;
   endfunction
 
   int unsigned seed;
+  int cycles;
   string trace_path;
   int fd;
   longint unsigned expected;
@@ -57,11 +58,12 @@ module tb;
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("trace=%s", trace_path)) trace_path = "trace.txt";
+    if (!$value$plusargs("cycles=%d", cycles)) cycles = CYCLES;
     void'($urandom(seed));
     fd = $fopen(trace_path, "w");
     if (fd == 0) $fatal(1, "cannot open trace file %s", trace_path);
 
-    for (int cycle = 0; cycle < CYCLES; cycle++) begin
+    for (int cycle = 0; cycle < cycles; cycle++) begin
       @(negedge clk);
       op = 4'($urandom_range(15));
       a  = operand();
@@ -76,7 +78,7 @@ module tb;
       end
     end
     $fclose(fd);
-    $display("PASS R2 alu: %0d cycles, seed %0d", CYCLES, seed);
+    $display("PASS R2 alu: %0d cycles, seed %0d", cycles, seed);
     $finish;
   end
 endmodule

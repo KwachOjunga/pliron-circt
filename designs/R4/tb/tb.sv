@@ -17,6 +17,8 @@ module tb;
   end
 
   int unsigned seed;
+  int cycles;
+  int n;
   string trace_path;
   int fd;
   int cycle;
@@ -57,6 +59,8 @@ module tb;
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("trace=%s", trace_path)) trace_path = "trace.txt";
+    // Send BYTES bytes, and go on until at least `cycles` cycles have run.
+    if (!$value$plusargs("cycles=%d", cycles)) cycles = 0;
     void'($urandom(seed));
     fd = $fopen(trace_path, "w");
     if (fd == 0) $fatal(1, "cannot open trace file %s", trace_path);
@@ -69,7 +73,7 @@ module tb;
     repeat (3) @(negedge clk);
     rst_n = 1'b1;
 
-    for (int n = 0; n < BYTES; n++) begin
+    for (n = 0; n < BYTES || cycle < cycles; n++) begin
       // Random idle gap between frames.
       repeat ($urandom_range(4)) @(negedge clk);
       tx_data  = 8'($urandom);
@@ -82,9 +86,9 @@ module tb;
     end
     // Let the receiver finish the last frame.
     repeat (4 * CLKS_PER_BIT) @(negedge clk);
-    if (received != BYTES) $fatal(1, "received %0d bytes, expected %0d", received, BYTES);
+    if (received != n) $fatal(1, "received %0d bytes, expected %0d", received, n);
     $fclose(fd);
-    $display("PASS R4 uart: %0d bytes, %0d cycles, seed %0d", BYTES, cycle, seed);
+    $display("PASS R4 uart: %0d bytes, %0d cycles, seed %0d", n, cycle, seed);
     $finish;
   end
 endmodule
