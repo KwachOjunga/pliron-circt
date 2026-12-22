@@ -42,6 +42,9 @@ pub enum Multiplier {
     /// Add one shifted row at a time.
     #[default]
     Array,
+    /// Reduce the rows to two with a tree of full adders, then add those with
+    /// the chosen [`Adder`].
+    Wallace,
 }
 
 /// Choices of [`lower_comb`](super::lower_comb). They change the structure
@@ -355,6 +358,41 @@ impl Builder<'_> {
 
 /// Multiplication.
 impl Builder<'_> {
+    /// The sum of three bits, and the carry.
+    fn full_adder(&mut self, a: Bit, b: Bit, c: Bit) -> (Bit, Bit) {
+        let p = self.xor_bit(a, b);
+        let generate = self.and2(a, b);
+        let through = self.and2(p, c);
+        (self.xor_bit(p, c), self.or2(generate, through))
+    }
+
+    /// Reduce every column to at most two bits, without changing the sum
+    /// modulo 2^width. Each round turns every three bits of a column into a
+    /// sum bit there and a carry bit in the next column. Each full adder
+    /// removes a bit, so this ends.
+    fn reduce_columns(&mut self, mut columns: Vec<Vec<Bit>>) -> Vec<Vec<Bit>> {
+        for column in &mut columns {
+            column.retain(|b| *b != ZERO);
+        }
+        while columns.iter().any(|c| c.len() > 2) {
+            let mut carries = Vec::new();
+            for column in &mut columns {
+                let mut next = std::mem::take(&mut carries);
+                for bits in column.chunks(3) {
+                    if let [a, b, c] = *bits {
+                        let (sum, carry) = self.full_adder(a, b, c);
+                        next.push(sum);
+                        carries.push(carry);
+                    } else {
+                        next.extend(bits);
+                    }
+                }
+                *column = next;
+            }
+        }
+        columns
+    }
+
     /// `a * b`, modulo 2^width.
     pub(super) fn mul(&mut self, a: &[Bit], b: &[Bit]) -> Vec<Bit> {
         // Row j is `a << j` if bit j of `b` is set. Higher bits are dropped.
@@ -373,6 +411,18 @@ impl Builder<'_> {
                     sum = self.add(&sum, &row, ZERO).0;
                 }
                 sum
+            }
+            Multiplier::Wallace => {
+                // The bits to add in each position.
+                let columns = (0..a.len())
+                    .map(|i| rows.iter().filter_map(|r| r.get(i).copied()).collect())
+                    .collect();
+                let columns = self.reduce_columns(columns);
+                let row = |i: usize| -> Vec<Bit> {
+                    let bit = |c: &Vec<Bit>| c.get(i).copied().unwrap_or(ZERO);
+                    columns.iter().map(bit).collect()
+                };
+                self.add(&row(0), &row(1), ZERO).0
             }
         }
     }

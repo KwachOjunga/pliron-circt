@@ -320,7 +320,7 @@ fn mux_is_preserved() {
     }
 }
 
-const OPTIONS: [LowerOptions; 2] = [
+const OPTIONS: [LowerOptions; 4] = [
     LowerOptions {
         adder: Adder::RippleCarry,
         multiplier: Multiplier::Array,
@@ -329,17 +329,29 @@ const OPTIONS: [LowerOptions; 2] = [
         adder: Adder::KoggeStone,
         multiplier: Multiplier::Array,
     },
+    LowerOptions {
+        adder: Adder::RippleCarry,
+        multiplier: Multiplier::Wallace,
+    },
+    LowerOptions {
+        adder: Adder::KoggeStone,
+        multiplier: Multiplier::Wallace,
+    },
 ];
 
 /// For ops whose networks grow with the square of the width.
 const SQUARE_WIDTHS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 13, 64];
 
-/// Check an op on two words with every option.
+/// The options that differ in the adder.
+const ADDERS: &[LowerOptions] = OPTIONS.split_at(2).0;
+
+/// Check an op on two words with every one of `options`.
 fn check_arithmetic(
+    options: &[LowerOptions],
     widths: &[u32],
     build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>,
 ) {
-    for options in OPTIONS {
+    for options in options.iter().copied() {
         for w in widths.iter().copied() {
             check_with(options, &[w, w], w, &build);
         }
@@ -348,11 +360,13 @@ fn check_arithmetic(
 
 #[test]
 fn sums_are_preserved() {
-    check_arithmetic(&WIDTHS, |ctx, v, ty| AddOp::new(ctx, v, ty).get_operation());
-    check_arithmetic(&WIDTHS, |ctx, v, ty| {
+    check_arithmetic(ADDERS, &WIDTHS, |ctx, v, ty| {
+        AddOp::new(ctx, v, ty).get_operation()
+    });
+    check_arithmetic(ADDERS, &WIDTHS, |ctx, v, ty| {
         SubOp::new(ctx, v[0], v[1], ty).get_operation()
     });
-    for options in OPTIONS {
+    for options in ADDERS.iter().copied() {
         for w in WIDTHS {
             check_with(options, &[w], w, |ctx, v, ty| {
                 NegOp::new(ctx, v[0], ty).get_operation()
@@ -420,7 +434,7 @@ fn a_kogge_stone_adder_has_logarithmic_depth() {
 }
 
 fn check_comparisons(predicates: &[ICmpPredicate]) {
-    for options in OPTIONS {
+    for options in ADDERS.iter().copied() {
         for predicate in predicates {
             for w in WIDTHS {
                 check_with(options, &[w, w], 1, |ctx, v, ty| {
@@ -450,7 +464,7 @@ fn signed_orders_are_preserved() {
 
 #[test]
 fn products_are_preserved() {
-    check_arithmetic(SQUARE_WIDTHS, |ctx, v, ty| {
+    check_arithmetic(&OPTIONS, SQUARE_WIDTHS, |ctx, v, ty| {
         MulOp::new(ctx, v, ty).get_operation()
     });
 }
