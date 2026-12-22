@@ -7,8 +7,13 @@
 //! two-operand nodes is a later pass (issue 013), so that it can choose the
 //! tree shapes.
 
+use awint::bw;
 use pliron::{
     basic_block::BasicBlock,
+    builtin::{
+        attributes::IntegerAttr,
+        types::{IntegerType, Signedness},
+    },
     context::{Context, Ptr},
     linked_list::ContainsLinkedList,
     location::{Located, Location},
@@ -16,12 +21,13 @@ use pliron::{
     operation::Operation,
     result::Result,
     r#type::{TypeHandle, Typed},
+    utils::apint::APInt,
     value::Value,
     verify_error,
 };
 
 use super::ops::{AndInvOp, Literal};
-use crate::comb::CombFn;
+use crate::comb::{CombFn, ReplicateOp, types::get_integer_width};
 
 /// Replace the bitwise `comb` ops in `block` by `synth.and_inv` nodes.
 /// Returns the number of ops replaced.
@@ -61,12 +67,22 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
         CombFn::Not => Some(b.and(&literals(&operands, true), ty)),
         CombFn::Or => Some(b.or(&literals(&operands, false), ty)),
         CombFn::Xor => b.xor(operands, ty),
+        CombFn::Mux => match operands[..] {
+            [c, t, f] => Some(b.mux(c, t, f, ty)?),
+            _ => None,
+        },
         _ => None,
     })
 }
 
 fn literals(values: &[Value], inverted: bool) -> Vec<Literal> {
     values.iter().map(|v| (*v, inverted)).collect()
+}
+
+/// An `i32` attribute, for a bit position or a count.
+fn index_attr(ctx: &Context, value: u32) -> IntegerAttr {
+    let ty = IntegerType::get(ctx, u32::BITS, Signedness::Signless);
+    IntegerAttr::new(ty, APInt::from_u32(value, bw(u32::BITS as usize)))
 }
 
 /// Inserts the ops that replace one `comb` op.
@@ -88,6 +104,21 @@ impl Builder<'_> {
     fn and(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
         let node = AndInvOp::new(self.ctx, literals, ty);
         self.insert(&node)
+    }
+
+    /// `~(c & ~t) & ~(~c & ~f)`, with `c` replicated to the width of `t`.
+    fn mux(&mut self, c: Value, t: Value, f: Value, ty: TypeHandle) -> Result<Value> {
+        let width = get_integer_width(self.ctx, ty)?;
+        let c = if width == 1 {
+            c
+        } else {
+            let count = index_attr(self.ctx, width);
+            let replicate = ReplicateOp::new(self.ctx, c, count, ty);
+            self.insert(&replicate)
+        };
+        let not_t = self.and(&[(c, false), (t, true)], ty);
+        let not_f = self.and(&[(c, true), (f, true)], ty);
+        Ok(self.and(&[(not_t, true), (not_f, true)], ty))
     }
 
     /// `~(a & b) & ~(~a & ~b)`: three nodes for each bit.

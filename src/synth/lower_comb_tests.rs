@@ -16,7 +16,7 @@ use pliron::{
 
 use super::*;
 use crate::{
-    comb::{AndOp, CombFn, NotOp, OrOp, XorOp, eval::get_constant_value},
+    comb::{AndOp, CombFn, MuxOp, NotOp, OrOp, XorOp, eval::get_constant_value},
     hw::OutputOp,
     test_support::{apint, arg, context, int_ty, module},
 };
@@ -200,6 +200,15 @@ fn or_is_preserved() {
 #[test]
 fn xor_is_preserved() {
     check_variadic(|ctx, v, ty| XorOp::new(ctx, v, ty).get_operation());
+}
+
+#[test]
+fn mux_is_preserved() {
+    for w in WIDTHS {
+        check(&[1, w, w], w, |ctx, v, ty| {
+            MuxOp::new(ctx, v[0], v[1], v[2], ty).get_operation()
+        });
+    }
 }
 
 #[test]
