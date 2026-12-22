@@ -22,8 +22,8 @@ use pliron::{
 use super::*;
 use crate::{
     comb::{
-        AddOp, AllOp, AndOp, AnyOp, CombFn, ICmpOp, ICmpPredicate, MuxOp, NegOp, NotOp, OrOp,
-        ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp, XorOp, eval::get_constant_value,
+        AddOp, AllOp, AndOp, AnyOp, CombFn, ICmpOp, ICmpPredicate, MulOp, MuxOp, NegOp, NotOp,
+        OrOp, ParityOp, ShlOp, ShrSOp, ShrUOp, SubOp, XorOp, eval::get_constant_value,
     },
     hw::OutputOp,
     test_support::{apint, arg, constant, context, int_ty, module},
@@ -323,9 +323,11 @@ fn mux_is_preserved() {
 const OPTIONS: [LowerOptions; 2] = [
     LowerOptions {
         adder: Adder::RippleCarry,
+        multiplier: Multiplier::Array,
     },
     LowerOptions {
         adder: Adder::KoggeStone,
+        multiplier: Multiplier::Array,
     },
 ];
 
@@ -391,7 +393,15 @@ fn adder_depth(adder: Adder, width: u32) -> usize {
     let (a, b) = (arg(&ctx, body, 0), arg(&ctx, body, 1));
     let add = AddOp::new(&mut ctx, vec![a, b], ty);
     add.get_operation().insert_at_back(body, &ctx);
-    lower_comb(&mut ctx, body, LowerOptions { adder }).unwrap();
+    lower_comb(
+        &mut ctx,
+        body,
+        LowerOptions {
+            adder,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let mut depth: HashMap<Value, usize> = HashMap::new();
     for op in body.deref(&ctx).iter(&ctx) {
         let level = |v: Value| depth.get(&v).copied().unwrap_or(0);
@@ -436,6 +446,13 @@ fn unsigned_orders_are_preserved() {
 fn signed_orders_are_preserved() {
     use ICmpPredicate::*;
     check_comparisons(&[SLT, SLE, SGT, SGE]);
+}
+
+#[test]
+fn products_are_preserved() {
+    check_arithmetic(SQUARE_WIDTHS, |ctx, v, ty| {
+        MulOp::new(ctx, v, ty).get_operation()
+    });
 }
 
 #[test]

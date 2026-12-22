@@ -36,11 +36,20 @@ pub enum Adder {
     KoggeStone,
 }
 
+/// How to build multipliers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Multiplier {
+    /// Add one shifted row at a time.
+    #[default]
+    Array,
+}
+
 /// Choices of [`lower_comb`](super::lower_comb). They change the structure
 /// and cost of the result, never its function.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LowerOptions {
     pub adder: Adder,
+    pub multiplier: Multiplier,
 }
 
 /// One bit: a constant, or a value that may be inverted. Working on literals
@@ -341,5 +350,30 @@ impl Builder<'_> {
         }
         let in_range = self.all_of(&in_range);
         self.mux_word(in_range, &word, &vec![fill; width])
+    }
+}
+
+/// Multiplication.
+impl Builder<'_> {
+    /// `a * b`, modulo 2^width.
+    pub(super) fn mul(&mut self, a: &[Bit], b: &[Bit]) -> Vec<Bit> {
+        // Row j is `a << j` if bit j of `b` is set. Higher bits are dropped.
+        let rows: Vec<Vec<Bit>> = b
+            .iter()
+            .enumerate()
+            .map(|(j, b)| {
+                let shifted = std::iter::repeat_n(ZERO, j).chain(a.iter().copied());
+                shifted.take(a.len()).map(|a| self.and2(a, *b)).collect()
+            })
+            .collect();
+        match self.options.multiplier {
+            Multiplier::Array => {
+                let mut sum = vec![ZERO; a.len()];
+                for row in rows {
+                    sum = self.add(&sum, &row, ZERO).0;
+                }
+                sum
+            }
+        }
     }
 }
