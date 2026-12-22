@@ -27,7 +27,7 @@ use pliron::{
 };
 
 use super::ops::{AndInvOp, Literal};
-use crate::comb::{CombFn, ReplicateOp, types::get_integer_width};
+use crate::comb::{CombFn, ExtractOp, ReplicateOp, types::get_integer_width};
 
 /// Replace the bitwise `comb` ops in `block` by `synth.and_inv` nodes.
 /// Returns the number of ops replaced.
@@ -71,6 +71,14 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
             [c, t, f] => Some(b.mux(c, t, f, ty)?),
             _ => None,
         },
+        CombFn::All => {
+            let bits = b.bits(&operands)?;
+            Some(b.and(&literals(&bits, false), ty))
+        }
+        CombFn::Any => {
+            let bits = b.bits(&operands)?;
+            Some(b.or(&literals(&bits, false), ty))
+        }
         _ => None,
     })
 }
@@ -104,6 +112,25 @@ impl Builder<'_> {
     fn and(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
         let node = AndInvOp::new(self.ctx, literals, ty);
         self.insert(&node)
+    }
+
+    /// Every bit of `values`, as `i1` values.
+    fn bits(&mut self, values: &[Value]) -> Result<Vec<Value>> {
+        let i1: TypeHandle = IntegerType::get(self.ctx, 1, Signedness::Signless).into();
+        let mut bits = Vec::new();
+        for v in values {
+            let width = get_integer_width(self.ctx, v.get_type(self.ctx))?;
+            if width == 1 {
+                bits.push(*v);
+                continue;
+            }
+            for low in 0..width {
+                let low = index_attr(self.ctx, low);
+                let extract = ExtractOp::new(self.ctx, *v, low, i1);
+                bits.push(self.insert(&extract));
+            }
+        }
+        Ok(bits)
     }
 
     /// `~(c & ~t) & ~(~c & ~f)`, with `c` replicated to the width of `t`.

@@ -16,7 +16,7 @@ use pliron::{
 
 use super::*;
 use crate::{
-    comb::{AndOp, CombFn, MuxOp, NotOp, OrOp, XorOp, eval::get_constant_value},
+    comb::{AllOp, AndOp, AnyOp, CombFn, MuxOp, NotOp, OrOp, XorOp, eval::get_constant_value},
     hw::OutputOp,
     test_support::{apint, arg, context, int_ty, module},
 };
@@ -207,6 +207,18 @@ fn mux_is_preserved() {
     for w in WIDTHS {
         check(&[1, w, w], w, |ctx, v, ty| {
             MuxOp::new(ctx, v[0], v[1], v[2], ty).get_operation()
+        });
+    }
+}
+
+#[test]
+fn reductions_are_preserved() {
+    for w in WIDTHS {
+        check(&[w], 1, |ctx, v, ty| {
+            AllOp::new(ctx, v[0], ty).get_operation()
+        });
+        check(&[w], 1, |ctx, v, ty| {
+            AnyOp::new(ctx, v[0], ty).get_operation()
         });
     }
 }
