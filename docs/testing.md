@@ -32,7 +32,7 @@ internal APIs through the `fuzzing` feature of `pliron-circt`, which exposes
 
 | Target | Property |
 |---|---|
-| `parse_verify` | Any text that parses must verify to `Ok` or to an error, never panic. Fuzzed form of `tests/verifier_totality.rs` (audit H1). Seeds in `fuzz/seeds/parse_verify/` are printed modules using `hw`, `comb`, `seq` and `sv` ops; `fuzz/dict/parse_verify.dict` holds op and type names. |
+| `parse_verify` | Any text that parses must verify to `Ok` or to an error, never panic. Fuzzed form of `tests/verifier_totality.rs` (audit H1). Seeds in `fuzz/seeds/parse_verify/` are printed modules using `hw`, `comb`, `seq`, `synth` and `sv` ops; `fuzz/dict/parse_verify.dict` holds op and type names. |
 | `eval_diff` | Every `comb` evaluator matches an independent `u128` reference model for widths 1–128, including division by zero, signed overflow, shifts at or past the width, and concat/extract/replicate. Fuzzed form of `src/comb/eval_tests.rs` (audit C7, C8). |
 
 ### Running

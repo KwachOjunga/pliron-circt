@@ -11,13 +11,13 @@ The spec is written. The dialect is not.
 
 ## Scope
 
-- [ ] Add `src/synth/` with `synth.and_inv`, its verifiers and canonicalizations.
-- [ ] Add the form predicates `is_synth_form`, `is_bit_blasted` and `is_strict_aig`.
-- [ ] Add the ops to `verifier_totality`.
+- [x] Add `src/synth/` with `synth.and_inv`, its verifiers and canonicalizations.
+- [x] Add the form predicates `is_synth_form`, `is_bit_blasted` and `is_strict_aig`.
+- [x] Add the ops to `verifier_totality`.
 
 ## Acceptance criteria
 
-- [ ] Unit tests for every verifier rule and every canonicalization.
+- [x] Unit tests for every verifier rule and every canonicalization.
 
 ## What this unlocks
 

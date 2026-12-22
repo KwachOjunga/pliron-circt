@@ -1,7 +1,16 @@
-# `synth` Dialect Specification (draft)
+# `synth` Dialect Specification
 
-Status: **proposed**. Nothing in this document is implemented yet. It sets the
-contract that the implementation, its verifiers and its tests must meet.
+Status: **partly implemented**, in `src/synth/` (feature `synth`).
+
+| Part | Status |
+|---|---|
+| `synth.and_inv`, its verifier and evaluator | implemented (`ops.rs`) |
+| Canonicalization | implemented (`canonicalize_and_inv`) |
+| Form checks | implemented (`check_form`, `is_synth_form`, `is_bit_blasted`, `is_strict_aig`) |
+| Lowering from `comb`, bit-blasting, AIGER | not yet (issues 010-015) |
+| `synth.maj_inv`, `synth.choice` | not yet (phase 2) |
+
+The rest of this document is the contract that the remaining parts must meet.
 
 Related documents:
 - [netlist_dialect.md](netlist_dialect.md): the layer below `synth`.
@@ -146,15 +155,25 @@ speculatively.
 - No operand is a resource type.
 
 **Canonicalization** (each rule preserves the Boolean function):
-- Sort operands by a stable key (value-numbering order), moving the inversion
-  flags with them.
+- Sort operands by the position of their definition in the block, moving the
+  inversion flags with them. A constant operand comes last.
 - `and(x, x) → x`; `and(x, ~x) → 0`.
-- `and(x, 1) → x`; `and(x, 0) → 0` (constants are `hw.constant`).
+- `and(x, 1) → x`; `and(x, 0) → 0` (constants are `hw.constant`). Several
+  constant operands are combined into one, which is not inverted.
 - `and_inv(and_inv(a, b), c)` with no inversion on the inner node may be
-  flattened to `and_inv(a, b, c)` *when the inner node has one use*.
-- `and_inv(~and_inv(~x))`, i.e. a single-operand double inversion, folds to `x`.
+  flattened to `and_inv(a, b, c)` *when the inner node has one use*. This
+  makes nodes wider than two operands, so the caller chooses it
+  (`Flatten::Yes`). `Flatten::No` keeps a strict AIG strict.
+- An operand that is itself a single-operand node is read through:
+  `and_inv(~and_inv(~x), y)` becomes `and_inv(x, y)`. Inversions therefore sit
+  on edges, and a double inversion folds to `x`.
 - Structural hashing: two nodes with the same sorted (operand, flag) list are
   merged.
+- A node with no uses is erased.
+
+The rules are applied to a whole block until nothing changes. A block with a
+combinational cycle is an error. Constants that become unused are left for
+dead-code elimination.
 
 **Lowering.**
 - *Down:* bit-blasted into `i1` nodes of at most two operands for mapping and
@@ -217,8 +236,9 @@ semantics:
 | `hw.instance` | Hierarchy, when it has not been flattened. |
 | `hw.output`, block arguments | Module interface. |
 
-Every other `comb` operation is **illegal** in `synth` form and must be lowered
-first (see "Lowering").
+Every other operation is **illegal** in `synth` form and must be lowered
+first (see "Lowering"). This includes `hw.wire`, which the Verilog import
+creates for every named variable, and `seq.clock_gate`.
 
 ## State model
 
@@ -291,11 +311,13 @@ X-pessimism disabled.
 1. **`synth` form**: only allowed ops. `and_inv` may be multi-bit and n-ary.
 2. **Bit-blasted form**: `synth` form, and every `and_inv` is on `i1`.
    `comb.concat` / `extract` appear only at module, register and instance
-   boundaries.
+   boundaries: an `extract` reads a port, a register or an instance result,
+   and a `concat` feeds only those. There is no `comb.replicate`.
 3. **Strict AIG form**: bit-blasted form, and every `and_inv` has one or two
    operands. This is the input contract for mapping and AIGER export.
 
 Each form is a property checked by a function (`is_synth_form`, and so on).
+`check_form` gives the reason a module is not in a form.
 Passes declare which form they require and which they produce.
 
 ## Lowering

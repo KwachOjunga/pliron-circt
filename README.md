@@ -11,6 +11,7 @@ A list of currently supported dialects and their equivalent in the upstream CIRC
 | **`hw`** | **Structural Netlist & Modules** | Module hierarchy, ports, instances, packed arrays, records, wires, and bit-level slicing | **CIRCT `hw` Dialect** |
 | **`comb`** | Pure Combinational Gates | Combinational logic functions, zero-latency arithmetic, muxes, bitwise reduction | CIRCT `comb` Dialect |
 | **`seq`** | Sequential Storage & State | Explicit clock domains, reset priority, registers, memory banks | CIRCT `seq` Dialect |
+| **`synth`** | Technology-Independent Boolean Network | And-inverter graph; pure 2-state logic, with state kept in `seq` registers | CIRCT `synth` Dialect |
 | **`sv`** | SystemVerilog Procedural AST | Synthesizable emission, always blocks, non-blocking assignments | CIRCT `sv` Dialect |
 
 ---

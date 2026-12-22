@@ -2,6 +2,10 @@
 
 ## Added
 
+  - The `synth` dialect (feature `synth`, on by default): `synth.and_inv`,
+    the node of an and-inverter graph, with `canonicalize_and_inv` and the
+    form checks `check_form`, `is_synth_form`, `is_bit_blasted` and
+    `is_strict_aig`. See `docs/synth_dialect.md`.
   - `comb::CombFn`: the function a `comb` op computes, decoded once and
     applied to values without a `Context`. The constant folder uses it too.
     `comb::EvalError` is now public and implements `Error`.
