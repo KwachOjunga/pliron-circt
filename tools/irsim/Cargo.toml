@@ -1,0 +1,16 @@
+[package]
+name = "irsim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Cycle simulator for hw/comb/seq IR, and gate G1"
+
+[dependencies]
+pliron-circt = { path = "../../" }
+pliron.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Gate G1 imports the reference designs. The simulator does not use the
+# importer.
+v-parser = { path = "../../v-parser" }
