@@ -59,6 +59,7 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
     Ok(match f {
         CombFn::And => Some(b.and(&literals(&operands, false), ty)),
         CombFn::Not => Some(b.and(&literals(&operands, true), ty)),
+        CombFn::Or => Some(b.or(&literals(&operands, false), ty)),
         _ => None,
     })
 }
@@ -86,5 +87,12 @@ impl Builder<'_> {
     fn and(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
         let node = AndInvOp::new(self.ctx, literals, ty);
         self.insert(&node)
+    }
+
+    /// `~(~l_0 & ~l_1 & ...)`
+    fn or(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
+        let inverted: Vec<Literal> = literals.iter().map(|(v, inv)| (*v, !inv)).collect();
+        let nor = self.and(&inverted, ty);
+        self.and(&[(nor, true)], ty)
     }
 }

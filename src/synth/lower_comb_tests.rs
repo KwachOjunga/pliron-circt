@@ -16,7 +16,7 @@ use pliron::{
 
 use super::*;
 use crate::{
-    comb::{AndOp, CombFn, NotOp, eval::get_constant_value},
+    comb::{AndOp, CombFn, NotOp, OrOp, eval::get_constant_value},
     hw::OutputOp,
     test_support::{apint, arg, context, int_ty, module},
 };
@@ -190,6 +190,11 @@ fn check_variadic(build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Op
 #[test]
 fn and_is_preserved() {
     check_variadic(|ctx, v, ty| AndOp::new(ctx, v, ty).get_operation());
+}
+
+#[test]
+fn or_is_preserved() {
+    check_variadic(|ctx, v, ty| OrOp::new(ctx, v, ty).get_operation());
 }
 
 #[test]
