@@ -4,7 +4,8 @@
 //! the design's testbench and random stimulus, and writes a trace. The same
 //! inputs then go into [`Sim`], running the IR that `v-parser` emits, and
 //! every output must match on every cycle. Both forms of the import are
-//! checked: flattened, and with the hierarchy kept.
+//! checked: flattened, and with the hierarchy kept. The flattened form is
+//! checked again after its bitwise `comb` ops are lowered to `synth`.
 //!
 //! Environment:
 //!
@@ -15,7 +16,11 @@
 
 use irsim::Sim;
 use irsim::trace::{ReplayError, Summary, replay};
-use pliron::context::Context;
+use pliron::{context::Context, op::verify_op};
+use pliron_circt::{
+    hw::ModuleOp,
+    synth::{Flatten, canonicalize_and_inv, lower_comb_bitwise, remove_wires},
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use v_parser::driver::{compile_sources, compile_sources_hierarchical, parse_design_config};
@@ -94,21 +99,41 @@ fn verilator_trace(design: &str) -> Option<String> {
     Some(std::fs::read_to_string(&trace).expect("trace"))
 }
 
-fn run(
-    design: &str,
-    srcs: &Sources,
-    hierarchical: bool,
-    trace: &str,
-) -> Result<Summary, ReplayError> {
+/// The IR that is simulated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ir {
+    Flat,
+    Hierarchical,
+    /// Flat, with wires removed and bitwise ops lowered to `synth`.
+    Lowered,
+}
+
+/// Lower everything that can be lowered so far, and simplify the result.
+fn lower(ctx: &mut Context, modules: &[ModuleOp]) {
+    for m in modules {
+        let body = m.get_body(ctx);
+        remove_wires(ctx, body).expect("remove wires");
+        assert!(lower_comb_bitwise(ctx, body).expect("lower") > 0);
+        canonicalize_and_inv(ctx, body, Flatten::Yes).expect("canonicalize");
+        verify_op(m, ctx).expect("the lowered module verifies");
+        // No bitwise op is left.
+        assert_eq!(lower_comb_bitwise(ctx, body).expect("lower"), 0);
+    }
+}
+
+fn run(design: &str, srcs: &Sources, ir: Ir, trace: &str) -> Result<Summary, ReplayError> {
     let refs: Vec<(&str, &str)> = srcs.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
     let cfg = config(design);
     let mut ctx = Context::new();
-    let res = if hierarchical {
+    let res = if ir == Ir::Hierarchical {
         compile_sources_hierarchical(&mut ctx, &refs, &cfg)
     } else {
         compile_sources(&mut ctx, &refs, &cfg)
     };
     assert!(!res.has_errors, "{design}: {}", res.render_diagnostics());
+    if ir == Ir::Lowered {
+        lower(&mut ctx, &res.modules);
+    }
     let top = cfg.top.expect("top in config.toml");
     let mut sim = Sim::new(&ctx, &res.modules, &top).expect("simulable");
     // R4's testbench wires tx to rx.
@@ -127,10 +152,9 @@ fn gate(design: &str, max_partial: usize, mutation: (&str, &str)) {
     };
     let srcs = sources(design);
     let cycles: usize = env("G1_CYCLES", "10000").parse().expect("G1_CYCLES");
-    for hierarchical in [false, true] {
-        let s = run(design, &srcs, hierarchical, &trace)
-            .unwrap_or_else(|e| panic!("{design} (hierarchical: {hierarchical}): {e}"));
-        println!("G1 {design} (hierarchical: {hierarchical}): {s:?}");
+    for ir in [Ir::Flat, Ir::Hierarchical, Ir::Lowered] {
+        let s = run(design, &srcs, ir, &trace).unwrap_or_else(|e| panic!("{design} ({ir:?}): {e}"));
+        println!("G1 {design} ({ir:?}): {s:?}");
         assert!(s.cycles >= cycles, "{design}: only {} cycles", s.cycles);
         assert!(
             s.partial <= max_partial,
@@ -146,7 +170,7 @@ fn gate(design: &str, max_partial: usize, mutation: (&str, &str)) {
     for (_, text) in &mut mutant {
         *text = text.replace(from, to);
     }
-    match run(design, &mutant, false, &trace) {
+    match run(design, &mutant, Ir::Flat, &trace) {
         Err(ReplayError::Mismatch(_)) => {}
         other => panic!("{design}: the gate missed '{from}' -> '{to}': {other:?}"),
     }
