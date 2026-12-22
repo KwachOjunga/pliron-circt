@@ -345,8 +345,16 @@ const OPTIONS: [LowerOptions; 4] = [
     },
 ];
 
-/// For ops whose networks grow with the square of the width.
-const SQUARE_WIDTHS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 13, 64];
+/// For ops whose networks grow with the square of the width. A 64-bit divider
+/// of Kogge-Stone adders has 100000 nodes, so it is checked up to 24 bits.
+/// Sums and comparisons check that adder up to 64 bits.
+fn square_widths(options: LowerOptions) -> Vec<u32> {
+    let widest = match options.adder {
+        Adder::RippleCarry => 64,
+        Adder::KoggeStone => 24,
+    };
+    (1..=8).chain([13, widest]).collect()
+}
 
 /// The options that differ in the adder.
 const ADDERS: &[LowerOptions] = OPTIONS.split_at(2).0;
@@ -354,11 +362,11 @@ const ADDERS: &[LowerOptions] = OPTIONS.split_at(2).0;
 /// Check an op on two words with every one of `options`.
 fn check_arithmetic(
     options: &[LowerOptions],
-    widths: &[u32],
+    widths: impl Fn(LowerOptions) -> Vec<u32>,
     build: impl Fn(&mut Context, Vec<Value>, TypeHandle) -> Ptr<Operation>,
 ) {
     for options in options.iter().copied() {
-        for w in widths.iter().copied() {
+        for w in widths(options) {
             check_with(options, &[w, w], w, &build);
         }
     }
@@ -366,12 +374,16 @@ fn check_arithmetic(
 
 #[test]
 fn sums_are_preserved() {
-    check_arithmetic(ADDERS, &WIDTHS, |ctx, v, ty| {
-        AddOp::new(ctx, v, ty).get_operation()
-    });
-    check_arithmetic(ADDERS, &WIDTHS, |ctx, v, ty| {
-        SubOp::new(ctx, v[0], v[1], ty).get_operation()
-    });
+    check_arithmetic(
+        ADDERS,
+        |_| WIDTHS.to_vec(),
+        |ctx, v, ty| AddOp::new(ctx, v, ty).get_operation(),
+    );
+    check_arithmetic(
+        ADDERS,
+        |_| WIDTHS.to_vec(),
+        |ctx, v, ty| SubOp::new(ctx, v[0], v[1], ty).get_operation(),
+    );
     for options in ADDERS.iter().copied() {
         for w in WIDTHS {
             check_with(options, &[w], w, |ctx, v, ty| {
@@ -470,35 +482,35 @@ fn signed_orders_are_preserved() {
 
 #[test]
 fn products_are_preserved() {
-    check_arithmetic(&OPTIONS, SQUARE_WIDTHS, |ctx, v, ty| {
+    check_arithmetic(&OPTIONS, square_widths, |ctx, v, ty| {
         MulOp::new(ctx, v, ty).get_operation()
     });
 }
 
 #[test]
 fn unsigned_division_is_preserved() {
-    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+    check_arithmetic(ADDERS, square_widths, |ctx, v, ty| {
         DivUOp::new(ctx, v[0], v[1], ty).get_operation()
     });
 }
 
 #[test]
 fn unsigned_remainder_is_preserved() {
-    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+    check_arithmetic(ADDERS, square_widths, |ctx, v, ty| {
         ModUOp::new(ctx, v[0], v[1], ty).get_operation()
     });
 }
 
 #[test]
 fn signed_division_is_preserved() {
-    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+    check_arithmetic(ADDERS, square_widths, |ctx, v, ty| {
         DivSOp::new(ctx, v[0], v[1], ty).get_operation()
     });
 }
 
 #[test]
 fn signed_remainder_is_preserved() {
-    check_arithmetic(ADDERS, SQUARE_WIDTHS, |ctx, v, ty| {
+    check_arithmetic(ADDERS, square_widths, |ctx, v, ty| {
         ModSOp::new(ctx, v[0], v[1], ty).get_operation()
     });
 }
