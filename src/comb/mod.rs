@@ -6,7 +6,7 @@ mod canonicalization;
 pub(crate) mod eval;
 pub(crate) mod ops;
 pub(crate) mod types;
-mod utils;
+pub(crate) mod utils;
 
 #[cfg(test)]
 mod eval_tests;

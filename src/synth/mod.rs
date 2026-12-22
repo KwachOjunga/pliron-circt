@@ -1,0 +1,25 @@
+//! Boolean network dialect (`synth`) for [pliron].
+//!
+//! A technology-independent, bit-level And-Inverter Graph (AIG): the form a
+//! design takes after `comb` has been decomposed into Boolean logic, and
+//! before it is mapped onto library cells. State stays in `seq` registers.
+//! See `docs/synth_dialect.md`.
+
+pub(crate) mod canonicalization;
+pub(crate) mod forms;
+pub(crate) mod ops;
+
+#[cfg(test)]
+mod tests;
+
+// Re-exports
+pub use canonicalization::{Flatten, canonicalize_and_inv};
+pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};
+pub use ops::*;
+
+use pliron::context::Context;
+
+/// Register the `synth` dialect and its ops in [Context].
+pub fn register(ctx: &mut Context) {
+    ops::register(ctx);
+}

@@ -15,13 +15,15 @@ authors = ["Reginald Ojunga"]
 description = "An MLIR-based compiler infrastructure spanning multiple abstraction levels of hardware representation, transformation, and RTL generation"
 
 [features]
-default = ["sv", "hw", "comb", "seq"]
+default = ["sv", "hw", "comb", "seq", "synth"]
 hw = []
 seq = []
 # `comb` folds and canonicalizes through `hw.constant`, and checks cycles in `hw.module`.
 comb = ["hw"]
 # `sv` lowers `seq` state inside `hw.module`s.
 sv = ["hw", "seq"]
+# `synth` reuses `comb` routing ops and keeps state in `seq` registers.
+synth = ["comb", "seq"]
 # Exposes internal APIs (`pliron_circt::fuzzing`) to the fuzz targets in
 # `fuzz/`. Not a stable API; see docs/testing.md.
 fuzzing = ["comb"]
@@ -73,7 +75,7 @@ required-features = ["hw", "comb", "seq", "sv"]
 
 [[test]]
 name = "verifier_totality"
-required-features = ["hw", "comb", "seq", "sv"]
+required-features = ["hw", "comb", "seq", "sv", "synth"]
 
 [[test]]
 name = "xdsl_parity_tests"

@@ -29,7 +29,7 @@ use pliron::{
     r#type::TypeHandle,
     value::Value,
 };
-use pliron_circt::{comb, hw, register_all, seq, sv};
+use pliron_circt::{comb, hw, register_all, seq, sv, synth};
 
 /// Ops whose verifier currently panics on some malformed shape.
 /// See audit finding H1 in `docs/soundness_audit.md`. Shrink, never grow.
@@ -109,6 +109,8 @@ fn all_ops() -> Vec<(&'static str, Builder)> {
         seq::HLMemOp,
         seq::HLMemReadOp,
         seq::HLMemWriteOp,
+        // synth
+        synth::AndInvOp,
         // sv
         sv::LogicDeclOp,
         sv::WireDeclOp,

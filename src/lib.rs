@@ -8,6 +8,8 @@ pub mod hw;
 pub mod seq;
 #[cfg(feature = "sv")]
 pub mod sv;
+#[cfg(feature = "synth")]
+pub mod synth;
 
 #[cfg(test)]
 #[cfg(feature = "hw")]
@@ -58,6 +60,12 @@ pub fn register_sv(ctx: &mut Context) {
     sv::register(ctx);
 }
 
+/// Register the `synth` dialect in [Context].
+#[cfg(feature = "synth")]
+pub fn register_synth(ctx: &mut Context) {
+    synth::register(ctx);
+}
+
 /// Register every hardware dialect enabled by this build's features.
 pub fn register_all(ctx: &mut Context) {
     #[cfg(feature = "hw")]
@@ -68,5 +76,7 @@ pub fn register_all(ctx: &mut Context) {
     seq::register(ctx);
     #[cfg(feature = "sv")]
     sv::register(ctx);
+    #[cfg(feature = "synth")]
+    synth::register(ctx);
     let _ = ctx;
 }

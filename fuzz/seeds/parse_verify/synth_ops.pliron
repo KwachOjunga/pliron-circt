@@ -1,0 +1,10 @@
+hw.module @synth_ops [builtin_sym_name: builtin.identifier synth_ops, module_type: builtin.type hw.module_type <in(a:builtin.integer i1, b:builtin.integer i1),out(y:builtin.integer i1)>]
+{
+  ^block1v1(a_v0: builtin.integer i1, b_v1: builtin.integer i1) !0:
+    v2 = synth.and_inv (a_v0, b_v1) [] [inverted: builtin.vec [builtin.bool false, builtin.bool true]]: <(builtin.integer i1, builtin.integer i1) -> (builtin.integer i1)>;
+    v3 = synth.and_inv (v2) [] [inverted: builtin.vec [builtin.bool true]]: <(builtin.integer i1) -> (builtin.integer i1)>;
+    hw.output (v3) [] []: <(builtin.integer i1) -> ()>
+}
+
+outlined_attributes:
+!0 = [builtin_given_names = builtin.given_names [a, b]]
