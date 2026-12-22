@@ -7,14 +7,18 @@
 
 pub(crate) mod canonicalization;
 pub(crate) mod forms;
+pub(crate) mod lower_comb;
 pub(crate) mod ops;
 
+#[cfg(test)]
+mod lower_comb_tests;
 #[cfg(test)]
 mod tests;
 
 // Re-exports
 pub use canonicalization::{Flatten, canonicalize_and_inv};
 pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};
+pub use lower_comb::lower_comb_bitwise;
 pub use ops::*;
 
 use pliron::context::Context;
