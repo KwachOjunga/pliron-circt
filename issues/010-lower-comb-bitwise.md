@@ -11,12 +11,13 @@ This is the easy half of the lowering table.
 
 ## Scope
 
-- [ ] Lower `and`, `or`, `xor`, `not`, `mux`, `any`, `all` and `parity`.
+- [x] Lower `and`, `or`, `xor`, `not`, `mux`, `any`, `all` and `parity`.
 
 ## Acceptance criteria
 
-- [ ] Exhaustive checks for widths ≤ 8 and random checks up to 64 bits, against `comb::eval`.
+- [x] Exhaustive checks for widths ≤ 8 and random checks up to 64 bits, against `comb::eval`.
 
 ## What this unlocks
 
-R1 and R4 can be lowered completely.
+The control logic of every design. No design is complete yet: R1 still has an
+`add`, and R4 has `add`, `icmp` and shifts, which are issue 011.

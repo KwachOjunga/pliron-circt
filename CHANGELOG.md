@@ -6,6 +6,9 @@
     the node of an and-inverter graph, with `canonicalize_and_inv` and the
     form checks `check_form`, `is_synth_form`, `is_bit_blasted` and
     `is_strict_aig`. See `docs/synth_dialect.md`.
+  - `synth::lower_comb_bitwise` lowers `comb` `and`, `or`, `xor`, `not`, `mux`,
+    `any`, `all` and `parity` to `synth.and_inv`, and `synth::remove_wires`
+    removes `hw.wire`. Gate G1 also checks the lowered designs.
   - `comb::CombFn`: the function a `comb` op computes, decoded once and
     applied to values without a `Context`. The constant folder uses it too.
     `comb::EvalError` is now public and implements `Error`.

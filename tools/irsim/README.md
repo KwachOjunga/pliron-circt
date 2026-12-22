@@ -29,6 +29,7 @@ tick:    state := next(state, inputs), sampled just before the edge
 | `seq.hlmem` | `read-first`, `write-first`, or `undefined` (a read of a word written on the same edge is a don't-care). An out-of-bounds write does nothing, and an out-of-bounds read is a don't-care |
 | Two writes to one word on one edge | The IR gives them no order, so the bits on which they differ are don't-cares |
 | `hw.instance` | Elaborated separately for each instance. Combinational cycles through instances are detected |
+| `synth.and_inv` | Each operand is inverted if its flag is set, then the result is as for `comb.and` |
 | Several clocks | `tick_clock(name)` ticks one of them. State on the others holds |
 
 Time is counted in clock edges. There are no delays, delta cycles or glitches.
@@ -62,7 +63,9 @@ For each reference design R1–R5:
 2. `v-parser` imports the RTL, both flattened and with the hierarchy kept.
 3. `irsim` replays the inputs on the emitted IR. Every output must match on
    every cycle.
-4. One small change is made to the RTL, and the gate must detect it. This
+4. The bitwise `comb` ops of the flattened IR are lowered to `synth`, and step
+   3 is repeated.
+5. One small change is made to the RTL, and the gate must detect it. This
    shows that the comparison can fail.
 
 The number of output values with don't-care bits is bounded for each design,
