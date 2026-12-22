@@ -188,7 +188,29 @@ pub fn canonicalize_and_inv(
     }
 }
 
-fn canonicalize_once(ctx: &mut Context, block: Ptr<BasicBlock>, flatten: Flatten) -> Result<usize> {
+/// Erase the nodes without uses. Users come after what they use, so going
+/// backwards erases a whole unused cone in one pass.
+fn erase_unused(ctx: &mut Context, block: Ptr<BasicBlock>) -> usize {
+    let ops: Vec<Ptr<Operation>> = block.deref(ctx).iter(ctx).collect();
+    let mut count = 0usize;
+    for op in ops.into_iter().rev() {
+        let unused = Operation::get_op::<AndInvOp>(op, ctx)
+            .is_some_and(|node| !node.result(ctx).is_used(ctx));
+        if unused {
+            Operation::erase(op, ctx);
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+/// One pass over the block. Returns the number of changes.
+pub(super) fn canonicalize_once(
+    ctx: &mut Context,
+    block: Ptr<BasicBlock>,
+    flatten: Flatten,
+) -> Result<usize> {
+    let mut changes = erase_unused(ctx, block);
     let ops: Vec<Ptr<Operation>> = block.deref(ctx).iter(ctx).collect();
     let mut position: HashMap<Value, usize> = HashMap::new();
     let args: Vec<Value> = block.deref(ctx).arguments().collect();
@@ -199,7 +221,6 @@ fn canonicalize_once(ctx: &mut Context, block: Ptr<BasicBlock>, flatten: Flatten
         position.insert(v, i);
     }
 
-    let mut changes = 0usize;
     // Nodes already visited, by their literals.
     let mut hashed: HashMap<Vec<Literal>, AndInvOp> = HashMap::new();
     for op in ops {
