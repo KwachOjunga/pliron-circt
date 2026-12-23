@@ -3,6 +3,8 @@
 // Each test uses only some of this.
 #![allow(dead_code)]
 
+pub mod equations;
+pub mod mapping;
 pub mod tools;
 
 use pliron::{context::Context, op::verify_op};

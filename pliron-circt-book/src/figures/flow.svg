@@ -7,4 +7,4 @@
 <g fill="currentColor" text-anchor="middle">
 <text x="52" y="52">Verilog</text><text x="192" y="43">hw + comb</text><text x="192" y="61">+ seq</text><text x="332" y="52">synth</text><text x="465" y="52">netlist</text><text x="590" y="52">layout</text><text x="685" y="52">GDSII</text>
 <g font-size="12"><text x="52" y="13">text</text><text x="192" y="13">registers and words</text><text x="332" y="13">ANDs and NOTs</text><text x="465" y="13">real cells</text><text x="590" y="13">positions, wires</text><text x="685" y="13">shapes</text>
-<text x="126" y="127">G1: simulated together</text><text x="184" y="167">G2: proved equal</text><text x="402" y="127">G3 (planned)</text><text x="640" y="100">dashed: planned</text></g></g></svg>
+<text x="126" y="127">G1: simulated together</text><text x="184" y="167">G2: proved equal</text><text x="402" y="127">G3: proved equal</text><text x="640" y="100">dashed: planned</text></g></g></svg>

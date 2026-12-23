@@ -11,12 +11,13 @@ Mapping must be proven, not trusted.
 
 ## Scope
 
-- [ ] Expand the netlist back to `synth` through the cell function regions and run `cec` against the pre-mapping AIG.
-- [ ] Run Yosys `eqy` on the source against the emitted netlist, using the cell models.
+- [x] Expand the netlist back to `synth` through the cell function regions and run `cec` against the pre-mapping AIG.
+- [x] Run Yosys `eqy` on the source against the emitted netlist, using the cell models.
+      (Done with the equations of G2 instead of `eqy`, see `docs/netlist_dialect.md`, "Gate G3".)
 
 ## Acceptance criteria
 
-- [ ] G3 passes for R1–R5.
+- [x] G3 passes for R1–R5.
 
 ## What this unlocks
 

@@ -12,7 +12,7 @@ with the original.
 |---|---|---|---|
 | **G1** | Verilog and the imported IR | simulation | works |
 | **G2** | Verilog and the AIG | mathematical proof | works |
-| **G3** | AIG and the mapped cells | mathematical proof | planned |
+| **G3** | Verilog and the netlist of real cells | mathematical proof | works |
 | **G4** | netlist and the final layout | LVS, DRC, timing | planned |
 
 ## What a simulator does

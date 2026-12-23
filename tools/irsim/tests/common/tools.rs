@@ -117,6 +117,23 @@ lint_off -file "*/sky130_fd_sc_hd.v"
         complaints.join("\n")
     }
 
+    /// Whether the solver of Yosys proves that two files are equivalent. It shares
+    /// no code with ABC, and is much slower.
+    pub fn equivalent_by_yosys(&self, a: &str, b: &str) -> bool {
+        let script = format!(
+            "read_aiger -module_name a {a}; read_aiger -module_name b {b}; \
+             miter -equiv -flatten a b both; hierarchy -top both; opt -full; \
+             sat -prove trigger 0 both"
+        );
+        let text = self.run(&self.yosys, &["-p"], &script);
+        let yes = text.contains("SAT proof finished - no model found: SUCCESS!");
+        assert!(
+            yes || text.contains("SAT proof finished - model found: FAIL!"),
+            "Yosys gave no answer for {a} and {b}:\n{text}"
+        );
+        yes
+    }
+
     /// Whether ABC proves that two files are equivalent. It must say either
     /// that they are or that they are not: its exit code is 0 also when it
     /// cannot read a file.
