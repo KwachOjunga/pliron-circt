@@ -12,6 +12,7 @@ What checks exist, what each one catches, and how to run it locally.
 | **Gate G2** | An import or a lowering that changes the function: ABC proves the strict AIG of R1–R5 equal to the source as Yosys reads it, for every state and input | `REQUIRE_TOOLS=1 cargo test -p irsim --test g2` (after `make tools`) | When touching `v-parser` or `synth`; in CI |
 | Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
 | AIGER files | A file that ABC or Yosys reads differently: R1–R5 are exported, optimized by ABC, imported again and proved equivalent | `REQUIRE_TOOLS=1 cargo test -p irsim --test aiger` (after `make tools`) | When touching `synth`; in CI |
+| Liberty files | A cell function read wrongly: all 428 cells of `sky130_fd_sc_hd`, in three corners, against an independent evaluation of their `function` strings | `REQUIRE_TOOLS=1 cargo test -p irsim --test liberty` (after `make tools`) | When touching `src/netlist/liberty/`; in CI |
 | **Fuzzing** (cargo-fuzz) | Panics and wrong results on inputs nobody wrote a test for | `scripts/fuzz.sh <target>` | Locally, before merging verifier or `eval` changes |
 | **Mutation testing** (cargo-mutants) | Code whose bugs the tests would not notice | `scripts/mutants.sh` | Locally, after adding rules or tests |
 

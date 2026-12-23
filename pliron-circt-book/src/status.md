@@ -12,7 +12,7 @@ current plan.
 | AIGER files | work, in both directions |
 | Gate G2, proof against the source | works, for all five reference designs |
 | `netlist` dialect and its checks | work |
-| Reading Liberty files | in progress |
+| Reading Liberty files | works, for all 428 cells of sky130 |
 | Mapping with ABC, register mapping, gate G3 | planned next |
 | Place and route, gate G4, GDSII | planned |
 | A technology mapper of our own | planned |

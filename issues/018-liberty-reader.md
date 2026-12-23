@@ -11,12 +11,12 @@ Cells, pins, `function`, `ff` groups, `area` and `dont_use`.
 
 ## Scope
 
-- [ ] Write the parser, and turn each `function` string into a `synth` function region.
+- [x] Write the parser, and turn each `function` string into a `synth` function region.
 
 ## Acceptance criteria
 
-- [ ] Every `sky130_fd_sc_hd` cell loads.
-- [ ] Each cell's function region matches an independent truth-table evaluation of its `function` string.
+- [x] Every `sky130_fd_sc_hd` cell loads.
+- [x] Each cell's function region matches an independent truth-table evaluation of its `function` string.
 
 ## What this unlocks
 
