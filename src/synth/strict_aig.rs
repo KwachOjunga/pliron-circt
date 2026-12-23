@@ -124,7 +124,7 @@ pub fn split_and_inv(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<usize>
 
 /// The nodes of `block`, each after the nodes that it reads. The body is a
 /// graph, so this need not be their order in the block.
-pub(super) fn operands_first(ctx: &Context, block: Ptr<BasicBlock>) -> Vec<AndInvOp> {
+pub(crate) fn operands_first(ctx: &Context, block: Ptr<BasicBlock>) -> Vec<AndInvOp> {
     let node = |op: Ptr<Operation>| Operation::get_op::<AndInvOp>(op, ctx);
     let mut sorted = Vec::new();
     let mut seen: HashSet<Ptr<Operation>> = HashSet::new();

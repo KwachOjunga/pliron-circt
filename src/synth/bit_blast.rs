@@ -102,7 +102,7 @@ fn is_routing(ctx: &Context, op: Ptr<Operation>) -> bool {
 
 /// Erase the routing ops and constants in `block` that have no use. Returns
 /// how many there were.
-pub(super) fn erase_unused_routing(ctx: &mut Context, block: Ptr<BasicBlock>) -> usize {
+pub(crate) fn erase_unused_routing(ctx: &mut Context, block: Ptr<BasicBlock>) -> usize {
     let ops: Vec<Ptr<Operation>> = block
         .deref(ctx)
         .iter(ctx)
