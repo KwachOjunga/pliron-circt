@@ -16,7 +16,7 @@ use pliron::{
     result::Result,
     r#type::Typed,
     value::Value,
-    verify_error,
+    verify_err, verify_error,
 };
 
 use super::{
@@ -164,7 +164,14 @@ fn lower_arithmetic(b: &mut Builder, f: CombFn, operands: &[Value]) -> Result<Op
             let sign = x.last().copied().unwrap_or(Bit::Const(false));
             b.shift(x, amount, false, sign)
         }
-        _ => return Ok(None),
+        _ => {
+            return verify_err!(
+                b.loc.clone(),
+                "comb op {:?} with {} operands has no lowering",
+                f,
+                operands.len()
+            );
+        }
     };
     b.join(&bits).map(Some)
 }
