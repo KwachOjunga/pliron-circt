@@ -71,3 +71,19 @@ jobs:
         G1_REQUIRE_VERILATOR: "1"
         G1_CYCLES: "100000"
         G1_LOWERED_CYCLES: "20000"
+
+  # The external tools of gates G2 and G3 (flow/versions.lock).
+  tools:
+    name: Verification tools
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Cache the pinned tools
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pliron-circt
+        key: tools-${{ runner.os }}-${{ hashFiles('flow/versions.lock', 'flow/fetch-tools.sh', 'flow/tools.sh') }}
+    - name: make tools
+      run: make tools
+    - name: make verify-tools
+      run: make verify-tools
