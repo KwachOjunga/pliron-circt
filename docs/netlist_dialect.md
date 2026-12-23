@@ -10,8 +10,9 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Reading the cells of a Liberty file | implemented (`read_liberty`), see [Reading Liberty](#reading-liberty) |
 | Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
-| Mapping ties, the Verilog netlist, expansion to `synth` | not implemented |
-| `placement`, `port_bus`, the `model` of a macro | not implemented: nothing produces or reads them yet |
+| Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
+| The Verilog netlist, expansion to `synth` | not implemented |
+| `placement`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
 The examples below use a short notation. The printed form is the generic one
 of `pliron`; `fuzz/seeds/parse_verify/netlist_ops.pliron` is a complete design.
@@ -100,9 +101,10 @@ A module port keeps its type `!seq.reset` also when logic reads it. `seq.from_re
 and `seq.to_reset` give the same net the other type. They are not cells and make no
 hardware: in the emitted netlist both ends are one wire.
 
-Multi-bit nets are not allowed. Every net is a bit, as in a Verilog
-gate-level netlist. Buses exist only as port groupings, recorded as
-`port_bus` attributes on the module for emission.
+Every net on a cell is a bit, as in a Verilog gate-level netlist. A word (`iN`) is only
+a bundle of nets, and exists only at a port of the module or of an instance. There,
+`comb.extract` takes a bit out of it and `comb.concat` puts it together. Neither is
+logic: in the emitted netlist they are the `[3]` of a port `a[3]`.
 
 ## Operations
 
@@ -304,12 +306,10 @@ its library plus the SDC is a complete input for static timing analysis.
 
 1. **Partially mapped** (`NetlistForm::Partial`): `netlist.cell` mixed with
    leftover `synth.and_inv`, `hw.constant`, `seq.compreg` and `seq.firreg`. This
-   is legal only between mapping passes. The nets on cells are single bits, but
-   ports, registers and instances may still have words, with `comb.extract` and
-   `comb.concat` next to them, as in the bit-blasted form of `synth`.
+   is legal only between mapping passes. Registers may have words, like ports.
 2. **Fully mapped** (`NetlistForm::Mapped`): only `netlist.cell`, `netlist.tie`
-   with a cell, `hw.instance`, `seq.from_reset`, `seq.to_reset` and ports, and no
-   `dont_use` cells. This is the
+   with a cell, `hw.instance` and ports, the wiring next to them (`comb.extract`,
+   `comb.concat`, `seq.from_reset`, `seq.to_reset`), and no `dont_use` cells. This is the
    handoff contract.
 
 `check_netlist` checks either form. The names of cells, ties and `hw.instance`s
@@ -472,6 +472,7 @@ So one register can use two kinds of flop.
 
 ```text
 strict AIG ─► lower_sync_resets ─► lower_to_strict_aig ─► map_with_abc ─► map_registers
+           ─► map_ties ─► buffer_fanout ─► fully mapped
 ```
 
 **Preserved:** the clock and the reset of each bit, its reset value, the location, and
@@ -485,26 +486,60 @@ The test `tools/irsim/tests/map.rs` does all of this for R1–R5. It counts that
 an asynchronous reset to 0 or to 1 exactly if it has one in the source, and has ABC
 prove that the next states are the same, with each reset as logic.
 
+## Constants and fanout
+
+`map_ties(ctx, module, library)` gives each constant a cell. What is left of
+`hw.constant`, for example at an output, first becomes a `netlist.tie` for each value,
+with a `comb.concat` for a word. Each tie without a cell then gets the smallest tie cell
+with an output of its value. In sky130 that is `conb_1`, whose other output stays open.
+Registers must be mapped before, because their reset values are constants that are not
+nets.
+
+`buffer_fanout(ctx, module, library, buffer, max_fanout)` puts a tree of buffers on each
+net with more than `max_fanout` readers.
+
+- **A reader** is an input pin of a cell, a port of an instance, or an output of the
+  module. A net that `seq.from_reset` or `seq.to_reset` gives another type is still one
+  net, and so are two extracts of the same bit.
+- **In a tree** each reader is equally deep, and the groups differ by at most one reader.
+  Who shares a buffer follows only the order in the module, since nothing is known here
+  about where the cells will be.
+- **Clocks are left alone.** Place and route builds the clock tree, where the arrival
+  times matter.
+- **The caller names the buffer.** How much a cell can drive is in the timing data of the
+  Liberty file, which the IR does not have.
+
+This is a first guess that keeps extreme nets, such as a reset, out of the handoff.
+Place and route sizes the buffers and may replace the trees.
+
+**Preserved** by both: the function of each output and register, since a buffer passes its
+input on and a tie is the constant. On an error the module stays as it was.
+
 ## Known limitations
 
 - `map_with_abc` does not choose drive strengths for the load of a net, and does not
-  limit fanout. ABC's `map` chose no cell with two outputs, such as an adder cell,
+  limit fanout, which `buffer_fanout` does later. ABC's `map` chose no cell with two outputs, such as an adder cell,
   for R1–R5.
 
-- Single-bit nets only. Buses are recovered at emission.
 - No path is followed through latches and macros, so a loop through a
   transparent latch, or through combinational paths of a macro, is not found.
 - The verifier of `hw.module` follows no path through a `netlist.cell`, because
   it does not know the library. Only `check_netlist` finds such loops.
 - `map_registers` uses no enable flops, although the enable is then a multiplexer in
-  front of each bit, and no flops of a falling edge. The single inverter on a reset
-  drives all of its flops, until buffers are added.
+  front of each bit, and no flops of a falling edge.
+- `buffer_fanout` counts readers, not their capacitance. A word that goes straight from an
+  input to an output port counts as no reader of its bits.
 - That each macro has a LEF is not checked.
 - No `inout` pins on internal cells in v1 (IO pads are macros).
 - No power pins in the logical netlist. Power is connected by place-and-route
   (PDN). Power-aware flows (UPF) need explicit supply nets later.
 
 ## Design rationale
+
+- **Why are words allowed at ports?** An earlier draft split each port into bits and
+  recorded the bus as an attribute. That would change the interface of the module, so
+  every instance and every testbench would have to follow. The word at the port says
+  the same without a second description that could disagree.
 
 - **Why is ABC a program and not a library?** It is written in C with global state,
   and a mapper of this project will replace it. The files between the two can be

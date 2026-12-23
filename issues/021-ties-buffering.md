@@ -11,12 +11,12 @@ The netlist must be fully mapped before handoff.
 
 ## Scope
 
-- [ ] Map constants to tie cells.
-- [ ] Buffer nets whose fanout exceeds N.
+- [x] Map constants to tie cells.
+- [x] Buffer nets whose fanout exceeds N.
 
 ## Acceptance criteria
 
-- [ ] The fully-mapped check passes on R1–R5.
+- [x] The fully-mapped check passes on R1–R5.
 
 ## What this unlocks
 

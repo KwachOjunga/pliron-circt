@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `netlist::map_ties` gives constants tie cells, and `netlist::buffer_fanout` limits
+    the readers of a net with trees of buffers. With them R1–R5 are fully mapped.
+  - `NetlistForm::Mapped` allows words at ports, as wiring. They were an error.
   - `netlist::map_registers` replaces registers by the flops of a library, chosen
     by reset value and polarity, with an inverter on the reset where no flop has the
     right polarity.
