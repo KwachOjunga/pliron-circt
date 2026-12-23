@@ -7,33 +7,7 @@
 
 set -euo pipefail
 source "$(dirname "$0")/tools.sh"
-
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-failed=0
-
-pass() { echo "ok    $1"; }
-fail() {
-    echo "FAIL  $1"
-    if [ -s "$work/log" ]; then
-        tail -n 15 "$work/log" | sed 's/^/      /'
-    fi
-    failed=1
-}
-# check <what> <command...>: the command must succeed.
-check() {
-    local what="$1"
-    shift
-    if "$@" > "$work/log" 2>&1; then pass "$what"; else fail "$what"; fi
-}
-# expect <what> <text> <command...>: the output must contain the text,
-# whatever the exit code, because abc exits with 0 also when it fails.
-expect() {
-    local what="$1" text="$2"
-    shift 2
-    "$@" > "$work/log" 2>&1 || true
-    if grep -qF -- "$text" "$work/log"; then pass "$what"; else fail "$what"; fi
-}
+source "$FLOW_DIR/checks.sh"
 
 for f in "$YOSYS" "$ABC" "$EQY" "$SKY130_HD"; do
     if [ ! -e "$f" ]; then
@@ -112,9 +86,4 @@ check "yosys and abc map to sky130 cells" "$YOSYS" -q -p \
 expect "abc proves the mapped adder" "Networks are equivalent" \
     "$ABC" -c "cec $work/gold.aig $work/mapped.aig"
 
-if [ "$failed" = 0 ]; then
-    echo "all tools work"
-else
-    echo "some checks failed" >&2
-fi
-exit "$failed"
+finish
