@@ -15,6 +15,9 @@ A list of currently supported dialects and their equivalent in the upstream CIRC
 | **`netlist`** | Technology-Mapped Netlist | Instances of library cells on single-bit nets; what a cell computes is in its definition | None |
 | **`sv`** | SystemVerilog Procedural AST | Synthesizable emission, always blocks, non-blocking assignments | CIRCT `sv` Dialect |
 
+New to hardware or to this project? Start with the book in
+[pliron-circt-book](pliron-circt-book/README.md).
+
 ---
 
 Use `hw` for structural identity and hierarchy, `comb` for pure zero-cycle
