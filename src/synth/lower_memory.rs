@@ -5,11 +5,13 @@ use awint::bw;
 use pliron::{
     basic_block::BasicBlock,
     builtin::{
-        attributes::IntegerAttr,
+        attributes::{IntegerAttr, StringAttr},
         types::{IntegerType, Signedness},
     },
     context::{Context, Ptr},
+    identifier::Identifier,
     linked_list::ContainsLinkedList,
+    location::Located,
     op::Op,
     operation::Operation,
     result::Result,
@@ -22,7 +24,7 @@ use pliron::{
 use super::builder::{Builder, index_attr};
 use crate::{
     comb::{AndOp, ExtractOp, ICmpOp, ICmpPredicate, MuxOp, types::get_integer_width},
-    hw::ConstantOp,
+    hw::{ConstantOp, ExternModuleOp, InstanceOp, ModuleType},
     seq::{CompRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp, MemoryType},
 };
 
@@ -64,6 +66,106 @@ pub fn lower_memories(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<usize
         lower_to_registers(ctx, block, memory)?;
     }
     Ok(memories.len())
+}
+
+/// Replace `memory` by an `hw.instance` of an external module, for a memory
+/// macro such as an SRAM. Returns the declaration of that module.
+///
+/// This is a stub: it fixes the interface, and nothing yet chooses a macro or
+/// maps the ports to its pins.
+///
+/// The module promises to behave as the memory does. Its name therefore holds
+/// everything that decides the behaviour: depth, element width, address
+/// width, number of ports and both policies, such as
+/// `seq_mem_16x8_a4_1r1w_read_first_last_wins`. Equal memories give equal
+/// names, and a design must keep only one declaration of each.
+///
+/// The ports are `r<i>_clk`, `r<i>_addr` and the output `r<i>_data` for each
+/// read, then `w<i>_clk`, `w<i>_addr`, `w<i>_data` and `w<i>_en` for each
+/// write, in the order of the block. All addresses must have the same width,
+/// and the elements must be integers.
+///
+/// `instance` must be unique in the module, and `memory` must be in `block`,
+/// which must verify.
+pub fn lower_memory_to_macro(
+    ctx: &mut Context,
+    block: Ptr<BasicBlock>,
+    memory: &HLMemOp,
+    instance: &str,
+) -> Result<ExternModuleOp> {
+    let loc = memory.loc(ctx);
+    if instance.is_empty() {
+        return verify_err!(loc, "the instance of a memory macro needs a name");
+    }
+    let (depth, element) = shape(ctx, memory)?;
+    let width = get_integer_width(ctx, element)?;
+    let ports = ports(ctx, block, memory);
+
+    let mut inputs = Vec::new();
+    let mut outputs = Vec::new();
+    let mut operands = Vec::new();
+    let mut addresses = Vec::new();
+    for (i, read) in ports.reads.iter().enumerate() {
+        inputs.push((format!("r{i}_clk"), read.clock(ctx)));
+        inputs.push((format!("r{i}_addr"), read.address(ctx)));
+        outputs.push((format!("r{i}_data"), read.result(ctx)));
+        addresses.push(read.address(ctx).get_type(ctx));
+    }
+    for (i, write) in ports.writes.iter().enumerate() {
+        inputs.push((format!("w{i}_clk"), write.clock(ctx)));
+        inputs.push((format!("w{i}_addr"), write.address(ctx)));
+        inputs.push((format!("w{i}_data"), write.data(ctx)));
+        inputs.push((format!("w{i}_en"), write.enable(ctx)));
+        addresses.push(write.address(ctx).get_type(ctx));
+    }
+    let Some(address) = addresses.first().copied() else {
+        return verify_err!(loc, "a memory without ports needs no macro");
+    };
+    if addresses.iter().any(|a| *a != address) {
+        return verify_err!(
+            loc,
+            "the ports of a memory macro must have equal address widths"
+        );
+    }
+    operands.extend(inputs.iter().map(|(_, v)| *v));
+
+    let policy = |p: StringAttr| String::from(p).replace('-', "_");
+    let name = format!(
+        "seq_mem_{depth}x{width}_a{}_{}r{}w_{}_{}",
+        get_integer_width(ctx, address)?,
+        ports.reads.len(),
+        ports.writes.len(),
+        policy(memory.read_during_write(ctx)?),
+        policy(memory.write_conflict(ctx)?),
+    );
+    let name = Identifier::try_from(name)?;
+    let typed = |ports: &'_ [(String, Value)]| -> Vec<(String, TypeHandle)> {
+        ports
+            .iter()
+            .map(|(n, v)| (n.clone(), v.get_type(ctx)))
+            .collect()
+    };
+    let (inputs, outputs) = (typed(&inputs), typed(&outputs));
+    let signature = ModuleType::from_ports(ctx, &borrowed(&inputs), &borrowed(&outputs))?;
+
+    let results = outputs.iter().map(|(_, ty)| *ty).collect();
+    let instance = StringAttr::new(instance.to_string());
+    let instance = InstanceOp::new(ctx, instance, name.clone().into(), operands, results);
+    let op = instance.get_operation();
+    op.deref_mut(ctx).set_loc(loc.clone());
+    op.insert_before(ctx, memory.get_operation());
+    for (read, data) in ports.reads.iter().zip(instance.results(ctx)) {
+        read.result(ctx).replace_all_uses_with(ctx, &data);
+    }
+    erase(ctx, memory, &ports);
+
+    let declaration = ExternModuleOp::new(ctx, name, signature);
+    declaration.get_operation().deref_mut(ctx).set_loc(loc);
+    Ok(declaration)
+}
+
+fn borrowed(ports: &[(String, TypeHandle)]) -> Vec<(&str, TypeHandle)> {
+    ports.iter().map(|(n, ty)| (n.as_str(), *ty)).collect()
 }
 
 fn memories(ctx: &Context, block: Ptr<BasicBlock>) -> Vec<HLMemOp> {

@@ -3,20 +3,24 @@
 
 use irsim::{Sim, Word};
 use pliron::{
-    builtin::types::{IntegerType, Signedness},
+    builtin::{
+        op_interfaces::SymbolOpInterface,
+        types::{IntegerType, Signedness},
+    },
     context::Context,
     linked_list::ContainsLinkedList,
     op::{Op, verify_op},
+    operation::Operation,
     r#type::TypeHandle,
     value::Value,
 };
 use pliron_circt::{
-    hw::{ModuleOp, ModuleType, OutputOp},
+    hw::{ModuleOp, ModuleType, OutputOp, validation::validate_design},
     register_all,
     seq::{ClockGateOp, ClockType, HLMemOp, HLMemReadOp, HLMemWriteOp, MemoryType},
     synth::{
         Flatten, Form, LowerOptions, MAX_REGISTER_WORDS, canonicalize_and_inv, check_form,
-        lower_comb, lower_memories,
+        lower_comb, lower_memories, lower_memory_to_macro,
     },
 };
 
@@ -340,4 +344,56 @@ fn a_gated_write_clock_is_kept() {
     assert_eq!(step(0, 9), 7); // the gated write did not happen
     assert_eq!(step(1, 9), 7);
     assert_eq!(step(0, 0), 9);
+}
+
+/// The memory of a module made by `build`.
+fn memory(ctx: &Context, m: &ModuleOp) -> HLMemOp {
+    let body = m.get_body(ctx);
+    let mut ops = body.deref(ctx).iter(ctx);
+    ops.find_map(|op| Operation::get_op::<HLMemOp>(op, ctx))
+        .unwrap()
+}
+
+#[test]
+fn a_macro_instance_matches_its_declaration() {
+    let mut ctx = context();
+    let s = Shape {
+        reads: 2,
+        writes: 1,
+        ..SMALL
+    };
+    let m = build(&mut ctx, s, None);
+    let (body, mem) = (m.get_body(&ctx), memory(&ctx, &m));
+    let ram = lower_memory_to_macro(&mut ctx, body, &mem, "u_ram").unwrap();
+    assert_eq!(
+        ram.get_symbol_name(&ctx).to_string(),
+        "seq_mem_4x8_a2_2r1w_read_first_last_wins"
+    );
+    validate_design(&ctx, &[m], &[ram]).unwrap();
+    check_form(&ctx, &m, Form::Synth).unwrap();
+    // Without the declaration the reference does not resolve.
+    assert!(validate_design(&ctx, &[m], &[]).is_err());
+
+    // Other behaviour, other name.
+    let s = Shape {
+        read_policy: "write-first",
+        ..s
+    };
+    let other = build(&mut ctx, s, None);
+    let (body, mem) = (other.get_body(&ctx), memory(&ctx, &other));
+    let other = lower_memory_to_macro(&mut ctx, body, &mem, "u_ram").unwrap();
+    assert_ne!(other.get_symbol_name(&ctx), ram.get_symbol_name(&ctx));
+
+    let s = Shape {
+        reads: 0,
+        writes: 0,
+        ..SMALL
+    };
+    let none = build(&mut ctx, s, None);
+    let (body, mem) = (none.get_body(&ctx), memory(&ctx, &none));
+    let e = lower_memory_to_macro(&mut ctx, body, &mem, "u_ram")
+        .err()
+        .unwrap();
+    assert!(e.to_string().contains("without ports"));
+    verify_op(&none, &ctx).unwrap();
 }

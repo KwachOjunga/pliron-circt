@@ -24,7 +24,7 @@ pub use canonicalization::{Flatten, canonicalize_and_inv};
 pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};
 pub use lower_arith::{Adder, LowerOptions, Multiplier};
 pub use lower_comb::{lower_comb, lower_comb_bitwise};
-pub use lower_memory::{MAX_REGISTER_WORDS, lower_memories};
+pub use lower_memory::{MAX_REGISTER_WORDS, lower_memories, lower_memory_to_macro};
 pub use ops::*;
 pub use wires::remove_wires;
 
