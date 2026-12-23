@@ -72,8 +72,8 @@ jobs:
         G1_CYCLES: "100000"
         G1_LOWERED_CYCLES: "20000"
 
-  # The external tools of gates G2 and G3 (flow/versions.lock), and the AIGER
-  # files that they read.
+  # The external tools of gates G2 and G3 (flow/versions.lock), the AIGER files
+  # that they read, and the cell library.
   tools:
     name: Verification tools
     runs-on: ubuntu-latest
@@ -91,6 +91,10 @@ jobs:
     - uses: dtolnay/rust-toolchain@stable
     - name: AIGER files of R1–R5
       run: cargo test -p irsim --test aiger -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
+    - name: Liberty files of sky130_fd_sc_hd
+      run: cargo test -p irsim --test liberty -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
 
