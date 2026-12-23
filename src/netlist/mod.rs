@@ -15,6 +15,8 @@ pub(crate) mod library;
 pub(crate) mod names;
 pub(crate) mod registers;
 pub(crate) mod tie;
+pub(crate) mod verilog;
+pub(crate) mod verilog_names;
 
 #[cfg(test)]
 mod finish_tests;
@@ -22,6 +24,8 @@ mod finish_tests;
 mod register_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod verilog_tests;
 
 pub use abc_bridge::{Abc, map_with_abc};
 pub use attributes::*;
@@ -33,6 +37,7 @@ pub use liberty::{BlackBox, Liberty, LibertyError, read_liberty};
 pub use library::{CellDefOp, LibraryOp, YieldOp};
 pub use registers::map_registers;
 pub use tie::TieOp;
+pub use verilog::write_verilog;
 
 use pliron::{context::Context, op::Op};
 

@@ -1,6 +1,7 @@
 # Where the pinned tools are. Source this file; it only sets variables:
 #
-#   YOSYS, ABC, EQY       the programs
+#   YOSYS, ABC, EQY,
+#   VERILATOR_PINNED      the programs
 #   SKY130_HD             the directory with lib/ and verilog/
 #
 # They live in $PLIRON_CIRCT_TOOLS (default: ~/.cache/pliron-circt), outside
@@ -24,3 +25,4 @@ SKY130_HD="$TOOLS_DIR/sky130_fd_sc_hd-${OPEN_PDKS_COMMIT:0:12}"
 YOSYS="$SUITE_DIR/bin/yosys"
 ABC="$SUITE_DIR/bin/yosys-abc"
 EQY="$SUITE_DIR/bin/eqy"
+VERILATOR_PINNED="$SUITE_DIR/bin/verilator"

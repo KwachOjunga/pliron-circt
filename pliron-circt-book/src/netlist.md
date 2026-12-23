@@ -121,8 +121,24 @@ thousand flip-flops need 63 buffers, those need 4 more, and the reset itself dri
 those 4. The clock gets a tree too, but the place-and-route tool builds that one,
 because it knows where the cells are.
 
-> **Not built yet.** Writing the netlist as Verilog for the next tool. A mapper of our
-> own for the logic is planned for later.
+## Handing the netlist over
+
+The next tool, OpenROAD, reads the netlist as Verilog. It is a very plain kind of
+Verilog: no `+`, no `if`, only parts and the wires between them. This is one line of the
+counter:
+
+```verilog
+sky130_fd_sc_hd__nand2_1 u2 (.A(count[0]), .B(en), .Y(n2));
+```
+
+Read it as: take a part of the type `nand2_1`, call it `u2`, connect its pin `A` to bit 0 of
+`count`, its pin `B` to `en`, and its output `Y` to the wire `n2`.
+
+Names need care. A part that happens to be called `wire` would confuse the reader, as
+that word has a meaning in Verilog. pliron-circt writes it as `\wire `, which says "this is
+only a name", and refuses names that cannot be written safely.
+
+> **Not built yet.** A mapper of our own for the logic is planned for later.
 
 ## The netlist dialect
 

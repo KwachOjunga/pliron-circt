@@ -1,4 +1,4 @@
-//! The pinned ABC and Yosys (`make tools`).
+//! The pinned ABC, Yosys and Verilator (`make tools`).
 
 use super::env;
 use pliron_circt::synth::Aig;
@@ -8,6 +8,7 @@ use std::process::Command;
 pub struct Tools {
     pub abc: String,
     pub yosys: String,
+    pub verilator: String,
     /// Where the files of one design go.
     pub dir: PathBuf,
 }
@@ -41,19 +42,19 @@ impl Tools {
         let flow = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tools.sh");
         let out = Command::new("bash")
             .arg("-c")
-            .arg(r#"source "$1" && printf '%s\n%s\n' "$ABC" "$YOSYS""#)
+            .arg(r#"source "$1" && printf '%s\n%s\n%s\n' "$ABC" "$YOSYS" "$VERILATOR_PINNED""#)
             .arg("bash")
             .arg(flow)
             .output();
         let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
         let text = text.unwrap_or_default();
         let paths: Vec<&str> = text.lines().filter(|p| Path::new(p).exists()).collect();
-        let [abc, yosys] = paths.as_slice() else {
+        let [abc, yosys, verilator] = paths.as_slice() else {
             assert!(
                 env("REQUIRE_TOOLS", "0") != "1",
-                "ABC and Yosys are not installed: run 'make tools'"
+                "ABC, Yosys and Verilator are not installed: run 'make tools'"
             );
-            eprintln!("ABC and Yosys are not installed: skipping {design}");
+            eprintln!("ABC, Yosys and Verilator are not installed: skipping {design}");
             return None;
         };
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-{design}"));
@@ -61,6 +62,7 @@ impl Tools {
         Some(Tools {
             abc: abc.to_string(),
             yosys: yosys.to_string(),
+            verilator: verilator.to_string(),
             dir,
         })
     }
@@ -81,6 +83,38 @@ impl Tools {
         let text = String::from_utf8_lossy(&text).into_owned();
         assert!(out.status.success(), "'{commands}' failed:\n{text}");
         text
+    }
+
+    /// Check the netlist `<top>.v` with Verilator and the models of the cells.
+    /// Returns its complaints, of which there are none if all is well.
+    pub fn lint(&self, top: &str, models: &Path) -> String {
+        // Only the netlist is checked, not the models.
+        let config = r#"`verilator_config
+lint_off -file "*/primitives.v"
+lint_off -file "*/sky130_fd_sc_hd.v"
+"#;
+        std::fs::write(self.dir.join("models.vlt"), config).expect("write the file");
+        let out = Command::new(&self.verilator)
+            // FUNCTIONAL selects the models without delays.
+            .args(["--lint-only", "-Wall", "-DFUNCTIONAL", "-DUNIT_DELAY="])
+            .args(["--timescale", "1ns/1ps", "--top-module", top])
+            // An open output is written as `.LO()`, which says that it is meant.
+            .arg("-Wno-PINCONNECTEMPTY")
+            // This version reports it in its own translation of the tables of the
+            // flops. It is about processes, and a netlist has none.
+            .arg("-Wno-BLKANDNBLK")
+            .arg("models.vlt")
+            .arg(format!("{top}.v"))
+            .arg(models.join("primitives.v"))
+            .arg(models.join("sky130_fd_sc_hd.v"))
+            .current_dir(&self.dir)
+            .output()
+            .expect("run Verilator");
+        let text = [out.stdout, out.stderr].concat();
+        let text = String::from_utf8_lossy(&text).into_owned();
+        let complaints: Vec<&str> = text.lines().filter(|l| l.starts_with('%')).collect();
+        assert_eq!(out.status.success(), complaints.is_empty(), "{text}");
+        complaints.join("\n")
     }
 
     /// Whether ABC proves that two files are equivalent. It must say either

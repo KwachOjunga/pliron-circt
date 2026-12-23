@@ -3,6 +3,8 @@
 //! Models modules, hierarchy, ports, and hardware types.
 
 pub mod cycles;
+#[cfg(any(feature = "sv", feature = "netlist"))]
+pub(crate) mod hierarchy;
 pub(crate) mod ops;
 pub(crate) mod types;
 /// SV-emission legality checks; they read `seq` and `sv` ops.
