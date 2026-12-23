@@ -87,7 +87,7 @@ fn corpus_and_examples_print_without_fallback() {
         );
         assert_fully_compact(&text);
         if d == "R3" {
-            assert!(text.contains("memory read-first"), "{text}");
+            assert!(text.contains("memory read-first last-wins"), "{text}");
             assert!(text.contains("<= wdata if"), "{text}");
         }
         if d == "R4" {

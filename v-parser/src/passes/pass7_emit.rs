@@ -475,9 +475,11 @@ fn emit_module(
     for m in &flat.mems {
         let elem = int_ty(ctx, m.width);
         let mty: TypeHandle = MemoryType::get(ctx, m.depth, elem).into();
-        // Nonblocking writes commit after every read: read-first
+        // Nonblocking writes commit after every read (read-first), in program
+        // order (last-wins). The write ops below keep that order
         // (docs/frontend_subset.md, "Memories and arrays").
         let op = HLMemOp::new(ctx, mty, "read-first");
+        op.set_write_conflict(ctx, "last-wins");
         e.append(ctx, op.get_operation());
         e.mems.push(op.get_operation().deref(ctx).get_result(0));
     }

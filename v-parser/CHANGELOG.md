@@ -39,7 +39,8 @@ pipeline on `sv-parser`. It replaces the old `SvModuleLowerer`, which emitted
     - `always_ff` lowered to `seq.compreg` / `seq.firreg`, with synchronous and
       asynchronous resets;
     - `case`, `casez` and `casex` with first-match semantics;
-    - arrays of registers, and memories as `seq.hlmem` (read-first);
+    - arrays of registers, and memories as `seq.hlmem` (read-first,
+      last-wins);
     - instances, flattened by default.
   - **Literals** of any width with 4-state digits (`lit.rs`). A value that
     does not fit its size is an error (FE702), never a silent 0.
