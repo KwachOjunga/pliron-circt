@@ -3,6 +3,8 @@
 // Each test uses only some of this.
 #![allow(dead_code)]
 
+pub mod tools;
+
 use pliron::{context::Context, op::verify_op};
 use pliron_circt::{
     hw::ModuleOp,
@@ -79,4 +81,27 @@ pub fn lower(ctx: &mut Context, modules: &[ModuleOp], options: LowerOptions) {
         check_form(ctx, m, Form::StrictAig).expect("strict AIG");
         assert_eq!(lower_to_strict_aig(ctx, body).expect("strict AIG"), 0);
     }
+}
+
+/// A change to the RTL of `design` that a gate must detect: the text to
+/// replace, and the text to replace it with.
+pub fn mutation(design: &str) -> (&'static str, &'static str) {
+    match design {
+        "R1" => ("count + WIDTH'(1)", "count - WIDTH'(1)"),
+        "R2" => ("$signed(a) < $signed(b)", "a < b"),
+        "R3" => ("push && !full", "push"),
+        "R4" => ("frame_error <= !rx_s", "frame_error <= rx_s"),
+        "R5" => ("$signed(a) >>> shamt", "a >> shamt"),
+        _ => panic!("{design} has no mutation"),
+    }
+}
+
+/// `sources` with one change, whose text must occur once.
+pub fn mutate(mut sources: Sources, (from, to): (&str, &str)) -> Sources {
+    let hits: usize = sources.iter().map(|(_, t)| t.matches(from).count()).sum();
+    assert_eq!(hits, 1, "'{from}' must occur once");
+    for (_, text) in &mut sources {
+        *text = text.replace(from, to);
+    }
+    sources
 }
