@@ -20,8 +20,9 @@
 //! - Memories follow `read_during_write`. With `undefined`, a read of a word
 //!   written on the same edge is unspecified. An out-of-bounds write does
 //!   nothing and an out-of-bounds read is unspecified.
-//! - Two writes to one word on one edge have no order in the IR. Bits on
-//!   which they differ are unspecified.
+//! - Two writes to one word on one edge follow `write_conflict`: with
+//!   `last-wins`, the later op in the block is stored. With `undefined`, bits
+//!   on which they differ are unspecified.
 //! - Registers and memories start unspecified (as 0).
 //!
 //! Unspecified values are tracked by [`Word`].
@@ -155,6 +156,9 @@ struct ReadPort {
 struct Memory {
     width: usize,
     policy: ReadDuringWrite,
+    /// Whether the last of several writes to one word is stored. Otherwise
+    /// bits on which they differ are unspecified.
+    last_wins: bool,
     words: Vec<Word>,
     writes: Vec<WritePort>,
     reads: Vec<ReadPort>,
@@ -479,9 +483,9 @@ impl Memory {
                 Some(a) if a >= self.words.len() => {}
                 Some(a) => {
                     let new = match (written.get(&a), edge) {
-                        // Nothing orders two writes to one word.
+                        (Some(other), Edge::Yes) if !self.last_wins => data.merge(other),
+                        (_, Edge::Yes) => data.clone(),
                         (Some(other), _) => data.merge(other),
-                        (None, Edge::Yes) => data.clone(),
                         (None, _) => data.merge(&self.words[a]),
                     };
                     written.insert(a, new);
@@ -858,11 +862,16 @@ impl Elaborator<'_> {
             "write-first" => ReadDuringWrite::WriteFirst,
             _ => ReadDuringWrite::Undefined,
         };
+        let last_wins = mem
+            .write_conflict(ctx)
+            .map_err(|e| SimError::Invalid(e.to_string()))?;
+        let last_wins = String::from(last_wins) == "last-wins";
         let depth = usize::try_from(depth)
             .map_err(|_| SimError::Unsupported(format!("a memory of depth {depth}")))?;
         self.mems.push(Memory {
             width,
             policy,
+            last_wins,
             words: vec![Word::undefined(width); depth],
             writes: Vec::new(),
             reads: Vec::new(),

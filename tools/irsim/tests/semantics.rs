@@ -217,6 +217,10 @@ fn registers_on_different_clocks_tick_apart_and_sample_before_the_edge() {
 /// A memory of 5 bytes with one read port and two write ports. The address
 /// has 3 bits, so 5, 6 and 7 are out of bounds.
 fn memory(policy: &'static str) -> Sim {
+    memory_with(policy, "undefined")
+}
+
+fn memory_with(policy: &'static str, conflict: &'static str) -> Sim {
     let mut ctx = context();
     let (c, i1, i3, i8) = (clock(&ctx), int(&ctx, 1), int(&ctx, 3), int(&ctx, 8));
     let m = module(
@@ -236,6 +240,7 @@ fn memory(policy: &'static str) -> Sim {
         |ctx, add, a| {
             let ty: TypeHandle = MemoryType::get(ctx, 5, i8).into();
             let mem = HLMemOp::new(ctx, ty, policy.to_string());
+            mem.set_write_conflict(ctx, conflict.to_string());
             add(ctx, &mem);
             let mem = mem.result(ctx);
             let w = HLMemWriteOp::new(ctx, a[0], mem, a[2], a[3], a[4]);
@@ -312,6 +317,36 @@ fn conflicting_writes_leave_the_differing_bits_undefined() {
     s.set_u64("we2", 0).unwrap();
     assert_eq!(read(&mut s, 2), None);
     assert_eq!(s.get("rd").unwrap().unknown().to_u64(), 0b0011);
+}
+
+#[test]
+fn the_last_write_wins_if_the_policy_says_so() {
+    // The port on `wa2` is the later op.
+    for policy in ["read-first", "write-first"] {
+        let mut s = memory_with(policy, "last-wins");
+        write(&mut s, 2, 1);
+        s.set_u64("ra", 2).unwrap();
+        s.set_u64("wa2", 2).unwrap();
+        s.set_u64("wd2", 0b0110).unwrap();
+        s.set_u64("we2", 1).unwrap();
+        write(&mut s, 2, 0b0101);
+        let now = if policy == "read-first" { 1 } else { 0b0110 };
+        assert_eq!(out(&mut s, "rd"), Some(now), "{policy}");
+        // Without a conflict, both writes are stored.
+        write(&mut s, 3, 9);
+        s.set_u64("we2", 0).unwrap();
+        assert_eq!(read(&mut s, 2), Some(0b0110));
+        assert_eq!(read(&mut s, 3), Some(9));
+        // The first write is stored when the second is disabled.
+        write(&mut s, 2, 0b0101);
+        assert_eq!(read(&mut s, 2), Some(0b0101));
+        // If the second may be enabled, the word is one of the two.
+        s.set("we2", irsim::Word::undefined(1)).unwrap();
+        write(&mut s, 2, 0b0101);
+        s.set_u64("we2", 0).unwrap();
+        read(&mut s, 2);
+        assert_eq!(s.get("rd").unwrap().unknown().to_u64(), 0b0011);
+    }
 }
 
 #[test]
