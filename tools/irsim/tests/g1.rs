@@ -19,7 +19,7 @@
 
 mod common;
 
-use common::{FAST, SMALL, Sources, config, designs, env, lower, sources};
+use common::{FAST, SMALL, Sources, config, designs, env, lower, mutate, mutation, sources};
 use irsim::Sim;
 use irsim::trace::{ReplayError, Summary, replay};
 use pliron::context::Context;
@@ -94,9 +94,9 @@ fn run(design: &str, srcs: &Sources, ir: Ir, trace: &str) -> Result<Summary, Rep
 /// Run the gate on `design`. `max_partial` bounds the output values that may
 /// hold don't-care bits, so that the gate cannot pass by skipping.
 ///
-/// `mutation` is a change to the RTL that the gate must detect. It shows
-/// that the stimulus reaches the logic and that the comparison can fail.
-fn gate(design: &str, max_partial: usize, mutation: (&str, &str)) {
+/// The gate must also detect the [`mutation`] of the RTL. This shows that the
+/// stimulus reaches the logic and that the comparison can fail.
+fn gate(design: &str, max_partial: usize) {
     let Some(trace) = verilator_trace(design) else {
         return;
     };
@@ -129,13 +129,8 @@ fn gate(design: &str, max_partial: usize, mutation: (&str, &str)) {
         );
     }
 
-    let (from, to) = mutation;
-    let mut mutant = srcs;
-    let hits: usize = mutant.iter().map(|(_, t)| t.matches(from).count()).sum();
-    assert_eq!(hits, 1, "{design}: '{from}' must occur once");
-    for (_, text) in &mut mutant {
-        *text = text.replace(from, to);
-    }
+    let (from, to) = mutation(design);
+    let mutant = mutate(srcs, (from, to));
     match run(design, &mutant, Ir::Flat, &trace) {
         Err(ReplayError::Mismatch(_)) => {}
         other => panic!("{design}: the gate missed '{from}' -> '{to}': {other:?}"),
@@ -144,28 +139,28 @@ fn gate(design: &str, max_partial: usize, mutation: (&str, &str)) {
 
 #[test]
 fn g1_r1() {
-    gate("R1", 0, ("count + WIDTH'(1)", "count - WIDTH'(1)"));
+    gate("R1", 0);
 }
 
 #[test]
 fn g1_r2() {
-    gate("R2", 0, ("$signed(a) < $signed(b)", "a < b"));
+    gate("R2", 0);
 }
 
 /// `rdata` is not reset: it is unspecified until the first pop.
 #[test]
 fn g1_r3() {
-    gate("R3", 100, ("push && !full", "push"));
+    gate("R3", 100);
 }
 
 #[test]
 fn g1_r4() {
-    gate("R4", 0, ("frame_error <= !rx_s", "frame_error <= rx_s"));
+    gate("R4", 0);
 }
 
 /// `wb_rd` and `wb_data` are not reset: they are unspecified until the first
 /// instruction writes back.
 #[test]
 fn g1_r5() {
-    gate("R5", 100, ("$signed(a) >>> shamt", "a >> shamt"));
+    gate("R5", 100);
 }

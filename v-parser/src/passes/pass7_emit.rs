@@ -481,7 +481,11 @@ fn emit_module(
         let op = HLMemOp::new(ctx, mty, "read-first");
         op.set_write_conflict(ctx, "last-wins");
         e.append(ctx, op.get_operation());
-        e.mems.push(op.get_operation().deref(ctx).get_result(0));
+        let handle = op.result(ctx);
+        if let Ok(id) = Identifier::try_from(m.name.as_str()) {
+            handle.set_name(ctx, Some(id));
+        }
+        e.mems.push(handle);
     }
     // Live nodes, in creation order (operands always come first). Folding
     // leaves dead constants behind; they are not emitted.

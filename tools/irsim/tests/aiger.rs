@@ -17,83 +17,13 @@
 
 mod common;
 
-use common::{FAST, SMALL, config, env, lower, sources};
+use common::tools::Tools;
+use common::{FAST, SMALL, config, lower, sources};
 use pliron::{context::Context, op::verify_op};
 use pliron_circt::synth::{
     Aig, Form, InitialState, LowerOptions, aig_to_module, check_form, module_to_aig,
 };
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use v_parser::driver::compile_sources;
-
-struct Tools {
-    abc: String,
-    yosys: String,
-    /// Where the files of one design go.
-    dir: PathBuf,
-}
-
-impl Tools {
-    /// The pinned tools, or `None` if they are not installed.
-    fn find(design: &str) -> Option<Self> {
-        let flow = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tools.sh");
-        let out = Command::new("bash")
-            .arg("-c")
-            .arg(r#"source "$1" && printf '%s\n%s\n' "$ABC" "$YOSYS""#)
-            .arg("bash")
-            .arg(flow)
-            .output();
-        let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-        let text = text.unwrap_or_default();
-        let paths: Vec<&str> = text.lines().filter(|p| Path::new(p).exists()).collect();
-        let [abc, yosys] = paths.as_slice() else {
-            assert!(
-                env("REQUIRE_TOOLS", "0") != "1",
-                "ABC and Yosys are not installed: run 'make tools'"
-            );
-            eprintln!("ABC and Yosys are not installed: skipping {design}");
-            return None;
-        };
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("aiger-{design}"));
-        std::fs::create_dir_all(&dir).expect("create the directory");
-        Some(Tools {
-            abc: abc.to_string(),
-            yosys: yosys.to_string(),
-            dir,
-        })
-    }
-
-    fn write(&self, file: &str, aig: &Aig) {
-        let bytes = aig.write().expect("a valid graph");
-        std::fs::write(self.dir.join(file), bytes).expect("write the file");
-    }
-
-    fn run(&self, program: &str, flags: &[&str], commands: &str) -> String {
-        let out = Command::new(program)
-            .args(flags)
-            .arg(commands)
-            .current_dir(&self.dir)
-            .output()
-            .expect("run the tool");
-        let text = [out.stdout, out.stderr].concat();
-        let text = String::from_utf8_lossy(&text).into_owned();
-        assert!(out.status.success(), "'{commands}' failed:\n{text}");
-        text
-    }
-
-    /// Whether ABC proves that two files are equivalent. It must say either
-    /// that they are or that they are not: its exit code is 0 also when it
-    /// cannot read a file.
-    fn equivalent(&self, a: &str, b: &str) -> bool {
-        let text = self.run(&self.abc, &["-c"], &format!("cec {a} {b}"));
-        let yes = text.contains("Networks are equivalent");
-        assert!(
-            yes || text.contains("Networks are NOT EQUIVALENT"),
-            "ABC gave no answer for {a} and {b}:\n{text}"
-        );
-        yes
-    }
-}
 
 /// Import `design` and export it as AIGER.
 fn export(design: &str, options: LowerOptions) -> Aig {
@@ -129,7 +59,7 @@ fn import(aig: &Aig) -> Aig {
 }
 
 fn check(design: &str) {
-    let Some(tools) = Tools::find(design) else {
+    let Some(tools) = Tools::find("aiger", design) else {
         return;
     };
     let small = export(design, SMALL);

@@ -9,6 +9,7 @@ What checks exist, what each one catches, and how to run it locally.
 | Audit ratchet | Open soundness findings (`docs/soundness_audit.md`) | `cargo test -- --ignored` | When fixing a finding |
 | Reference designs | Behaviour of the corpus R1–R5 in Verilator | `make -C designs sim` | When touching `designs/` |
 | **Gate G1** | An import that changes behaviour: the emitted IR of R1–R5 against Verilator, cycle by cycle ([tools/irsim](../tools/irsim/README.md)) | `G1_REQUIRE_VERILATOR=1 G1_CYCLES=100000 cargo test -p irsim --test g1` | When touching `v-parser` or `comb`/`seq` semantics; in CI |
+| **Gate G2** | An import or a lowering that changes the function: ABC proves the strict AIG of R1–R5 equal to the source as Yosys reads it, for every state and input | `REQUIRE_TOOLS=1 cargo test -p irsim --test g2` (after `make tools`) | When touching `v-parser` or `synth`; in CI |
 | Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
 | AIGER files | A file that ABC or Yosys reads differently: R1–R5 are exported, optimized by ABC, imported again and proved equivalent | `REQUIRE_TOOLS=1 cargo test -p irsim --test aiger` (after `make tools`) | When touching `synth`; in CI |
 | **Fuzzing** (cargo-fuzz) | Panics and wrong results on inputs nobody wrote a test for | `scripts/fuzz.sh <target>` | Locally, before merging verifier or `eval` changes |

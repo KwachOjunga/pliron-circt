@@ -9,6 +9,9 @@
 
 ## Added
 
+  - Gate G2: ABC proves the strict AIGs of R1–R5 equal to their source, as read
+    by Yosys. `synth::lower_memories` now names the registers of a memory after
+    it, and the importer names memories.
   - `synth::Aig` reads and writes binary AIGER, the format of ABC and of
     equivalence checkers. `synth::module_to_aig` exports a strict AIG, with
     resets folded into the next state, and `synth::aig_to_module` imports one.

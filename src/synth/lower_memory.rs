@@ -8,6 +8,7 @@ use pliron::{
         attributes::{IntegerAttr, StringAttr},
         types::{IntegerType, Signedness},
     },
+    common_traits::Named,
     context::{Context, Ptr},
     identifier::Identifier,
     linked_list::ContainsLinkedList,
@@ -42,7 +43,8 @@ struct Ports {
 /// the word to write, and `comb` multiplexers that select the word to read.
 /// Returns the number of memories replaced.
 ///
-/// Each word is a `seq.compreg`. Every read port keeps its one cycle of
+/// Each word is a `seq.compreg`. Word 3 of a memory with the name `m` gets the
+/// name `m_3`. Every read port keeps its one cycle of
 /// latency. The policies of the memory are implemented as follows:
 /// - `read-first` reads the registers. `write-first` reads their next values,
 ///   so it also forwards the write that wins a conflict.
@@ -252,6 +254,12 @@ fn lower_to_registers(ctx: &mut Context, block: Ptr<BasicBlock>, memory: &HLMemO
             ctx,
         };
         let (words, next) = b.words(&ports, depth, element)?;
+        if let Some(name) = memory.result(b.ctx).given_name(b.ctx) {
+            for (index, word) in words.iter().enumerate() {
+                let name = Identifier::try_from(format!("{name}_{index}"))?;
+                word.set_name(b.ctx, Some(name));
+            }
+        }
         for read in &ports.reads {
             b.loc = read.loc(b.ctx);
             let (clock, address) = (read.clock(b.ctx), read.address(b.ctx));

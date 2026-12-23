@@ -11,12 +11,12 @@ Prove the whole frontend and synthesis lowering formally.
 
 ## Scope
 
-- [ ] Run ABC `cec` (or Yosys `eqy`) on the source read by Yosys against our AIGER, with registers matched.
-- [ ] Add the `G2` CI job.
+- [x] Run ABC `cec` (or Yosys `eqy`) on the source read by Yosys against our AIGER, with registers matched. (By a refinement map, because R3 has other registers than its source.)
+- [x] Add the `G2` CI job.
 
 ## Acceptance criteria
 
-- [ ] G2 passes for R1–R5.
+- [x] G2 passes for R1–R5.
 
 ## What this unlocks
 

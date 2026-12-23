@@ -93,3 +93,24 @@ jobs:
       run: cargo test -p irsim --test aiger -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
+
+  # A proof that the lowered designs equal their source. See
+  # tools/irsim/tests/g2.rs.
+  g2:
+    name: G2 (synth equals the source)
+    runs-on: ubuntu-latest
+    needs: tools
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Cache the pinned tools
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pliron-circt
+        key: tools-${{ runner.os }}-${{ hashFiles('flow/versions.lock', 'flow/fetch-tools.sh', 'flow/tools.sh') }}
+    - name: make tools
+      run: make tools
+    - name: Gate G2
+      run: cargo test -p irsim --test g2 -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
