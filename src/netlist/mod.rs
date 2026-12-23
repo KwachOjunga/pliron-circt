@@ -7,6 +7,7 @@
 pub(crate) mod attributes;
 pub(crate) mod cell;
 pub(crate) mod check;
+pub(crate) mod liberty;
 pub(crate) mod library;
 pub(crate) mod tie;
 
@@ -16,6 +17,7 @@ mod tests;
 pub use attributes::*;
 pub use cell::CellOp;
 pub use check::{NetlistForm, check_netlist, is_fully_mapped};
+pub use liberty::{BlackBox, Liberty, LibertyError, read_liberty};
 pub use library::{CellDefOp, LibraryOp, YieldOp};
 pub use tie::TieOp;
 
