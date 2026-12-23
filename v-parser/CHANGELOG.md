@@ -18,6 +18,9 @@ pipeline on `sv-parser`. It replaces the old `SvModuleLowerer`, which emitted
 
 ## Added
 
+  - FE410: a declared synchronous reset that a process of the top module reads
+    anywhere but in its outermost `if` is now an error. It used to become
+    ordinary logic without a message.
   - **Pipeline** (`driver.rs`, `passes/`):
     - command line and `-f` file lists;
     - file loading;

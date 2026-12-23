@@ -427,6 +427,46 @@ fn fe409_declared_reset_not_a_port() {
     );
 }
 
+/// A declared synchronous reset is a reset or an error, never plain logic.
+#[test]
+fn fe410_declared_sync_reset_is_not_the_outermost_test() {
+    let cfg = DesignConfig {
+        reset: Some("rst".into()),
+        reset_async: Some(false),
+        ..Default::default()
+    };
+    let module = |body: &str| {
+        format!(
+            "module t(input logic clk, input logic rst, input logic en, input logic [7:0] a, output logic [7:0] y);\nalways_ff @(posedge clk) {body}\nendmodule"
+        )
+    };
+    for body in [
+        "if (en) begin if (rst) y <= '0; else y <= a; end",
+        "if (rst || en) y <= '0; else y <= a;",
+        "begin y <= a; if (rst) y <= '0; end",
+        "y <= a & {8{rst}};",
+    ] {
+        let r = elab_cfg(&module(body), &cfg);
+        assert!(
+            r.error_codes().iter().all(|c| c == "FE410") && r.has_errors,
+            "{body}: {}",
+            r.render_diagnostics()
+        );
+        assert!(
+            r.render_diagnostics().contains(
+                "declared reset 'rst' must be tested by the outermost 'if' of the process"
+            )
+        );
+        // Without the declaration it is ordinary logic.
+        accepts(&module(body));
+    }
+    // The required shape, and a process that does not use the reset.
+    for body in ["if (rst) y <= '0; else if (en) y <= a;", "if (en) y <= a;"] {
+        let r = elab_cfg(&module(body), &cfg);
+        assert!(!r.has_errors, "{body}: {}", r.render_diagnostics());
+    }
+}
+
 #[test]
 fn fe411_config_async_reset_missing() {
     let cfg = DesignConfig {
