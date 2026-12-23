@@ -15,7 +15,7 @@ use pliron::{
 use super::{super::*, *};
 use crate::{
     comb::{ConcatOp, ExtractOp},
-    hw::OutputOp,
+    hw::{InstanceOp, OutputOp},
     seq::{ClockType, CompRegOp},
     synth::{AigLit, AndInvOp, builder::index_attr},
     test_support::{arg, constant, context, int_ty, module},
@@ -284,10 +284,6 @@ fn an_output_pin_may_be_open() {
 #[test]
 fn new_instances_do_not_take_a_used_name() {
     let mut d = nand();
-    let mut names = InstanceNames::new(&d.ctx, &d.module);
-    names.taken.insert("u1".into());
-    assert_eq!([names.next(), names.next()], ["u0", "u2"]);
-
     let (child, _) = module(&mut d.ctx, "child", vec![]);
     let child = child.get_symbol_name(&d.ctx);
     let out = d.body.deref(&d.ctx).get_tail().unwrap();

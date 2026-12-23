@@ -16,7 +16,6 @@ use pliron::{
     arg_err,
     builtin::op_interfaces::SymbolOpInterface,
     context::{Context, Ptr},
-    linked_list::ContainsLinkedList,
     location::{Located, Location},
     op::Op,
     operation::Operation,
@@ -29,10 +28,11 @@ use super::{
     attributes::{CellClass, PinKind},
     cell::CellOp,
     library::{CellDefOp, LibraryOp},
+    names::InstanceNames,
     tie::TieOp,
 };
 use crate::{
-    hw::{InstanceOp, ModuleOp},
+    hw::ModuleOp,
     synth::{Aig, bit_blast::erase_unused_routing},
 };
 use blif::{Gate, read_gates};
@@ -316,36 +316,4 @@ fn build(
     }
     erase_unused_routing(ctx, body);
     Ok(count)
-}
-
-/// Names for new instances: `u0`, `u1` and so on, without those that the module
-/// has already.
-struct InstanceNames {
-    taken: HashSet<String>,
-    next: usize,
-}
-
-impl InstanceNames {
-    fn new(ctx: &Context, module: &ModuleOp) -> Self {
-        // A strict AIG has no other ops with an instance name.
-        let body = module.get_body(ctx);
-        let taken = body.deref(ctx).iter(ctx).filter_map(|op| {
-            let instance = Operation::get_op::<InstanceOp>(op, ctx)?;
-            instance.instance_name(ctx).ok().map(String::from)
-        });
-        InstanceNames {
-            taken: taken.collect(),
-            next: 0,
-        }
-    }
-
-    fn next(&mut self) -> String {
-        loop {
-            let name = format!("u{}", self.next);
-            self.next = self.next.saturating_add(1);
-            if !self.taken.contains(&name) {
-                return name;
-            }
-        }
-    }
 }
