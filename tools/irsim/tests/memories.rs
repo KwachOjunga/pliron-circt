@@ -7,6 +7,7 @@ use pliron::{
         op_interfaces::SymbolOpInterface,
         types::{IntegerType, Signedness},
     },
+    common_traits::Named,
     context::Context,
     linked_list::ContainsLinkedList,
     op::{Op, verify_op},
@@ -17,7 +18,7 @@ use pliron::{
 use pliron_circt::{
     hw::{ModuleOp, ModuleType, OutputOp, validation::validate_design},
     register_all,
-    seq::{ClockGateOp, ClockType, HLMemOp, HLMemReadOp, HLMemWriteOp, MemoryType},
+    seq::{ClockGateOp, ClockType, CompRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp, MemoryType},
     synth::{
         Flatten, Form, LowerOptions, MAX_REGISTER_WORDS, canonicalize_and_inv, check_form,
         lower_comb, lower_memories, lower_memory_to_macro,
@@ -330,7 +331,17 @@ fn a_gated_write_clock_is_kept() {
     ] {
         op.insert_at_back(body, &ctx);
     }
+    let name = |name: &str| name.try_into().unwrap();
+    mem.result(&ctx).set_name(&ctx, Some(name("m")));
     lower_memories(&mut ctx, body).unwrap();
+    let names: Vec<String> = body
+        .deref(&ctx)
+        .iter(&ctx)
+        .filter(|op| Operation::is_op::<CompRegOp>(*op, &ctx))
+        .filter_map(|op| op.deref(&ctx).get_result(0).given_name(&ctx))
+        .map(|n| n.to_string())
+        .collect();
+    assert_eq!(names[..2], ["m_0", "m_1"]);
     let mut sim = Sim::new(&ctx, &[m], "m").unwrap();
     let mut step = |en: u64, d: u64| {
         for (port, v) in [("en", en), ("a", 1), ("d", d), ("we", 1)] {
