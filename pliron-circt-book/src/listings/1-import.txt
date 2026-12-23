@@ -1,0 +1,7 @@
+module counter(in clk: clock, in rst: reset, in en: i1, out count: i4, out wrap: i1)
+  count: i4 = reg(clk, next = %1, reset = rst sync active_high -> 4'd0)
+  wrap: i1 = and en, %2
+  %0: i4 = add count, 4'd1
+  %1: i4 = mux en ? %0 : count
+  %2: i1 = icmp eq count, 4'd15
+  out count, wrap

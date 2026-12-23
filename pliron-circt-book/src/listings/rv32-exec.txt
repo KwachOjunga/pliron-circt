@@ -1,0 +1,26 @@
+module rv32_exec(in clk: clock, in rst: i1, in instr_valid: i1, in instr: i32, out wb_valid: i1, out wb_rd: i5, out wb_data: i32)
+  wb_valid: i1 = reg(clk, next = %268)
+  wb_rd: i5 = reg(clk, next = %269)
+  wb_data: i32 = reg(clk, next = %270)
+  opcode: i7 = instr[6:0]
+  rd: i5 = instr[11:7]
+  rs1: i5 = instr[19:15]
+  rs2: i5 = instr[24:20]
+  funct3: i3 = instr[14:12]
+  alt: i1 = and %4, %7
+  imm_i: i32 = {%2, %0}
+  imm_u: i32 = {%3, 12'd0}
+  rs1_val: i32 = mux %201 ? regs[0] : %200
+  rs2_val: i32 = mux %265 ? regs[0] : %264
+  alu_b: i32 = mux %8 ? rs2_val : imm_i
+  alu_y: i32 = u_alu.y
+  result: i32 = mux %13 ? imm_u : alu_y
+  alu_op: i4 = {alt, funct3}
+  supported: i1 = or %11, %12
+  we: i1 = and instr_valid, supported
+  u_alu.op: i4 = alu_op
+  u_alu.a: i32 = rs1_val
+  u_alu.b: i32 = alu_b
+  u_alu.y: i32 = mux %271 ? %281 : %304
+  u_alu.shamt: i5 = u_alu.b[4:0]
+  out wb_valid, wb_rd, wb_data

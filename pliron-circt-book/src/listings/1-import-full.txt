@@ -1,0 +1,18 @@
+hw.module @counter [builtin_sym_name: builtin.identifier counter, module_type: builtin.type hw.module_type <in(clk:seq.clock , rst:seq.reset , en:builtin.integer i1),out(count:builtin.integer i4, wrap:builtin.integer i1)>] 
+{
+  ^block1v1(clk_v0: seq.clock , rst_v1: seq.reset , en_v2: builtin.integer i1) !0:
+    v4 = hw.wire (v14) [] [name: builtin.string "count"]: <(builtin.integer i4) -> (builtin.integer i4)>;
+    v6 = hw.wire (v13) [] [name: builtin.string "wrap"]: <(builtin.integer i1) -> (builtin.integer i1)>;
+    v7 = hw.constant <0: i4> : builtin.integer i4;
+    v8 = hw.constant <1: i4> : builtin.integer i4;
+    v9 = comb.add (v4, v8) [] []: <(builtin.integer i4, builtin.integer i4) -> (builtin.integer i4)>;
+    v10 = comb.mux (en_v2, v9, v4) [] []: <(builtin.integer i1, builtin.integer i4, builtin.integer i4) -> (builtin.integer i4)>;
+    v11 = hw.constant <-1: i4> : builtin.integer i4;
+    v12 = comb.icmp (v4, v11) [] [predicate: builtin.string "eq"]: <(builtin.integer i4, builtin.integer i4) -> (builtin.integer i1)>;
+    v13 = comb.and (en_v2, v12) [] []: <(builtin.integer i1, builtin.integer i1) -> (builtin.integer i1)>;
+    v14 = seq.firreg (clk_v0, v10, rst_v1, v7) [] [is_async_reset: builtin.bool false, reset_polarity: builtin.string "active_high"]: <(seq.clock , builtin.integer i4, seq.reset , builtin.integer i4) -> (builtin.integer i4)>;
+    hw.output (v4, v6) [] []: <(builtin.integer i4, builtin.integer i1) -> ()>
+}
+
+outlined_attributes:
+!0 = [builtin_given_names = builtin.given_names [clk, rst, en]]

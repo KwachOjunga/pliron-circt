@@ -1,0 +1,2 @@
+error[FE304]: inferred latch: 'q' is not assigned on every path through the process
+  --> latch.sv:6:3
