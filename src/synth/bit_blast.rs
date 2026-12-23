@@ -100,6 +100,17 @@ fn is_routing(ctx: &Context, op: Ptr<Operation>) -> bool {
         || Operation::is_op::<ReplicateOp>(op, ctx)
 }
 
+/// Erase the routing ops and constants in `block` that have no use. Returns
+/// how many there were.
+pub(super) fn erase_unused_routing(ctx: &mut Context, block: Ptr<BasicBlock>) -> usize {
+    let ops: Vec<Ptr<Operation>> = block
+        .deref(ctx)
+        .iter(ctx)
+        .filter(|op| is_routing(ctx, *op) || Operation::is_op::<ConstantOp>(*op, ctx))
+        .collect();
+    erase_unused(ctx, &ops)
+}
+
 /// Erase those of `ops`, which have one result each, that have no use, also
 /// when their only users are among the erased ones. Returns how many.
 fn erase_unused(ctx: &mut Context, ops: &[Ptr<Operation>]) -> usize {

@@ -334,3 +334,102 @@ fn a_module_that_is_not_in_synth_form_is_an_error() {
     let e = bit_blast(&mut ctx, body).unwrap_err();
     assert!(e.disp(&ctx).to_string().contains("must be lowered first"));
 }
+
+#[test]
+fn strict_aigs_preserve_random_modules() {
+    check_pass(Form::StrictAig, |ctx, body| {
+        let changes = lower_to_strict_aig(ctx, body).unwrap();
+        // No duplicate, and no constant operand, unused op or buffer chain.
+        let mut seen = std::collections::HashSet::new();
+        for op in body.deref(ctx).iter(ctx) {
+            let boundary = Operation::is_op::<OutputOp>(op, ctx)
+                || Operation::is_op::<InstanceOp>(op, ctx)
+                || Operation::is_op::<CompRegOp>(op, ctx)
+                || Operation::is_op::<FirRegOp>(op, ctx);
+            assert!(boundary || op.deref(ctx).get_result(0).is_used(ctx));
+            if let Some(node) = Operation::get_op::<AndInvOp>(op, ctx) {
+                let literals = node.literals(ctx).unwrap();
+                assert!(
+                    literals
+                        .iter()
+                        .all(|(v, _)| get_constant_value(ctx, *v).is_none())
+                );
+                assert!(seen.insert(literals), "two equal nodes");
+            }
+        }
+        changes
+    });
+}
+
+/// Splitting alone works on words, and on nodes that come before their
+/// operands.
+#[test]
+fn splitting_keeps_words() {
+    let mut rng = Rng(7);
+    for _ in 0..40 {
+        let mut ctx = context();
+        let (m, body) = random_module(&mut ctx, &mut rng);
+        let nodes: Vec<_> = body.deref(&ctx).iter(&ctx).collect();
+        for op in nodes {
+            if Operation::is_op::<AndInvOp>(op, &ctx) && rng.below(2) == 0 {
+                op.unlink(&ctx);
+                op.insert_at_front(body, &ctx);
+            }
+        }
+        verify_op(&m, &ctx).unwrap();
+        let before: Vec<_> = (1..8).map(|i| step(&ctx, body, i * 77)).collect();
+        split_and_inv(&mut ctx, body).unwrap();
+        verify_op(&m, &ctx).unwrap();
+        let after: Vec<_> = (1..8).map(|i| step(&ctx, body, i * 77)).collect();
+        assert_eq!(before, after);
+        assert_eq!(split_and_inv(&mut ctx, body).unwrap(), 0);
+        for op in body.deref(&ctx).iter(&ctx) {
+            assert!(
+                !Operation::is_op::<AndInvOp>(op, &ctx) || op.deref(&ctx).get_num_operands() <= 2
+            );
+        }
+    }
+}
+
+/// The most nodes with two operands on a path to `v`.
+fn depth(ctx: &Context, v: Value) -> usize {
+    let node = v
+        .defining_op()
+        .and_then(|op| Operation::get_op::<AndInvOp>(op, ctx));
+    let Some(node) = node else {
+        return 0;
+    };
+    let literals = node.literals(ctx).unwrap();
+    let below = literals.iter().map(|(v, _)| depth(ctx, *v)).max();
+    below.unwrap() + usize::from(literals.len() == 2)
+}
+
+#[test]
+fn trees_are_as_shallow_as_possible() {
+    let mut ctx = context();
+    let i1 = int_ty(&ctx, 1);
+    for n in 3..=17 {
+        let (m, body) = module(&mut ctx, "t", vec![i1; n]);
+        let inputs: Vec<Literal> = (0..n).map(|i| (arg(&ctx, body, i), i % 3 == 0)).collect();
+        let y = and(&mut ctx, body, &inputs, i1);
+        finish(&mut ctx, &m, body, &[y]);
+        lower_to_strict_aig(&mut ctx, body).unwrap();
+        let log = n.next_power_of_two().trailing_zeros() as usize;
+        assert_eq!(depth(&ctx, outputs(&ctx, body)[0]), log, "{n} operands");
+        assert_eq!(count_nodes(&ctx, body), n - 1);
+    }
+
+    // `late` is 3 nodes deep, and there are 4 early operands. Used last, it
+    // needs one more node; in a balanced tree it would need two or three.
+    let (m, body) = module(&mut ctx, "t", vec![i1; 8]);
+    let x: Vec<Value> = (0..8).map(|i| arg(&ctx, body, i)).collect();
+    let mut late = x[0];
+    for v in &x[1..4] {
+        late = and(&mut ctx, body, &[(late, true), (*v, false)], i1);
+    }
+    let literals: Vec<Literal> = [late].iter().chain(&x[4..]).map(|v| (*v, true)).collect();
+    let y = and(&mut ctx, body, &literals, i1);
+    finish(&mut ctx, &m, body, &[y]);
+    lower_to_strict_aig(&mut ctx, body).unwrap();
+    assert_eq!(depth(&ctx, outputs(&ctx, body)[0]), 4);
+}
