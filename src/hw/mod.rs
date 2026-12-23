@@ -3,7 +3,7 @@
 //! Models modules, hierarchy, ports, and hardware types.
 
 pub mod cycles;
-#[cfg(feature = "sv")]
+#[cfg(any(feature = "sv", feature = "netlist"))]
 pub(crate) mod hierarchy;
 pub(crate) mod ops;
 pub(crate) mod types;
