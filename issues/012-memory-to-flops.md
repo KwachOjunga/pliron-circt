@@ -11,13 +11,13 @@ Version 1 implements memories as flops.
 
 ## Scope
 
-- [ ] Build registers, a write decoder and a read mux.
-- [ ] Implement `read_during_write` and `write_conflict` explicitly.
-- [ ] Add a macro-instance stub path for later.
+- [x] Build registers, a write decoder and a read mux.
+- [x] Implement `read_during_write` and `write_conflict` explicitly.
+- [x] Add a macro-instance stub path for later.
 
 ## Acceptance criteria
 
-- [ ] R3 through flops matches G1 traces.
+- [x] R3 through flops matches G1 traces.
 
 ## What this unlocks
 

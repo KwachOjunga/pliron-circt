@@ -1,7 +1,17 @@
 # Unreleased
 
+## Breaking
+
+  - `seq.hlmem` requires a second attribute, `write_conflict` (`last-wins` or
+    `undefined`), which says what two writes to one word on one edge store.
+    `HLMemOp::new` sets `undefined`, which is what the op meant before. IR text
+    without the attribute no longer verifies.
+
 ## Added
 
+  - `synth::lower_memories` builds `seq.hlmem` out of registers, and implements
+    both of its policies. `synth::lower_memory_to_macro` replaces a memory by
+    an instance of an external module, as a stub for SRAM macros.
   - The `synth` dialect (feature `synth`, on by default): `synth.and_inv`,
     the node of an and-inverter graph, with `canonicalize_and_inv` and the
     form checks `check_form`, `is_synth_form`, `is_bit_blasted` and

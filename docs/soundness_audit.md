@@ -179,6 +179,9 @@ different values. **Fix:** emit all write ports of one memory into a single
 process in a defined priority order, and add a write-conflict policy to
 `seq.hlmem` next to `read_during_write`.
 
+*Update (issue 012):* `seq.hlmem` now has the `write_conflict` policy. The `sv`
+lowering still ignores it, so the finding stays open.
+
 ### C11. Declarations are merged by name, so widths and directions are silently wrong [confirmed, new]
 `render_module` declares each target name once, and the first declaration wins
 (`declared_names.insert`, `printer.rs:372-427`). Input port names are in the

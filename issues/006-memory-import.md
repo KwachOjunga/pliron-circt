@@ -12,7 +12,7 @@ Array variables with clocked writes are memories. The read-during-write and writ
 ## Scope
 
 - [ ] Detect memory idioms.
-- [ ] Add a `write_conflict` policy next to `read_during_write`.
+- [x] Add a `write_conflict` policy next to `read_during_write`.
 - [ ] Derive both policies from the source process ordering.
 
 ## Acceptance criteria

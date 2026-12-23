@@ -8,7 +8,8 @@ Status: **partly implemented**, in `src/synth/` (feature `synth`).
 | Canonicalization | implemented (`canonicalize_and_inv`) |
 | Form checks | implemented (`check_form`, `is_synth_form`, `is_bit_blasted`, `is_strict_aig`) |
 | Lowering of `comb` | implemented (`lower_comb`, `lower_comb_bitwise`, `remove_wires`) |
-| Memories, bit-blasting, AIGER | not yet (issues 012-015) |
+| Memories | implemented as registers (`lower_memories`); a stub for macros (`lower_memory_to_macro`) |
+| Bit-blasting, AIGER | not yet (issues 013 and 015) |
 | `synth.maj_inv`, `synth.choice` | not yet (phase 2) |
 
 The rest of this document is the contract that the remaining parts must meet.
@@ -251,10 +252,42 @@ creates for every named variable, and `seq.clock_gate`.
 
 Memories (`seq.hlmem*`) are **not** allowed in `synth` form. They must first be
 lowered to one of these:
-1. **flops**: registers plus a write-decode and read-mux network, built as
-   `synth` logic, with the `read_during_write` policy implemented explicitly; or
-2. **macros**: an `hw.instance` of an external SRAM module, kept as a black box
-   through `synth` and mapped to a `netlist` macro cell.
+1. **flops** (`lower_memories`): one `seq.compreg` for each word, plus a write
+   decoder and read multiplexers. The logic is built out of `comb` ops, which
+   `lower_comb` then lowers, so that adding a memory needs no second set of
+   lowerings; or
+2. **macros** (`lower_memory_to_macro`): an `hw.instance` of an external SRAM
+   module, kept as a black box through `synth` and mapped to a `netlist` macro
+   cell. Only the interface exists so far.
+
+As flops, with `sel_p(a) = enable_p & (address_p == a)` for write port `p`:
+
+```text
+next(a)   = sel_n(a) ? data_n : ... sel_1(a) ? data_1 : word(a)
+word(a)  := next(a)                       at the write clock
+data_r   := word(address_r)               read-first,  at the read clock
+data_r   := next(address_r)               write-first, at the read clock
+```
+
+| Left open by `seq.hlmem` | Chosen |
+|---|---|
+| `read_during_write = undefined` | `read-first`, which needs no extra logic |
+| `write_conflict = undefined` | `last-wins` |
+| An out-of-bounds read | some word of the memory: high address bits are ignored |
+
+An out-of-bounds write matches no word, because the whole address is compared.
+The following are errors, and leave the memory as it was:
+- write ports on different clocks, because a register has one clock;
+- `write-first` with a read port on another clock than the writes, because the
+  IR does not say which edges coincide;
+- more than 65536 words (`MAX_REGISTER_WORDS`).
+
+A macro promises to behave as the memory it replaces. Its module name holds
+everything that decides the behaviour, for example
+`seq_mem_16x8_a4_1r1w_read_first_last_wins`: 16 words of 8 bits, a 4-bit
+address, one read and one write port, and both policies. Two different
+memories can therefore never share a declaration by accident. Choosing a real
+macro whose behaviour matches is left to technology mapping.
 
 ## Timing model
 
