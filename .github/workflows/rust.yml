@@ -97,10 +97,6 @@ jobs:
       run: cargo test -p irsim --test liberty -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
-    - name: Mapping R1–R5 to sky130_fd_sc_hd, and lint of the netlists
-      run: cargo test -p irsim --test map -- --nocapture
-      env:
-        REQUIRE_TOOLS: "1"
 
   # A proof that the lowered designs equal their source. See
   # tools/irsim/tests/g2.rs.
@@ -120,5 +116,31 @@ jobs:
       run: make tools
     - name: Gate G2
       run: cargo test -p irsim --test g2 -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
+
+  # A proof that the mapped netlists equal the designs before mapping, and that the
+  # Verilog that is handed over equals the source. See tools/irsim/tests/map.rs and
+  # g3.rs.
+  g3:
+    name: G3 (netlist equals the source)
+    runs-on: ubuntu-latest
+    needs: tools
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Cache the pinned tools
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pliron-circt
+        key: tools-${{ runner.os }}-${{ hashFiles('flow/versions.lock', 'flow/fetch-tools.sh', 'flow/tools.sh') }}
+    - name: make tools
+      run: make tools
+    - name: Mapping to sky130_fd_sc_hd, and lint of the netlists
+      run: cargo test -p irsim --test map -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
+    - name: Gate G3
+      run: cargo test -p irsim --test g3 -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
