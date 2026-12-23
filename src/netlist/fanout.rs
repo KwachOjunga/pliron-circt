@@ -214,7 +214,7 @@ impl Buffers<'_> {
         let level = self.as_level(net);
         let name = match net.given_name(self.ctx) {
             Some(name) => format!("{name}_buf"),
-            None => "buf".to_string(),
+            None => "fanout_buf".to_string(),
         };
         // From the readers towards the driver. Each round makes the buffers that
         // the next round has to drive.
