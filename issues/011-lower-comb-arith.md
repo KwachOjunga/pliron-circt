@@ -11,15 +11,15 @@ Adders, multipliers, dividers, shifters and comparators.
 
 ## Scope
 
-- [ ] `add`, `sub` and `neg` as ripple-carry and Kogge-Stone (chosen by a pass option).
-- [ ] `mul` as an array or a Wallace tree.
-- [ ] `div` and `mod` with division by zero defined as all-ones, and that refinement documented.
-- [ ] Barrel shifters, and `icmp` with all ten predicates.
+- [x] `add`, `sub` and `neg` as ripple-carry and Kogge-Stone (chosen by a pass option).
+- [x] `mul` as an array or a Wallace tree.
+- [x] `div` and `mod` with division by zero defined as all-ones, and that refinement documented.
+- [x] Barrel shifters, and `icmp` with all ten predicates.
 
 ## Acceptance criteria
 
-- [ ] The same reference checks as `lower-comb-bitwise`.
+- [x] The same reference checks as `lower-comb-bitwise`.
 
 ## What this unlocks
 
-R2 and R5 can be lowered.
+R1, R2, R4 and R5 reach `synth` form. R3 still has its memory (issue 012).

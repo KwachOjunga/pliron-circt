@@ -6,7 +6,10 @@
     the node of an and-inverter graph, with `canonicalize_and_inv` and the
     form checks `check_form`, `is_synth_form`, `is_bit_blasted` and
     `is_strict_aig`. See `docs/synth_dialect.md`.
-  - `synth::lower_comb_bitwise` lowers `comb` `and`, `or`, `xor`, `not`, `mux`,
+  - `synth::lower_comb` lowers every `comb` op but routing to `synth.and_inv`.
+    `LowerOptions` chooses ripple-carry or Kogge-Stone adders, and array or
+    Wallace multipliers. Division and remainder by zero become all ones.
+  - `synth::lower_comb_bitwise` lowers only `comb` `and`, `or`, `xor`, `not`, `mux`,
     `any`, `all` and `parity` to `synth.and_inv`, and `synth::remove_wires`
     removes `hw.wire`. Gate G1 also checks the lowered designs.
   - `comb::CombFn`: the function a `comb` op computes, decoded once and

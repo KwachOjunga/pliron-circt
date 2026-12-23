@@ -7,29 +7,45 @@
 //! two-operand nodes is a later pass (issue 013), so that it can choose the
 //! tree shapes.
 
-use awint::bw;
 use pliron::{
     basic_block::BasicBlock,
-    builtin::{
-        attributes::IntegerAttr,
-        types::{IntegerType, Signedness},
-    },
     context::{Context, Ptr},
     linked_list::ContainsLinkedList,
-    location::{Located, Location},
-    op::Op,
+    location::Located,
     operation::Operation,
     result::Result,
-    r#type::{TypeHandle, Typed},
-    utils::apint::APInt,
+    r#type::Typed,
     value::Value,
-    verify_error,
+    verify_err, verify_error,
 };
 
-use super::ops::{AndInvOp, Literal};
-use crate::comb::{CombFn, ExtractOp, ReplicateOp, types::get_integer_width};
+use super::{
+    builder::{Builder, literals},
+    lower_arith::{Bit, LowerOptions},
+};
+use crate::comb::CombFn;
 
-/// Replace the bitwise `comb` ops in `block` by `synth.and_inv` nodes.
+/// Replace the `comb` ops in `block`, other than routing (`concat`, `extract`
+/// and `replicate`), by `synth.and_inv` nodes. Returns the number of ops
+/// replaced.
+///
+/// Bitwise ops stay as wide as they are. The others become networks of `i1`
+/// nodes, whose structure `options` chooses.
+///
+/// The result has redundant nodes, which
+/// [`canonicalize_and_inv`](super::canonicalize_and_inv) removes. A module
+/// without memories and wires is then in [`Form::Synth`](super::Form::Synth).
+///
+/// The block must verify.
+pub fn lower_comb(
+    ctx: &mut Context,
+    block: Ptr<BasicBlock>,
+    options: LowerOptions,
+) -> Result<usize> {
+    lower_block(ctx, block, Some(options))
+}
+
+/// Replace only the bitwise `comb` ops in `block` by `synth.and_inv` nodes.
 /// Returns the number of ops replaced.
 ///
 /// Every other op is left as it is. Use [`check_form`](super::check_form) to
@@ -38,13 +54,22 @@ use crate::comb::{CombFn, ExtractOp, ReplicateOp, types::get_integer_width};
 ///
 /// The block must verify.
 pub fn lower_comb_bitwise(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<usize> {
+    lower_block(ctx, block, None)
+}
+
+/// Without `arithmetic`, only the bitwise ops are lowered.
+fn lower_block(
+    ctx: &mut Context,
+    block: Ptr<BasicBlock>,
+    arithmetic: Option<LowerOptions>,
+) -> Result<usize> {
     let ops: Vec<Ptr<Operation>> = block.deref(ctx).iter(ctx).collect();
     let mut count = 0usize;
     for op in ops {
         if Operation::get_opid(op, ctx).dialect.as_ref() != "comb" {
             continue;
         }
-        let Some(value) = lower_op(ctx, op)? else {
+        let Some(value) = lower_op(ctx, op, arithmetic)? else {
             continue;
         };
         let result = op.deref(ctx).get_result(0);
@@ -55,13 +80,22 @@ pub fn lower_comb_bitwise(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<u
     Ok(count)
 }
 
-/// Build the value of `op` out of nodes, or `None` if it is not bitwise.
-fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
+/// Build the value of `op` out of nodes, or `None` if it is to stay.
+fn lower_op(
+    ctx: &mut Context,
+    op: Ptr<Operation>,
+    arithmetic: Option<LowerOptions>,
+) -> Result<Option<Value>> {
     let loc = op.deref(ctx).loc();
     let f = CombFn::decode(ctx, op).map_err(|e| verify_error!(loc.clone(), "{}", e))?;
     let operands: Vec<Value> = op.deref(ctx).operands().collect();
     let ty = op.deref(ctx).get_result(0).get_type(ctx);
-    let mut b = Builder { ctx, at: op, loc };
+    let mut b = Builder {
+        ctx,
+        at: op,
+        loc,
+        options: arithmetic.unwrap_or_default(),
+    };
     Ok(match f {
         CombFn::And => Some(b.and(&literals(&operands, false), ty)),
         CombFn::Not => Some(b.and(&literals(&operands, true), ty)),
@@ -83,7 +117,7 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
             let bits = b.bits(&operands)?;
             b.xor(bits, ty)
         }
-        // Arithmetic, shifts and comparisons are issue 011. Routing stays.
+        _ if arithmetic.is_some() => return lower_arithmetic(&mut b, f, &operands),
         CombFn::Add
         | CombFn::Sub
         | CombFn::Mul
@@ -102,97 +136,42 @@ fn lower_op(ctx: &mut Context, op: Ptr<Operation>) -> Result<Option<Value>> {
     })
 }
 
-fn literals(values: &[Value], inverted: bool) -> Vec<Literal> {
-    values.iter().map(|v| (*v, inverted)).collect()
-}
-
-/// An `i32` attribute, for a bit position or a count.
-fn index_attr(ctx: &Context, value: u32) -> IntegerAttr {
-    let ty = IntegerType::get(ctx, u32::BITS, Signedness::Signless);
-    IntegerAttr::new(ty, APInt::from_u32(value, bw(u32::BITS as usize)))
-}
-
-/// Inserts the ops that replace one `comb` op.
-struct Builder<'a> {
-    ctx: &'a mut Context,
-    /// The op being replaced. New ops go before it.
-    at: Ptr<Operation>,
-    loc: Location,
-}
-
-impl Builder<'_> {
-    fn insert(&mut self, op: &impl Op) -> Value {
-        let op = op.get_operation();
-        op.deref_mut(self.ctx).set_loc(self.loc.clone());
-        op.insert_before(self.ctx, self.at);
-        op.deref(self.ctx).get_result(0)
+/// Build an op whose result bits depend on operand bits in other positions.
+fn lower_arithmetic(b: &mut Builder, f: CombFn, operands: &[Value]) -> Result<Option<Value>> {
+    if matches!(
+        f,
+        CombFn::Concat | CombFn::Extract { .. } | CombFn::Replicate { .. }
+    ) {
+        return Ok(None);
     }
-
-    fn and(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
-        let node = AndInvOp::new(self.ctx, literals, ty);
-        self.insert(&node)
-    }
-
-    /// Every bit of `values`, as `i1` values.
-    fn bits(&mut self, values: &[Value]) -> Result<Vec<Value>> {
-        let i1: TypeHandle = IntegerType::get(self.ctx, 1, Signedness::Signless).into();
-        let mut bits = Vec::new();
-        for v in values {
-            let width = get_integer_width(self.ctx, v.get_type(self.ctx))?;
-            if width == 1 {
-                bits.push(*v);
-                continue;
-            }
-            for low in 0..width {
-                let low = index_attr(self.ctx, low);
-                let extract = ExtractOp::new(self.ctx, *v, low, i1);
-                bits.push(self.insert(&extract));
-            }
+    let words = operands
+        .iter()
+        .map(|v| b.split(*v))
+        .collect::<Result<Vec<_>>>()?;
+    let bits = match (f, &words[..]) {
+        (CombFn::Add, [x, y]) => b.add(x, y, Bit::Const(false)).0,
+        (CombFn::Sub, [x, y]) => b.sub(x, y).0,
+        (CombFn::Neg, [x]) => b.neg(x),
+        (CombFn::Mul, [x, y]) => b.mul(x, y),
+        (CombFn::DivU, [x, y]) => b.divu(x, y),
+        (CombFn::ModU, [x, y]) => b.modu(x, y),
+        (CombFn::DivS, [x, y]) => b.divs(x, y),
+        (CombFn::ModS, [x, y]) => b.mods(x, y),
+        (CombFn::ICmp(predicate), [x, y]) => vec![b.compare(predicate, x, y)],
+        (CombFn::Shl, [x, amount]) => b.shift(x, amount, true, Bit::Const(false)),
+        (CombFn::ShrU, [x, amount]) => b.shift(x, amount, false, Bit::Const(false)),
+        (CombFn::ShrS, [x, amount]) => {
+            let sign = x.last().copied().unwrap_or(Bit::Const(false));
+            b.shift(x, amount, false, sign)
         }
-        Ok(bits)
-    }
-
-    /// `~(c & ~t) & ~(~c & ~f)`, with `c` replicated to the width of `t`.
-    fn mux(&mut self, c: Value, t: Value, f: Value, ty: TypeHandle) -> Result<Value> {
-        let width = get_integer_width(self.ctx, ty)?;
-        let c = if width == 1 {
-            c
-        } else {
-            let count = index_attr(self.ctx, width);
-            let replicate = ReplicateOp::new(self.ctx, c, count, ty);
-            self.insert(&replicate)
-        };
-        let not_t = self.and(&[(c, false), (t, true)], ty);
-        let not_f = self.and(&[(c, true), (f, true)], ty);
-        Ok(self.and(&[(not_t, true), (not_f, true)], ty))
-    }
-
-    /// `~(a & b) & ~(~a & ~b)`: three nodes for each bit.
-    fn xor2(&mut self, a: Value, b: Value, ty: TypeHandle) -> Value {
-        let both = self.and(&[(a, false), (b, false)], ty);
-        let neither = self.and(&[(a, true), (b, true)], ty);
-        self.and(&[(both, true), (neither, true)], ty)
-    }
-
-    /// A balanced tree of two-operand XORs, or `None` without values. XOR is
-    /// not an AND of literals, so it has no n-ary node.
-    fn xor(&mut self, mut values: Vec<Value>, ty: TypeHandle) -> Option<Value> {
-        while values.len() > 1 {
-            values = values
-                .chunks(2)
-                .filter_map(|pair| match *pair {
-                    [a, b] => Some(self.xor2(a, b, ty)),
-                    _ => pair.first().copied(),
-                })
-                .collect();
+        _ => {
+            return verify_err!(
+                b.loc.clone(),
+                "comb op {:?} with {} operands has no lowering",
+                f,
+                operands.len()
+            );
         }
-        values.first().copied()
-    }
-
-    /// `~(~l_0 & ~l_1 & ...)`
-    fn or(&mut self, literals: &[Literal], ty: TypeHandle) -> Value {
-        let inverted: Vec<Literal> = literals.iter().map(|(v, inv)| (*v, !inv)).collect();
-        let nor = self.and(&inverted, ty);
-        self.and(&[(nor, true)], ty)
-    }
+    };
+    b.join(&bits).map(Some)
 }

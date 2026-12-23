@@ -5,8 +5,10 @@
 //! before it is mapped onto library cells. State stays in `seq` registers.
 //! See `docs/synth_dialect.md`.
 
+pub(crate) mod builder;
 pub(crate) mod canonicalization;
 pub(crate) mod forms;
+pub(crate) mod lower_arith;
 pub(crate) mod lower_comb;
 pub(crate) mod ops;
 pub(crate) mod wires;
@@ -19,7 +21,8 @@ mod tests;
 // Re-exports
 pub use canonicalization::{Flatten, canonicalize_and_inv};
 pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};
-pub use lower_comb::lower_comb_bitwise;
+pub use lower_arith::{Adder, LowerOptions, Multiplier};
+pub use lower_comb::{lower_comb, lower_comb_bitwise};
 pub use ops::*;
 pub use wires::remove_wires;
 

@@ -7,8 +7,7 @@ Status: **partly implemented**, in `src/synth/` (feature `synth`).
 | `synth.and_inv`, its verifier and evaluator | implemented (`ops.rs`) |
 | Canonicalization | implemented (`canonicalize_and_inv`) |
 | Form checks | implemented (`check_form`, `is_synth_form`, `is_bit_blasted`, `is_strict_aig`) |
-| Lowering of the bitwise, mux and reduction ops | implemented (`lower_comb_bitwise`, `remove_wires`) |
-| Lowering of arithmetic, shifts and comparisons | not yet (issue 011) |
+| Lowering of `comb` | implemented (`lower_comb`, `lower_comb_bitwise`, `remove_wires`) |
 | Memories, bit-blasting, AIGER | not yet (issues 012-015) |
 | `synth.maj_inv`, `synth.choice` | not yet (phase 2) |
 
@@ -331,12 +330,12 @@ Passes declare which form they require and which they produce.
 | `and` / `or` / `xor` | one n-ary `and_inv`; `or` via De Morgan; `xor` as `~(a & b) & ~(~a & ~b)`, 3 nodes per bit | An n-ary `xor` is a balanced tree of these |
 | `not` | single-operand inverting `and_inv` | |
 | `mux` | `~(c & ~t) & ~(~c & ~f)` per bit | `c` is replicated to the width |
-| `add` / `sub` | adder network | Architecture (ripple-carry, Kogge-Stone, Brent-Kung, Sklansky) is a **pass option**, recorded as a debug/optimization attribute on the cone. |
-| `neg` | `~x + 1` | |
-| `mul` | array or Booth/Wallace/Dadda tree | Architecture is a pass option. Large multipliers may instead stay word-level and map to a `netlist` macro. |
-| `divu` / `divs` / `modu` / `mods` | restoring array | **Refinement:** `comb` leaves division by zero undefined, and the lowering fixes it to all-ones. This is legal (it refines undefined to defined) and must be documented in the pass. |
-| `shl` / `shru` / `shrs` | log-depth barrel shifter | An amount ≥ width gives 0 (or the sign) explicitly. |
-| `icmp` | subtractor or comparator trees | Signed predicates flip the MSB comparison. |
+| `add` / `sub` | adder network on `i1` nodes; `a - b` is `a + ~b + 1` | The architecture is a **pass option** (`LowerOptions::adder`): ripple-carry or Kogge-Stone. It is not recorded in the IR, because canonicalization merges nodes of different cones. |
+| `neg` | `~x + 1`, with the same adder | |
+| `mul` | array, or a Wallace tree of full adders | The architecture is a pass option (`LowerOptions::multiplier`). Large multipliers may instead stay word-level and map to a `netlist` macro. |
+| `divu` / `divs` / `modu` / `mods` | restoring array | **Refinement:** `comb` leaves division by zero undefined, and the lowering fixes it to all-ones, for the quotient and the remainder. This is legal: it refines undefined to defined. Signed ops divide the magnitudes and then set the sign. |
+| `shl` / `shru` / `shrs` | log-depth barrel shifter: one mux row for each amount bit worth less than the width | Any higher amount bit gives 0 (or the sign). |
+| `icmp` | `eq`: one n-ary node over the XNORs; orders: the borrow of a subtraction | Signed predicates invert both sign bits first. |
 | `any` / `all` / `parity` | `all` and `any` are one n-ary node over the bits; `parity` is a balanced `xor` tree | Splitting n-ary nodes into balanced trees is left to the strict-AIG pass (issue 013), so that one place chooses tree shapes |
 | `concat` / `extract` / `replicate` | kept as they are (routing) | |
 
@@ -350,8 +349,7 @@ register keeps the name of its variable, and names of intermediate values are
 lost.
 
 **What is discarded on purpose:** word-level structure and operator identity
-(`add` versus a hand-built adder), apart from the optional architecture
-attribute.
+(`add` versus a hand-built adder).
 
 **Required analyses:** none. The lowering is local per op.
 

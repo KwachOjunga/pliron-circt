@@ -5,21 +5,30 @@
 //! inputs then go into [`Sim`], running the IR that `v-parser` emits, and
 //! every output must match on every cycle. Both forms of the import are
 //! checked: flattened, and with the hierarchy kept. The flattened form is
-//! checked again after its bitwise `comb` ops are lowered to `synth`.
+//! checked again after its `comb` ops are lowered to `synth`, once with the
+//! smallest networks and once with the fastest.
 //!
 //! Environment:
 //!
 //! - `G1_CYCLES`: cycles per design (default 10000; the CI gate uses 100000).
+//! - `G1_LOWERED_CYCLES`: cycles per design for the lowered IR, from the start
+//!   of the same trace (default 2000). It has many more ops to simulate.
 //! - `G1_SEED`: stimulus seed (default 1).
 //! - `G1_REQUIRE_VERILATOR=1`: fail when Verilator is missing. By default the
 //!   comparisons are skipped, with a message.
 
 use irsim::Sim;
 use irsim::trace::{ReplayError, Summary, replay};
-use pliron::{context::Context, op::verify_op};
+use pliron::{
+    context::Context, linked_list::ContainsLinkedList, op::verify_op, operation::Operation,
+};
 use pliron_circt::{
     hw::ModuleOp,
-    synth::{Flatten, canonicalize_and_inv, lower_comb_bitwise, remove_wires},
+    seq::HLMemOp,
+    synth::{
+        Adder, Flatten, Form, LowerOptions, Multiplier, canonicalize_and_inv, check_form,
+        lower_comb, remove_wires,
+    },
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -104,20 +113,36 @@ fn verilator_trace(design: &str) -> Option<String> {
 enum Ir {
     Flat,
     Hierarchical,
-    /// Flat, with wires removed and bitwise ops lowered to `synth`.
-    Lowered,
+    /// Flat, with wires removed and `comb` lowered to `synth`.
+    Lowered(LowerOptions),
 }
 
-/// Lower everything that can be lowered so far, and simplify the result.
-fn lower(ctx: &mut Context, modules: &[ModuleOp]) {
+const SMALL: LowerOptions = LowerOptions {
+    adder: Adder::RippleCarry,
+    multiplier: Multiplier::Array,
+};
+const FAST: LowerOptions = LowerOptions {
+    adder: Adder::KoggeStone,
+    multiplier: Multiplier::Wallace,
+};
+
+/// Lower everything but memories, and simplify the result.
+fn lower(ctx: &mut Context, modules: &[ModuleOp], options: LowerOptions) {
     for m in modules {
         let body = m.get_body(ctx);
         remove_wires(ctx, body).expect("remove wires");
-        assert!(lower_comb_bitwise(ctx, body).expect("lower") > 0);
+        assert!(lower_comb(ctx, body, options).expect("lower") > 0);
         canonicalize_and_inv(ctx, body, Flatten::Yes).expect("canonicalize");
         verify_op(m, ctx).expect("the lowered module verifies");
-        // No bitwise op is left.
-        assert_eq!(lower_comb_bitwise(ctx, body).expect("lower"), 0);
+        // Only memories keep a design out of synth form (issue 012).
+        let has_memory = body
+            .deref(ctx)
+            .iter(ctx)
+            .any(|op| Operation::is_op::<HLMemOp>(op, ctx));
+        if !has_memory {
+            check_form(ctx, m, Form::Synth).expect("synth form");
+        }
+        assert_eq!(lower_comb(ctx, body, options).expect("lower"), 0);
     }
 }
 
@@ -131,8 +156,8 @@ fn run(design: &str, srcs: &Sources, ir: Ir, trace: &str) -> Result<Summary, Rep
         compile_sources(&mut ctx, &refs, &cfg)
     };
     assert!(!res.has_errors, "{design}: {}", res.render_diagnostics());
-    if ir == Ir::Lowered {
-        lower(&mut ctx, &res.modules);
+    if let Ir::Lowered(options) = ir {
+        lower(&mut ctx, &res.modules, options);
     }
     let top = cfg.top.expect("top in config.toml");
     let mut sim = Sim::new(&ctx, &res.modules, &top).expect("simulable");
@@ -152,7 +177,23 @@ fn gate(design: &str, max_partial: usize, mutation: (&str, &str)) {
     };
     let srcs = sources(design);
     let cycles: usize = env("G1_CYCLES", "10000").parse().expect("G1_CYCLES");
-    for ir in [Ir::Flat, Ir::Hierarchical, Ir::Lowered] {
+    let lowered_cycles: usize = env("G1_LOWERED_CYCLES", "2000")
+        .parse()
+        .expect("G1_LOWERED_CYCLES");
+    for ir in [
+        Ir::Flat,
+        Ir::Hierarchical,
+        Ir::Lowered(SMALL),
+        Ir::Lowered(FAST),
+    ] {
+        // One line for each cycle.
+        let (trace, cycles) = match ir {
+            Ir::Lowered(_) => {
+                let lines: Vec<&str> = trace.lines().take(lowered_cycles).collect();
+                (lines.join("\n"), cycles.min(lowered_cycles))
+            }
+            _ => (trace.clone(), cycles),
+        };
         let s = run(design, &srcs, ir, &trace).unwrap_or_else(|e| panic!("{design} ({ir:?}): {e}"));
         println!("G1 {design} ({ir:?}): {s:?}");
         assert!(s.cycles >= cycles, "{design}: only {} cycles", s.cycles);

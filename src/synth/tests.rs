@@ -353,6 +353,23 @@ fn equal_nodes_are_merged_and_unused_nodes_erased() {
     assert_eq!(count_nodes(&ctx, body), 2);
 }
 
+/// A long unused chain goes in one pass. Going forwards would take one pass
+/// for each node, which is quadratic.
+#[test]
+fn an_unused_chain_is_erased_in_one_pass() {
+    let mut ctx = context();
+    let i1 = int_ty(&ctx, 1);
+    let (_m, body) = module(&mut ctx, "t", vec![i1, i1]);
+    let (a, b) = (arg(&ctx, body, 0), arg(&ctx, body, 1));
+    let mut v = a;
+    for _ in 0..50 {
+        v = and(&mut ctx, body, &[(v, true), (b, false)], i1);
+    }
+    let changes = canonicalization::canonicalize_once(&mut ctx, body, Flatten::Yes).unwrap();
+    assert_eq!(changes, 50);
+    assert_eq!(count_nodes(&ctx, body), 0);
+}
+
 /// The values of the outputs for the given input values.
 fn evaluate(ctx: &Context, body: Ptr<BasicBlock>, inputs: &[APInt]) -> Vec<APInt> {
     fn value(ctx: &Context, v: Value, known: &mut HashMap<Value, APInt>) -> APInt {

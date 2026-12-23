@@ -56,6 +56,15 @@ awint = "0"
 [profile.release]
 overflow-checks = true
 
+# The simulator and the evaluators spend most of their time in these small
+# dependencies. Their overflow checks and debug assertions stay on.
+[profile.dev.package.awint_core]
+opt-level = 3
+[profile.dev.package.awint_ext]
+opt-level = 3
+[profile.dev.package.awint_internals]
+opt-level = 3
+
 # The integration tests build IR from every dialect.
 [[test]]
 name = "comb_tests"
