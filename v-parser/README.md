@@ -67,8 +67,8 @@ module counter(in clk: clock, in rst: reset, in en: i1, out count: i4, out wrap:
   written inline as sized literals, and a value chosen for a source `x` is
   marked `/*x*/`.
 - `reg(clk, next = …)` is `seq.compreg`. `reg(…, reset = r sync|async
-  polarity -> value)` is `seq.firreg`. A memory prints as `memory read-first`,
-  with reads `m[addr] @clk` and writes `m[addr] <= data if enable @clk`.
+  polarity -> value)` is `seq.firreg`. A memory prints as its read-during-write and
+  write-conflict policies, `memory read-first last-wins`, with reads `m[addr] @clk` and writes `m[addr] <= data if enable @clk`.
 - Registers and memories come first, then the logic, then the outputs.
 - It is for reading only. Nothing parses it back, so use the default
   format when another tool reads the IR.

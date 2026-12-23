@@ -199,7 +199,8 @@ validate polarity, latency, collision behavior, or target names. The seq and SV
 verifiers explicitly restrict attribute vocabularies such as:
 
 - `active_high` / `active_low`;
-- `read-first` / `write-first` / `undefined`.
+- `read-first` / `write-first` / `undefined`;
+- `last-wins` / `undefined`.
 
 ### Hardware consequence
 

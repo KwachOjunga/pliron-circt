@@ -110,7 +110,7 @@ my_icg u_gate (.clk_in(clock), .enable(enable), .clk_out(gated));
 ## 6. Memory identity belongs in `seq`
 
 ```text
-%mem = seq.hlmem {read_during_write = "read-first"}
+%mem = seq.hlmem {read_during_write = "read-first", write_conflict = "last-wins"}
   : !seq.mem<256 x i32>
 %data = seq.hlmem_read %clock, %mem, %address : i32
 seq.hlmem_write %clock, %mem, %address, %write_data, %write_enable

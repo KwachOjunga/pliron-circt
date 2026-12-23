@@ -273,13 +273,14 @@ impl<'c> Printer<'c> {
                 )
             }
             "seq.hlmem" => {
-                let policy = Operation::get_op::<HLMemOp>(op, self.ctx)
+                let policies = Operation::get_op::<HLMemOp>(op, self.ctx)
                     .and_then(|m| {
-                        m.get_attr_read_during_write(self.ctx)
-                            .map(|p| String::from(p.clone()))
+                        let read = String::from(m.read_during_write(self.ctx).ok()?);
+                        let write = String::from(m.write_conflict(self.ctx).ok()?);
+                        Some(format!("{read} {write}"))
                     })
                     .unwrap_or_else(|| "?".to_string());
-                format!("memory {policy}")
+                format!("memory {policies}")
             }
             "seq.hlmem_read" => format!("{}[{}] @{}", o[1], o[2], o[0]),
             "hw.wire" => o[0].clone(),

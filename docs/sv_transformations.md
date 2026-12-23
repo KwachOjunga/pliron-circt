@@ -152,6 +152,7 @@ The transformation must preserve:
 - synchronous read latency;
 - write enable timing;
 - `read-first`, `write-first`, or `undefined` collision behavior;
+- `last-wins` or `undefined` behavior of conflicting writes;
 - port count and ordering.
 
 A raw array declaration is not enough to preserve these semantics. The emitter

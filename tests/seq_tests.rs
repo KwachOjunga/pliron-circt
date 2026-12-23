@@ -180,6 +180,26 @@ fn test_seq_rejects_unknown_policy_attributes() {
     module.declare_numbered_outputs(&ctx).unwrap();
 
     assert!(verify_op(&module, &ctx).is_err());
+
+    // The policies of a memory.
+    let memory_ty: TypeHandle = MemoryType::get(&ctx, 4, i8_ty).into();
+    for (read, write, valid) in [
+        ("read-first", "last-wins", true),
+        ("write-first", "undefined", true),
+        ("undefined", "last-wins", true),
+        ("last-wins", "undefined", false),
+        ("read-first", "first-wins", false),
+        ("read-first", "", false),
+    ] {
+        let memory = HLMemOp::new(&mut ctx, memory_ty, read);
+        // `new` chooses the policy that promises nothing.
+        assert_eq!(
+            String::from(memory.write_conflict(&ctx).unwrap()),
+            "undefined"
+        );
+        memory.set_write_conflict(&ctx, write);
+        assert_eq!(verify_op(&memory, &ctx).is_ok(), valid, "{read} {write}");
+    }
 }
 
 // -----------------------------------------------------------------------------

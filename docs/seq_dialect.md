@@ -65,7 +65,7 @@ violations. The following rules are enforced:
 | `seq.compreg` | A `!seq.clock` operand and an input/result type match; the value is a data type | Data used as a clock; mismatched input/result types; registering a clock, reset or memory |
 | `seq.firreg` | A `!seq.clock`, a `!seq.reset`, matching input/reset-value/result data types, `is_async_reset`, and `active_high` or `active_low` polarity. With an asynchronous reset, `reset_value` must be a constant expression | Wrong clock/reset types; mismatched value types; unknown polarity; missing `is_async_reset`; a non-constant asynchronous reset value |
 | `seq.clock_gate` | A `!seq.clock`, an `i1` enable, and a `!seq.clock` result | Data clock; non-boolean enable; non-clock result |
-| `seq.hlmem` | A `!seq.mem` result with positive depth and a data element type, and `read-first`, `write-first`, or `undefined` policy | Any other result type or collision policy; depth 0 |
+| `seq.hlmem` | A `!seq.mem` result with positive depth and a data element type, a `read_during_write` of `read-first`, `write-first` or `undefined`, and a `write_conflict` of `last-wins` or `undefined` | Any other result type; a missing or other policy; depth 0 |
 | `seq.hlmem_read` | A clock, a memory that is the result of a `seq.hlmem`, a signless address of at least `ceil(log2(depth))` bits, and a result matching the memory element type | Non-clock clock; a memory from a port or any other value; a narrow or non-signless address; wrong result element type |
 | `seq.hlmem_write` | A clock, a memory that is the result of a `seq.hlmem`, a signless address of at least `ceil(log2(depth))` bits, data matching the memory element type, and an `i1` enable | Same as `seq.hlmem_read`, plus wrong data type or a non-boolean enable |
 
@@ -353,8 +353,18 @@ macro without changing the IR's address space.
 
 - Operands: none.
 - Result: one memory handle.
-- Attribute: `read_during_write`, normally `"read-first"`, `"write-first"`,
-  or `"undefined"`.
+- Attributes (both required, both semantic):
+  - `read_during_write`: `"read-first"`, `"write-first"` or `"undefined"`. It
+    says what a read gives when its word is written on the same edge.
+  - `write_conflict`: `"last-wins"` or `"undefined"`. It says what is stored
+    when several enabled writes hit one word on the same edge. With
+    `last-wins` it is the data of the last of those `seq.hlmem_write` ops in
+    the block, so **the order of the write ops is part of the meaning** and a
+    pass may not change it. With `undefined`, the bits on which the writes
+    differ are unspecified. `HLMemOp::new` chooses `undefined`.
+- With `write-first`, a read gives the word after all writes of the edge, so
+  it also sees the outcome of a conflict.
+- The contents are unspecified until they are written. There is no reset.
 - The depth must be positive and the element type must be data.
 - **Addresses.** Ports use a signless integer address of at least
   `ceil(log2(depth))` bits (at least 1). A wider address is allowed. An
@@ -406,6 +416,11 @@ end
   - `read-first`: Read returns the old contents of the address prior to write commitment.
   - `write-first`: Read returns the newly written data within the same cycle.
   - `undefined`: Read result is indeterminate on concurrent address collision (used when arbitration guarantees no write collisions).
+
+**Lowering.** `synth::lower_memories` builds the memory out of registers and
+`synth::lower_memory_to_macro` replaces it by an instance of an external module
+(see "Memories" in [synth_dialect.md](synth_dialect.md)). The older lowering to
+`sv` does not implement the policies yet (audit C6 and C10).
 
 ---
 
