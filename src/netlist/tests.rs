@@ -904,7 +904,7 @@ fn other_ops_are_never_in_a_netlist() {
 }
 
 #[test]
-fn words_are_only_where_registers_and_ports_need_them() {
+fn words_are_only_at_ports() {
     // A word port, whose bits a cell reads, and whose result is a word again.
     let word_port = || {
         let mut n = Net::new();
@@ -924,7 +924,7 @@ fn words_are_only_where_registers_and_ports_need_them() {
     append(&n.ctx, n.body, &concat);
     let out = concat.result(&n.ctx);
     n.finish(&[out]);
-    n.assert_only_partial("a net of a netlist must be");
+    n.check(NetlistForm::Mapped).unwrap();
 
     // Logic on words is never a netlist.
     let mut n = word_port();
