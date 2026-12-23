@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use pliron::{
     builtin::{
-        attributes::FPDoubleAttr,
         op_interfaces::SymbolOpInterface,
         types::{IntegerType, Signedness},
     },
@@ -24,7 +23,7 @@ use pliron::{
 use super::{
     attributes::{ActiveLevel, CellClass, ClockEdge, FlopOutput, PinKind},
     cell::CellOp,
-    library::{CellDefOp, LibraryOp},
+    library::{CellDefOp, LibraryOp, area},
     names::InstanceNames,
     tie::TieOp,
 };
@@ -116,12 +115,6 @@ struct Flop {
     /// Which output shows the state.
     output: usize,
     area: f64,
-}
-
-fn area(ctx: &Context, def: &CellDefOp) -> f64 {
-    // A cell without an area is not known to be small.
-    def.get_attr_area(ctx)
-        .map_or(f64::INFINITY, |a| f64::from(FPDoubleAttr::clone(&a)))
 }
 
 /// The flops that only store their input, smallest first.
@@ -491,7 +484,7 @@ fn word_type(ctx: &Context, width: usize) -> TypeHandle {
 
 /// Make each `comb.concat` read bits directly, not through another one: words
 /// feed only ports, registers and instances.
-fn flatten_concats(ctx: &mut Context, module: &ModuleOp) {
+pub(super) fn flatten_concats(ctx: &mut Context, module: &ModuleOp) {
     let is_concat = |ctx: &Context, op| Operation::is_op::<ConcatOp>(op, ctx);
     let body = module.get_body(ctx).deref(ctx);
     let concats: Vec<Ptr<Operation>> = body.iter(ctx).filter(|op| is_concat(ctx, *op)).collect();

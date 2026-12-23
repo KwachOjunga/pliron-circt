@@ -36,6 +36,12 @@ use crate::{
     synth::AndInvOp,
 };
 
+/// The area of a cell. One without an area is not known to be small.
+pub(super) fn area(ctx: &Context, def: &CellDefOp) -> f64 {
+    def.get_attr_area(ctx)
+        .map_or(f64::INFINITY, |a| f64::from(FPDoubleAttr::clone(&a)))
+}
+
 /// A library of cells. It is a symbol table, and holds only
 /// `netlist.cell_def`.
 ///
