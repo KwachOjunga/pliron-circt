@@ -10,6 +10,9 @@ pub(crate) mod check;
 pub(crate) mod library;
 pub(crate) mod tie;
 
+#[cfg(test)]
+mod tests;
+
 pub use attributes::*;
 pub use cell::CellOp;
 pub use check::{NetlistForm, check_netlist, is_fully_mapped};
