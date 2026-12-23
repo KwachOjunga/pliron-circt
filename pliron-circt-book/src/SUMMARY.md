@@ -1,0 +1,44 @@
+# Summary
+
+[Introduction](introduction.md)
+
+# Part I: The ideas
+
+- [The big picture: from text to chip](big-picture.md)
+- [Bits, gates and Boolean algebra](bits-and-gates.md)
+- [Combinational logic](combinational.md)
+- [Memory, clocks and resets](sequential.md)
+- [Describing hardware in Verilog](verilog.md)
+- [Compilers, IR and pliron](compilers.md)
+
+# Part II: One design, all the way down
+
+- [Reading Verilog: the importer](importer.md)
+- [Structure: the hw dialect](hw.md)
+- [Logic: the comb dialect](comb.md)
+- [State: the seq dialect](seq.md)
+- [Synthesis: the synth dialect](synth.md)
+- [How hardware does arithmetic](arithmetic.md)
+- [Real cells: Liberty and the netlist dialect](netlist.md)
+- [From netlist to GDSII](physical.md)
+
+# Part III: How do we know it is right?
+
+- [Simulation and gate G1](simulation.md)
+- [Proof and gate G2](equivalence.md)
+
+# Part IV: A processor
+
+- [Inside a RISC-V datapath](processor.md)
+
+# Part V: Practice
+
+- [Run it yourself](hands-on.md)
+- [A map of the code](code-map.md)
+- [What works today, and what comes next](status.md)
+
+# Reference
+
+- [hw types and operations](reference/hw.md)
+- [Glossary](glossary.md)
+- [Bibliography](bibliography.md)

@@ -1,0 +1,18 @@
+[book]
+title = "From Verilog to Silicon with pliron-circt"
+description = "How a hardware compiler works, explained from the first bit, by following one small design through pliron-circt."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/book.css"]
+git-repository-url = "https://github.com/KwachOjunga/pliron-circt"
+
+[output.html.fold]
+enable = false

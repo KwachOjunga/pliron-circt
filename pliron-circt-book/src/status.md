@@ -1,0 +1,39 @@
+# What works today, and what comes next
+
+This is the state in December 2026. The folder
+[`issues/`](https://github.com/KwachOjunga/pliron-circt/tree/main/issues) has the
+current plan.
+
+| Part | State |
+|---|---|
+| Importing Verilog to `hw`, `comb`, `seq` | works, for a defined subset |
+| Simulator and gate G1 | work |
+| Lowering to a strict AIG | works |
+| AIGER files | work, in both directions |
+| Gate G2, proof against the source | works, for all five reference designs |
+| `netlist` dialect and its checks | work |
+| Reading Liberty files | in progress |
+| Mapping with ABC, register mapping, gate G3 | planned next |
+| Place and route, gate G4, GDSII | planned |
+| A technology mapper of our own | planned |
+| Larger designs, several clocks, more of SystemVerilog | planned |
+
+In short: **from Verilog to a proved AND-inverter graph works. From there to a chip
+does not yet.**
+
+## Known limits
+
+- One clock, rising edges only.
+- No latches, no tri-state wires, no `inout` ports.
+- No functions, structs, interfaces or packages in the Verilog.
+- Memories become flip-flops. Ready-made memory blocks are not used yet.
+- The design's timing is not analysed yet. Depth is only an estimate.
+- There is no optimization of the AIG beyond simplifying and merging. That is left to
+  ABC.
+
+## The goal
+
+The first goal is to take the five reference designs to GDSII files that the factory
+could accept: no rule violations, a layout that matches the netlist, timing met at
+every corner, and a proof that the result equals the Verilog. This is the level of a
+shared trial run on an open process, not yet that of a commercial product.

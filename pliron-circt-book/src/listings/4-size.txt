@@ -1,0 +1,3 @@
+AND nodes: 25
+depth: 6
+register bits: 4
