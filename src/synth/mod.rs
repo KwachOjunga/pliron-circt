@@ -7,6 +7,7 @@
 
 pub(crate) mod aiger;
 pub(crate) mod aiger_export;
+pub(crate) mod aiger_import;
 pub(crate) mod bit_blast;
 pub(crate) mod builder;
 pub(crate) mod canonicalization;
@@ -30,6 +31,7 @@ mod tests;
 // Re-exports
 pub use aiger::{Aig, AigLit, AigOutput, AigerError, Latch, LatchInit};
 pub use aiger_export::{InitialState, module_to_aig};
+pub use aiger_import::aig_to_module;
 pub use bit_blast::bit_blast;
 pub use canonicalization::{Flatten, canonicalize_and_inv};
 pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};

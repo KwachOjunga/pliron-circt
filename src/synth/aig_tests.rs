@@ -36,10 +36,10 @@ use crate::{
     test_support::{apint, arg, constant, context, int_ty, module},
 };
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -58,13 +58,13 @@ fn width(ctx: &Context, v: Value) -> u32 {
 
 /// What each value of the network computes, given the bits of the ports,
 /// registers and instances, at most 128 bits wide.
-struct Evaluator<'a> {
-    ctx: &'a Context,
-    known: HashMap<Value, u128>,
+pub(super) struct Evaluator<'a> {
+    pub(super) ctx: &'a Context,
+    pub(super) known: HashMap<Value, u128>,
 }
 
 impl Evaluator<'_> {
-    fn value(&mut self, v: Value) -> u128 {
+    pub(super) fn value(&mut self, v: Value) -> u128 {
         if let Some(x) = self.known.get(&v) {
             return *x;
         }
@@ -135,8 +135,13 @@ fn step(ctx: &Context, body: Ptr<BasicBlock>, seed: u64) -> Vec<u128> {
 }
 
 /// A random module in synth form: words of 1 to 70 bits, all the routing ops,
-/// constants, two registers, one of which feeds back, and an instance.
-fn random_module(ctx: &mut Context, rng: &mut Rng) -> (ModuleOp, Ptr<BasicBlock>) {
+/// constants, two registers, one of which feeds back, and an instance if
+/// `instance` is set.
+pub(super) fn random_module(
+    ctx: &mut Context,
+    rng: &mut Rng,
+    instance: bool,
+) -> (ModuleOp, Ptr<BasicBlock>) {
     const WIDTHS: [u32; 6] = [1, 2, 3, 4, 8, 70];
     let clock = ClockType::get(ctx).into();
     let reset = ResetType::get(ctx).into();
@@ -190,7 +195,7 @@ fn random_module(ctx: &mut Context, rng: &mut Rng) -> (ModuleOp, Ptr<BasicBlock>
                 append(ctx, body, &op);
                 op.result(ctx)
             }
-            3 if i == 12 => {
+            3 if i == 12 && instance => {
                 let name: pliron::identifier::Identifier = "child".try_into().unwrap();
                 let ty = int_ty(ctx, 4);
                 let op =
@@ -238,7 +243,7 @@ fn check_pass(form: Form, pass: impl Fn(&mut Context, Ptr<BasicBlock>) -> usize)
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     for round in 0..100 {
         let mut ctx = context();
-        let (m, body) = random_module(&mut ctx, &mut rng);
+        let (m, body) = random_module(&mut ctx, &mut rng, true);
         let steps = |ctx: &Context| -> Vec<Vec<u128>> {
             (1..12u64)
                 .map(|i| step(ctx, body, i.wrapping_mul(0xA076_1D64_78BD_642F)))
@@ -368,7 +373,7 @@ fn splitting_keeps_words() {
     let mut rng = Rng(7);
     for _ in 0..40 {
         let mut ctx = context();
-        let (m, body) = random_module(&mut ctx, &mut rng);
+        let (m, body) = random_module(&mut ctx, &mut rng, true);
         let nodes: Vec<_> = body.deref(&ctx).iter(&ctx).collect();
         for op in nodes {
             if Operation::is_op::<AndInvOp>(op, &ctx) && rng.below(2) == 0 {
