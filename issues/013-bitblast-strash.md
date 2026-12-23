@@ -11,14 +11,14 @@ The mapping and AIGER-export contract requires strict-AIG form.
 
 ## Scope
 
-- [ ] Bit-blast multi-bit `and_inv`.
-- [ ] Decompose n-ary nodes into 2-input nodes.
-- [ ] Structural hashing; constant propagation.
+- [x] Bit-blast multi-bit `and_inv`.
+- [x] Decompose n-ary nodes into 2-input nodes.
+- [x] Structural hashing; constant propagation.
 
 ## Acceptance criteria
 
-- [ ] The passes are idempotent.
-- [ ] `verify_op` is clean after each pass.
+- [x] The passes are idempotent.
+- [x] `verify_op` is clean after each pass.
 
 ## What this unlocks
 

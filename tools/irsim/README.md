@@ -63,9 +63,9 @@ For each reference design R1–R5:
 2. `v-parser` imports the RTL, both flattened and with the hierarchy kept.
 3. `irsim` replays the inputs on the emitted IR. Every output must match on
    every cycle.
-4. The memories and `comb` ops of the flattened IR are lowered to `synth`,
-   once with the smallest networks and once with the fastest, and step 3 is
-   repeated on the start of the trace.
+4. The memories and `comb` ops of the flattened IR are lowered to a strict AIG
+   in `synth`, once with the smallest networks and once with the fastest, and
+   step 3 is repeated on the start of the trace.
 5. One small change is made to the RTL, and the gate must detect it. This
    shows that the comparison can fail.
 

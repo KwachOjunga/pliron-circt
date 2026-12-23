@@ -9,7 +9,8 @@ Status: **partly implemented**, in `src/synth/` (feature `synth`).
 | Form checks | implemented (`check_form`, `is_synth_form`, `is_bit_blasted`, `is_strict_aig`) |
 | Lowering of `comb` | implemented (`lower_comb`, `lower_comb_bitwise`, `remove_wires`) |
 | Memories | implemented as registers (`lower_memories`); a stub for macros (`lower_memory_to_macro`) |
-| Bit-blasting, AIGER | not yet (issues 013 and 015) |
+| Bit-blasting and the strict AIG | implemented (`bit_blast`, `split_and_inv`, `lower_to_strict_aig`) |
+| AIGER | not yet (issue 015) |
 | `synth.maj_inv`, `synth.choice` | not yet (phase 2) |
 
 The rest of this document is the contract that the remaining parts must meet.
@@ -354,6 +355,38 @@ Each form is a property checked by a function (`is_synth_form`, and so on).
 `check_form` gives the reason a module is not in a form.
 Passes declare which form they require and which they produce.
 
+### From `synth` form to a strict AIG
+
+`lower_to_strict_aig` runs these passes in order:
+
+| Pass | Requires | Establishes |
+|---|---|---|
+| `bit_blast` | `synth` form | bit-blasted form |
+| `canonicalize_and_inv` with `Flatten::Yes` | | each AND as wide as it can be, so that the next pass is free to choose its tree |
+| `split_and_inv` | | at most two operands for each node |
+| `canonicalize_and_inv` with `Flatten::No` | | no duplicate nodes, no constant operands |
+
+Unused routing ops and constants are then erased.
+
+- **Bits.** Node bit `k` reads bit `k` of each operand. Routing ops and
+  constants are followed to the bit they select, so a constant that reaches a
+  node through a `concat` is propagated too. Ports, registers and instances
+  keep their words: one `extract` takes each bit that is used, and one `concat`
+  makes each word that one of them is given.
+- **Trees.** `split_and_inv` combines the two operands with the fewest nodes
+  before them first. This gives the least depth for that node, and a late
+  operand is used near the root. The tree shapes are the only choice made
+  here; balancing across nodes is left to later optimization.
+- **Idempotence.** Each pass leaves a block that already has its result
+  unchanged. `lower_to_strict_aig` only canonicalizes a strict AIG, so trees
+  that another pass chose are kept.
+- **What is lost:** which nodes came from one word. Locations and attributes are
+  copied to every bit.
+
+The order of ops in the block does not matter, because an `hw.module` body is
+a graph. Constants are not propagated through registers, since that is a
+sequential optimization that depends on the reset state.
+
 ## Lowering
 
 ### Into `synth`, from `comb`
@@ -369,7 +402,7 @@ Passes declare which form they require and which they produce.
 | `divu` / `divs` / `modu` / `mods` | restoring array | **Refinement:** `comb` leaves division by zero undefined, and the lowering fixes it to all-ones, for the quotient and the remainder. This is legal: it refines undefined to defined. Signed ops divide the magnitudes and then set the sign. |
 | `shl` / `shru` / `shrs` | log-depth barrel shifter: one mux row for each amount bit worth less than the width | Any higher amount bit gives 0 (or the sign). |
 | `icmp` | `eq`: one n-ary node over the XNORs; orders: the borrow of a subtraction | Signed predicates invert both sign bits first. |
-| `any` / `all` / `parity` | `all` and `any` are one n-ary node over the bits; `parity` is a balanced `xor` tree | Splitting n-ary nodes into balanced trees is left to the strict-AIG pass (issue 013), so that one place chooses tree shapes |
+| `any` / `all` / `parity` | `all` and `any` are one n-ary node over the bits; `parity` is a balanced `xor` tree | Splitting n-ary nodes into balanced trees is left to `split_and_inv`, so that one place chooses tree shapes |
 | `concat` / `extract` / `replicate` | kept as they are (routing) | |
 
 **What is preserved:** the Boolean function of every output and register

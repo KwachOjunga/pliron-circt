@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `synth::lower_to_strict_aig` takes a block from synth form to a strict AIG:
+    single-bit nodes with at most two operands, without duplicates or constant
+    operands. Its parts `bit_blast` and `split_and_inv` are public too.
   - `synth::lower_memories` builds `seq.hlmem` out of registers, and implements
     both of its policies. `synth::lower_memory_to_macro` replaces a memory by
     an instance of an external module, as a stub for SRAM macros.
