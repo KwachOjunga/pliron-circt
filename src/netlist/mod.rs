@@ -5,10 +5,14 @@
 //! See `docs/netlist_dialect.md`.
 
 pub(crate) mod attributes;
+pub(crate) mod cell;
 pub(crate) mod library;
+pub(crate) mod tie;
 
 pub use attributes::*;
+pub use cell::CellOp;
 pub use library::{CellDefOp, LibraryOp, YieldOp};
+pub use tie::TieOp;
 
 use pliron::{context::Context, op::Op};
 
@@ -17,4 +21,6 @@ pub fn register(ctx: &mut Context) {
     LibraryOp::register(ctx);
     CellDefOp::register(ctx);
     YieldOp::register(ctx);
+    CellOp::register(ctx);
+    TieOp::register(ctx);
 }
