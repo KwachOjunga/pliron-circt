@@ -6,11 +6,13 @@
 
 pub(crate) mod attributes;
 pub(crate) mod cell;
+pub(crate) mod check;
 pub(crate) mod library;
 pub(crate) mod tie;
 
 pub use attributes::*;
 pub use cell::CellOp;
+pub use check::{NetlistForm, check_netlist, is_fully_mapped};
 pub use library::{CellDefOp, LibraryOp, YieldOp};
 pub use tie::TieOp;
 
