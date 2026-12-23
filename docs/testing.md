@@ -12,6 +12,7 @@ What checks exist, what each one catches, and how to run it locally.
 | **Gate G2** | An import or a lowering that changes the function: ABC proves the strict AIG of R1–R5 equal to the source as Yosys reads it, for every state and input | `REQUIRE_TOOLS=1 cargo test -p irsim --test g2` (after `make tools`) | When touching `v-parser` or `synth`; in CI |
 | **Gate G3** | A mapping, or a written netlist, that changes the function: the Verilog netlist of R1–R5, which Yosys reads with the cell models of sky130, is proved equal to the source, for every state and input. The other half is Mapping, below | `REQUIRE_TOOLS=1 cargo test -p irsim --test g3` (after `make tools`) | When touching `src/netlist/` or `flow/sky130_primitives.v`; in CI |
 | Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
+| Physical-design image | A missing or broken tool for place and route or signoff | `make flow-pull`, then `make flow-doctor` | When changing `flow/`; in CI |
 | AIGER files | A file that ABC or Yosys reads differently: R1–R5 are exported, optimized by ABC, imported again and proved equivalent | `REQUIRE_TOOLS=1 cargo test -p irsim --test aiger` (after `make tools`) | When touching `synth`; in CI |
 | Liberty files | A cell function read wrongly: all 428 cells of `sky130_fd_sc_hd`, in three corners, against an independent evaluation of their `function` strings | `REQUIRE_TOOLS=1 cargo test -p irsim --test liberty` (after `make tools`) | When touching `src/netlist/liberty/`; in CI |
 | Mapping | A wrong cell or pin, a wrong reset, or a cell that must not be used: R1–R5 become fully mapped netlists: logic by ABC, registers, constants, and buffers for a fanout of at most 16. With each cell replaced by its function, they are proved equal to the module before mapping. The Verilog netlist passes the lint of Verilator with the models of sky130, and one with a wrong pin does not | `REQUIRE_TOOLS=1 cargo test -p irsim --test map` (after `make tools`) | When touching `src/netlist/abc_bridge/` or another mapping pass in `src/netlist/`, or `verilog.rs` there; in CI |
@@ -50,6 +51,35 @@ make verify-tools
   the Liberty files has a Verilog model.
 
 Linux on x86_64 only.
+
+## Physical-design tools
+
+Place and route, timing and signoff (issue 025 onward) use a container image:
+OpenROAD-flow-scripts, Magic, Netgen, and the `sky130A` PDK with only the
+`sky130_fd_sc_hd` cells. It needs Docker or Podman.
+
+```bash
+make flow-pull
+```
+
+```bash
+make flow-doctor
+```
+
+- **Which image:** its tag is a checksum of the files it is made from (`flow/image.sh
+  name` prints it), so a checkout finds the image that belongs to it. A change that has
+  not reached `main` has no published image.
+- **Where it is built:** `.github/workflows/flow-image.yml` builds and checks it for each
+  change, and publishes it from `main`. `make flow-build` builds it locally, which
+  needs about 15 GB.
+- **What is pinned:** the ORFS and Ubuntu images by digest, and Magic, Netgen and the PDK by
+  checksum, all in `flow/versions.lock`. Packages from Ubuntu are not, so building again
+  can give other versions of those. The published image does not change.
+- **What the doctor proves:** the versions match, timing is met and violated where it
+  should be in three corners, Magic and the KLayout deck of ORFS each accept a good wire
+  and reject one that is too thin, and Netgen does the same for a cell.
+- **No program `sta`:** OpenSTA is reached through `openroad -exit script.tcl`.
+- **KLayout is only its Python module.** Rule decks in Ruby (`.lydrc`) do not run.
 
 ## Fuzzing
 

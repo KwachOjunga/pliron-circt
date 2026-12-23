@@ -58,8 +58,8 @@ provenance). See the follow-up sections of
 **Tools arrive when they are first needed.** Until issue 014 the only external
 tool is Verilator. Issue 014 adds the small verification set (Yosys, ABC,
 `eqy`, the `sky130_fd_sc_hd` cell library). The full place-and-route image
-(about 10 GB, issue 024) is only needed from SDC generation onward, and is
-built in CI. Its draft is parked on branch `toolchain-pin`.
+(issue 024) is only needed from SDC generation onward, and is
+built in CI. See [docs/testing.md](../docs/testing.md).
 
 **Ordering rule.** An issue depends only on lower-numbered issues, so the
 numbers are a valid order to solve them in. Issues whose dependencies are all

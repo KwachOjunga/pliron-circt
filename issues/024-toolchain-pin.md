@@ -11,9 +11,11 @@ From SDC generation onward the flow needs OpenSTA, OpenROAD-flow-scripts, Magic,
 
 ## Scope
 
-- [ ] Rebase `toolchain-pin` onto `main` and re-check that every pin in `flow/versions.lock` still resolves.
-- [ ] In the `flow-image` workflow, free runner disk space before building (the default runner has about 14 GB free).
-- [ ] Slim the image where possible: install only `sky130A` and the `sky130_fd_sc_hd` library with `ciel`.
+- [x] Rebase `toolchain-pin` onto `main` and re-check that every pin in `flow/versions.lock` still resolves.
+      (The draft was lost, so this was written anew.)
+- [x] In the `flow-image` workflow, free runner disk space before building (the default runner has about 14 GB free).
+- [x] Slim the image where possible: install only `sky130A` and the `sky130_fd_sc_hd` library with `ciel`.
+      (Unpacked from the packages that `ciel` uses, without `ciel` itself.)
 - [ ] Fix whatever `make flow-doctor` reports in CI: KLayout and `sta` availability, platform paths and the version strings each tool prints.
 
 ## Acceptance criteria

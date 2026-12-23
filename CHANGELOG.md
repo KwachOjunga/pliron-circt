@@ -9,6 +9,8 @@
 
 ## Added
 
+  - A container image with the pinned physical-design tools, and `make flow-doctor`,
+    which checks them.
   - Gate G3: the written netlists of R1–R5 are proved equal to their source.
   - `netlist::expand_cells` turns cells back into `synth` logic and registers.
   - `netlist::write_verilog` writes a fully mapped design as a structural Verilog
