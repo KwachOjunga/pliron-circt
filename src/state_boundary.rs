@@ -7,6 +7,8 @@
 //! The default is deliberately "combinational". An op that fails to
 //! implement the interface can only make the check reject a loop that is
 //! really broken by state, never accept a loop that is not (audit H6).
+//! `netlist.cell` is the exception: only its library knows its paths, so it
+//! breaks all of them here, and `netlist::check_netlist` finds its loops.
 //!
 //! Establish which ops break combinational paths.
 

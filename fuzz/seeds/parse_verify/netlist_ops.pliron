@@ -1,0 +1,73 @@
+builtin.module @design 
+{
+  ^block10v1():
+    netlist.library () [] [builtin_sym_name: builtin.identifier lib]: <() -> ()>
+    {
+      ^block1v1():
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier nand2, class: netlist.cell_class Combinational, pins: netlist.pins ["A"(Input,Data), "B"(Input,Data), "Y"(Output,Data), "VPWR"(Inout,Power), "VGND"(Inout,Ground)], area: builtin.double 3.7536]: <() -> ()>
+        {
+          ^block4v1(v6: builtin.integer i1, v7: builtin.integer i1):
+            v8 = synth.and_inv (v6, v7) [] [inverted: builtin.vec [builtin.bool false, builtin.bool false]]: <(builtin.integer i1, builtin.integer i1) -> (builtin.integer i1)>;
+            v9 = synth.and_inv (v8) [] [inverted: builtin.vec [builtin.bool true]]: <(builtin.integer i1) -> (builtin.integer i1)>;
+            netlist.yield (v9) [] []: <(builtin.integer i1) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier bad_nand2, class: netlist.cell_class Combinational, pins: netlist.pins ["A"(Input,Data), "B"(Input,Data), "Y"(Output,Data), "VPWR"(Inout,Power), "VGND"(Inout,Ground)], area: builtin.double 3.7536, dont_use: builtin.bool true]: <() -> ()>
+        {
+          ^block2v1(v0: builtin.integer i1, v1: builtin.integer i1):
+            v2 = synth.and_inv (v0, v1) [] [inverted: builtin.vec [builtin.bool false, builtin.bool false]]: <(builtin.integer i1, builtin.integer i1) -> (builtin.integer i1)>;
+            v3 = synth.and_inv (v2) [] [inverted: builtin.vec [builtin.bool true]]: <(builtin.integer i1) -> (builtin.integer i1)>;
+            netlist.yield (v3) [] []: <(builtin.integer i1) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier conb, class: netlist.cell_class Tie, pins: netlist.pins ["HI"(Output,Data), "LO"(Output,Data)]]: <() -> ()>
+        {
+          ^block5v1():
+            v10 = hw.constant <1: i1> : builtin.integer i1;
+            v11 = hw.constant <0: i1> : builtin.integer i1;
+            netlist.yield (v10, v11) [] []: <(builtin.integer i1, builtin.integer i1) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier bad_conb, class: netlist.cell_class Tie, pins: netlist.pins ["HI"(Output,Data), "LO"(Output,Data)], dont_use: builtin.bool true]: <() -> ()>
+        {
+          ^block3v1():
+            v4 = hw.constant <1: i1> : builtin.integer i1;
+            v5 = hw.constant <0: i1> : builtin.integer i1;
+            netlist.yield (v4, v5) [] []: <(builtin.integer i1, builtin.integer i1) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier dfrbp, class: netlist.cell_class Flop, pins: netlist.pins ["CLK"(Input,Clock), "D"(Input,Data), "RESET_B"(Input,AsyncReset), "Q"(Output,Data), "QN"(Output,Data)], flop: netlist.flop <Rising,clear("RESET_B":Low),preset(),outputs(State, Inverse)>]: <() -> ()>
+        {
+          ^block6v1(v12: builtin.integer i1, v13: builtin.integer i1):
+            netlist.yield (v12) [] []: <(builtin.integer i1) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier buf, class: netlist.cell_class Buffer, pins: netlist.pins ["A"(Input,Data), "X"(Output,Data)]]: <() -> ()>
+        {
+          ^block7v1(v14: builtin.integer i1):
+            netlist.yield (v14) [] []: <(builtin.integer i1) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier clkbuf, class: netlist.cell_class Buffer, pins: netlist.pins ["A"(Input,Clock), "X"(Output,Clock)]]: <() -> ()>
+        {
+          ^block8v1(v15: seq.clock ):
+            netlist.yield (v15) [] []: <(seq.clock ) -> ()>
+        };
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier dlclkp, class: netlist.cell_class ClockGate, pins: netlist.pins ["CLK"(Input,Clock), "GATE"(Input,Data), "GCLK"(Output,Clock)]]: <() -> ()>;
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier dlxtp, class: netlist.cell_class Latch, pins: netlist.pins ["GATE"(Input,Clock), "D"(Input,Data), "Q"(Output,Data)]]: <() -> ()>;
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier ram, class: netlist.cell_class Macro, pins: netlist.pins ["CK"(Input,Clock), "A"(Input,Data), "Q"(Output,Data)]]: <() -> ()>;
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier pad, class: netlist.cell_class Macro, pins: netlist.pins ["PAD"(Inout,Data)]]: <() -> ()>;
+        netlist.cell_def () [] [builtin_sym_name: builtin.identifier fill, class: netlist.cell_class PhysicalOnly, pins: netlist.pins ["VPWR"(Inout,Power), "VGND"(Inout,Ground)]]: <() -> ()>
+    };
+    hw.module @top [builtin_sym_name: builtin.identifier top, module_type: builtin.type hw.module_type <in(in0:builtin.integer i1, in1:builtin.integer i1, in2:seq.clock , in3:seq.reset ),out(out0:builtin.integer i1, out1:builtin.integer i1)>] 
+    {
+      ^block9v1(in0_v16: builtin.integer i1, in1_v17: builtin.integer i1, in2_v18: seq.clock , in3_v19: seq.reset ) !0:
+        v20 = netlist.cell (in2_v18) [] [cell: netlist.cell_ref @lib::@clkbuf, instance: builtin.string "u_clkbuf"]: <(seq.clock ) -> (seq.clock )>;
+        v21 = netlist.cell (v20, in1_v17) [] [cell: netlist.cell_ref @lib::@dlclkp, instance: builtin.string "u_gate"]: <(seq.clock , builtin.integer i1) -> (seq.clock )>;
+        v22 = netlist.cell (in0_v16, in1_v17) [] [cell: netlist.cell_ref @lib::@nand2, instance: builtin.string "u_nand"]: <(builtin.integer i1, builtin.integer i1) -> (builtin.integer i1)>;
+        v23, v24 = netlist.cell (v21, v22, in3_v19) [] [cell: netlist.cell_ref @lib::@dfrbp, instance: builtin.string "u_reg"]: <(seq.clock , builtin.integer i1, seq.reset ) -> (builtin.integer i1, builtin.integer i1)>;
+        v25 = netlist.cell (v20, v24) [] [cell: netlist.cell_ref @lib::@dlxtp, instance: builtin.string "u_latch"]: <(seq.clock , builtin.integer i1) -> (builtin.integer i1)>;
+        v26 = netlist.cell (v20, v25) [] [cell: netlist.cell_ref @lib::@ram, instance: builtin.string "u_ram"]: <(seq.clock , builtin.integer i1) -> (builtin.integer i1)>;
+        v27 = netlist.cell (v26) [] [cell: netlist.cell_ref @lib::@buf, instance: builtin.string "u_buf"]: <(builtin.integer i1) -> (builtin.integer i1)>;
+        netlist.cell () [] [cell: netlist.cell_ref @lib::@fill, instance: builtin.string "u_fill"]: <() -> ()>;
+        v28 = netlist.tie () [] [tie_value: builtin.bool true, tie_cell: netlist.cell_ref @lib::@conb, tie_instance: builtin.string "tie"]: <() -> (builtin.integer i1)>;
+        hw.output (v27, v28) [] []: <(builtin.integer i1, builtin.integer i1) -> ()>
+    }
+}
+
+outlined_attributes:
+!0 = [builtin_given_names = builtin.given_names [in0, in1, in2, in3]]

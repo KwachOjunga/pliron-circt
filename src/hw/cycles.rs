@@ -46,12 +46,13 @@ fn combinational_deps(
     ctx: &Context,
     body: Ptr<BasicBlock>,
     op: Ptr<Operation>,
+    breaks_path: &dyn Fn(Ptr<Operation>, usize) -> bool,
 ) -> Vec<Ptr<Operation>> {
     let operands: Vec<_> = op.deref(ctx).operands().collect();
     operands
         .into_iter()
         .enumerate()
-        .filter(|&(index, _)| !breaks_path(ctx, op, index))
+        .filter(|&(index, _)| !breaks_path(op, index))
         .filter_map(|(_, value)| value.defining_op())
         .filter(|def| def.deref(ctx).get_parent_block() == Some(body))
         .collect()
@@ -85,6 +86,17 @@ fn describe_cycle(ctx: &Context, cycle: &[Ptr<Operation>]) -> String {
 /// The search is an iterative depth-first search with an explicit stack, so
 /// long chains cannot overflow the call stack.
 pub fn check_comb_cycles(ctx: &Context, body: Ptr<BasicBlock>) -> Result<()> {
+    check_comb_cycles_with(ctx, body, &|op, index| breaks_path(ctx, op, index))
+}
+
+/// [`check_comb_cycles`], where the caller says whether the path through
+/// operand `index` of an op stops there. For ops whose paths depend on more than
+/// the op itself.
+pub(crate) fn check_comb_cycles_with(
+    ctx: &Context,
+    body: Ptr<BasicBlock>,
+    breaks_path: &dyn Fn(Ptr<Operation>, usize) -> bool,
+) -> Result<()> {
     let ops: Vec<Ptr<Operation>> = body.deref(ctx).iter(ctx).collect();
     let mut mark: HashMap<Ptr<Operation>, Mark> = HashMap::with_capacity(ops.len());
 
@@ -94,7 +106,7 @@ pub fn check_comb_cycles(ctx: &Context, body: Ptr<BasicBlock>) -> Result<()> {
         }
         // Each frame is an op and its remaining combinational dependencies.
         let mut stack: Vec<(Ptr<Operation>, Vec<Ptr<Operation>>)> =
-            vec![(root, combinational_deps(ctx, body, root))];
+            vec![(root, combinational_deps(ctx, body, root, breaks_path))];
         mark.insert(root, Mark::OnPath);
 
         while let Some((node, deps)) = stack.last_mut() {
@@ -123,7 +135,7 @@ pub fn check_comb_cycles(ctx: &Context, body: Ptr<BasicBlock>) -> Result<()> {
                 }
                 None => {
                     mark.insert(dep, Mark::OnPath);
-                    let deps = combinational_deps(ctx, body, dep);
+                    let deps = combinational_deps(ctx, body, dep, breaks_path);
                     stack.push((dep, deps));
                 }
             }

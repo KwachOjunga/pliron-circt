@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: [ "", "hw", "comb", "seq", "sv", "synth" ]
+        features: [ "", "hw", "comb", "seq", "sv", "synth", "netlist" ]
     name: features (${{ matrix.features || 'none' }})
     steps:
     - uses: actions/checkout@v4

@@ -4,6 +4,8 @@
 pub mod comb;
 #[cfg(feature = "hw")]
 pub mod hw;
+#[cfg(feature = "netlist")]
+pub mod netlist;
 #[cfg(feature = "seq")]
 pub mod seq;
 #[cfg(feature = "sv")]
@@ -66,6 +68,12 @@ pub fn register_synth(ctx: &mut Context) {
     synth::register(ctx);
 }
 
+/// Register the `netlist` dialect in [Context].
+#[cfg(feature = "netlist")]
+pub fn register_netlist(ctx: &mut Context) {
+    netlist::register(ctx);
+}
+
 /// Register every hardware dialect enabled by this build's features.
 pub fn register_all(ctx: &mut Context) {
     #[cfg(feature = "hw")]
@@ -78,5 +86,7 @@ pub fn register_all(ctx: &mut Context) {
     sv::register(ctx);
     #[cfg(feature = "synth")]
     synth::register(ctx);
+    #[cfg(feature = "netlist")]
+    netlist::register(ctx);
     let _ = ctx;
 }
