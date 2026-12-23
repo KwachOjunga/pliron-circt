@@ -11,13 +11,13 @@ AIGER is the interchange format for ABC and for equivalence checkers.
 
 ## Scope
 
-- [ ] Binary AIGER writer and reader, with latches and initial values.
-- [ ] Map registers to latches with their reset folded into the next-state function (for checking only).
+- [x] Binary AIGER writer and reader, with latches and initial values.
+- [x] Map registers to latches with their reset folded into the next-state function (for checking only).
 
 ## Acceptance criteria
 
-- [ ] A round trip gives the same structure.
-- [ ] ABC reads the output.
+- [x] A round trip gives the same structure.
+- [x] ABC reads the output.
 
 ## What this unlocks
 

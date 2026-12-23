@@ -10,7 +10,7 @@ Status: **partly implemented**, in `src/synth/` (feature `synth`).
 | Lowering of `comb` | implemented (`lower_comb`, `lower_comb_bitwise`, `remove_wires`) |
 | Memories | implemented as registers (`lower_memories`); a stub for macros (`lower_memory_to_macro`) |
 | Bit-blasting and the strict AIG | implemented (`bit_blast`, `split_and_inv`, `lower_to_strict_aig`) |
-| AIGER | not yet (issue 015) |
+| AIGER | implemented (`Aig`, `module_to_aig`, `aig_to_module`) |
 | `synth.maj_inv`, `synth.choice` | not yet (phase 2) |
 
 The rest of this document is the contract that the remaining parts must meet.
@@ -429,11 +429,61 @@ lost.
 
 - **To `netlist`:** technology mapping. See
   [plans/technology_mapping_workplan.md](plans/technology_mapping_workplan.md).
-- **To AIGER** (interchange): strict AIG form; registers become AIGER latches
-  with an initial value, and the reset logic is folded into the next-state
-  function. *This loses reset style* (sync versus async), which is why AIGER is
-  used only for equivalence checking and as an oracle for external tools. It is
-  never the main path to `netlist`.
+- **To AIGER** (interchange): strict AIG form; registers become AIGER latches,
+  and the reset logic is folded into the next-state function. *This loses reset
+  style* (sync versus async), which is why AIGER is used only for equivalence
+  checking and as an oracle for external tools. It is never the main path to
+  `netlist`. See "AIGER" below.
+
+### AIGER
+
+`Aig` is a graph as plain data, which `Aig::write` and `Aig::read` convert to and
+from the binary format. `module_to_aig` and `aig_to_module` convert it to and
+from a module.
+
+```text
+hw.module (strict AIG) ──module_to_aig──► Aig ──write──► file ──► ABC, Yosys
+                       ◄──aig_to_module──     ◄──read───
+```
+
+| Module | AIGER |
+|---|---|
+| bit `k` of a port or register `a` | an input, output or latch named `a[k]`, or `a` if it is the only bit |
+| `and_inv` with two operands | an AND |
+| `and_inv` with one operand | an inversion on the edges that leave it |
+| `seq.compreg` | latches |
+| `seq.firreg` | latches, where the next state is the reset value while the reset is active |
+| the clock | implicit, so its port is not an input |
+
+**What is preserved:** the function of every output and next state, the order and
+names of ports and registers, and the graph itself: each AND is one node, and a
+round trip through a file and a module gives the same graph.
+
+**What is lost:** the reset style, clock names, source locations, and the
+difference between a reset port and an `i1`. A module that is read back has a
+`seq.compreg` for each register, on a port `clock`. Characters of a name that an
+identifier cannot have become `_`.
+
+**What is an error, because AIGER cannot express it:** an instance (flatten it
+first), a clock output, and registers on two clocks. Taking two clock domains for
+one could prove something false.
+
+**Initial values.** A register in the IR has none (decision D4 in
+[frontend_subset.md](frontend_subset.md)), so its latch starts *unknown*. With
+`InitialState::Reset`, a register with a reset starts at its reset value instead,
+for a check that begins after the reset. In the other direction, a latch that
+starts at 0 or 1 is an error, because the IR cannot say so.
+
+**Unsupported parts of the format:** the ASCII variant, and the bad states,
+constraints, justice properties and fairness constraints of version 1.9.
+
+**For checks against other tools:**
+- ABC's `cec` matches registers *by name*, and compares their next states. A
+  register without a name, such as a word of a memory, is matched only if both
+  files have the same order.
+- Yosys writes the clock as an input, and reorders latches.
+  `formalff -clk2ff; delete -port w:clock` removes the clock. A latch that is
+  also an output gets both names, in either order, with a space between them.
 
 ## Formal semantics and equivalence
 

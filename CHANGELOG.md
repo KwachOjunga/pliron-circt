@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `synth::Aig` reads and writes binary AIGER, the format of ABC and of
+    equivalence checkers. `synth::module_to_aig` exports a strict AIG, with
+    resets folded into the next state, and `synth::aig_to_module` imports one.
   - `synth::lower_to_strict_aig` takes a block from synth form to a strict AIG:
     single-bit nodes with at most two operands, without duplicates or constant
     operands. Its parts `bit_blast` and `split_and_inv` are public too.
