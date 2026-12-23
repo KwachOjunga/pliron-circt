@@ -938,6 +938,19 @@ fn words_are_only_where_registers_and_ports_need_them() {
 }
 
 #[test]
+fn a_cell_can_be_marked_as_not_to_use() {
+    let mut n = Net::new();
+    let a = n.arg(0);
+    let y = n.cell("buf", "u0", &[a]).results(&n.ctx)[0];
+    n.finish(&[y]);
+    n.check(NetlistForm::Mapped).unwrap();
+    n.library.mark_dont_use(&n.ctx, "buf").unwrap();
+    n.assert_only_partial("not to use cell");
+    let error = n.library.mark_dont_use(&n.ctx, "bfu").unwrap_err();
+    assert_contains(&error.disp(&n.ctx).to_string(), "has no cell 'bfu'");
+}
+
+#[test]
 fn instance_names_are_unique_in_a_module() {
     // Cells, ties and instances of modules share the names.
     let cell = |n: &mut Net| {
