@@ -5,7 +5,7 @@
 //! inputs then go into [`Sim`], running the IR that `v-parser` emits, and
 //! every output must match on every cycle. Both forms of the import are
 //! checked: flattened, and with the hierarchy kept. The flattened form is
-//! checked again after its `comb` ops are lowered to `synth`, once with the
+//! checked again after its memories and `comb` ops are lowered to `synth`, once with the
 //! smallest networks and once with the fastest.
 //!
 //! Environment:
@@ -19,15 +19,12 @@
 
 use irsim::Sim;
 use irsim::trace::{ReplayError, Summary, replay};
-use pliron::{
-    context::Context, linked_list::ContainsLinkedList, op::verify_op, operation::Operation,
-};
+use pliron::{context::Context, op::verify_op};
 use pliron_circt::{
     hw::ModuleOp,
-    seq::HLMemOp,
     synth::{
         Adder, Flatten, Form, LowerOptions, Multiplier, canonicalize_and_inv, check_form,
-        lower_comb, remove_wires,
+        lower_comb, lower_memories, remove_wires,
     },
 };
 use std::path::{Path, PathBuf};
@@ -113,7 +110,8 @@ fn verilator_trace(design: &str) -> Option<String> {
 enum Ir {
     Flat,
     Hierarchical,
-    /// Flat, with wires removed and `comb` lowered to `synth`.
+    /// Flat, with wires removed, memories lowered to registers and `comb`
+    /// lowered to `synth`.
     Lowered(LowerOptions),
 }
 
@@ -126,22 +124,16 @@ const FAST: LowerOptions = LowerOptions {
     multiplier: Multiplier::Wallace,
 };
 
-/// Lower everything but memories, and simplify the result.
+/// Lower everything, and simplify the result.
 fn lower(ctx: &mut Context, modules: &[ModuleOp], options: LowerOptions) {
     for m in modules {
         let body = m.get_body(ctx);
         remove_wires(ctx, body).expect("remove wires");
+        lower_memories(ctx, body).expect("lower memories");
         assert!(lower_comb(ctx, body, options).expect("lower") > 0);
         canonicalize_and_inv(ctx, body, Flatten::Yes).expect("canonicalize");
         verify_op(m, ctx).expect("the lowered module verifies");
-        // Only memories keep a design out of synth form (issue 012).
-        let has_memory = body
-            .deref(ctx)
-            .iter(ctx)
-            .any(|op| Operation::is_op::<HLMemOp>(op, ctx));
-        if !has_memory {
-            check_form(ctx, m, Form::Synth).expect("synth form");
-        }
+        check_form(ctx, m, Form::Synth).expect("synth form");
         assert_eq!(lower_comb(ctx, body, options).expect("lower"), 0);
     }
 }
