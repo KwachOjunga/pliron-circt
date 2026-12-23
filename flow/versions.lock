@@ -1,0 +1,23 @@
+# The external tools, pinned. Read by flow/tools.sh, which is the only parser:
+# one KEY=value on each line, without quotes or expansion.
+#
+# To update a tool, change its version, URL and checksum together, run
+# `make verify-tools`, and correct the *_VERSION strings that it reports.
+
+# Yosys, ABC and eqy, with the solvers that eqy runs.
+# https://github.com/YosysHQ/oss-cad-suite-build/releases
+OSS_CAD_SUITE=2026-12-22
+OSS_CAD_SUITE_URL=https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-22/oss-cad-suite-linux-x64-20261222.tgz
+OSS_CAD_SUITE_SHA256=6a023ae68253755925c649da558f60a2ec11c975f95d70f2430b51f2aae6cf07
+# What the programs in it report. ABC reports only its build date.
+YOSYS_VERSION=0.72+51
+EQY_VERSION=v0.72
+
+# The sky130_fd_sc_hd cells as built by open_pdks, packaged by ciel. The
+# commit is that of open_pdks; the rest of the PDK must use the same one.
+# https://github.com/fossi-foundation/ciel-releases/releases
+OPEN_PDKS_COMMIT=ff08c23db8359afce3f134c454e7930586d0641c
+SKY130_HD_URL=https://github.com/fossi-foundation/ciel-releases/releases/download/sky130-ff08c23db8359afce3f134c454e7930586d0641c/sky130_fd_sc_hd.tar.zst
+SKY130_HD_SHA256=69500f75f639989fb2c01b5fa7347aa5972e80238abb4460a7304fa8de405977
+# The number of cells in each Liberty file.
+SKY130_HD_CELLS=428
