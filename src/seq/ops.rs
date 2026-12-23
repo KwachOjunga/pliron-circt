@@ -395,11 +395,18 @@ impl ClockGateOp {
 /// The result is a `!seq.mem<depth x element_type>` handle. Keeping the
 /// handle abstract allows later lowering to choose an implementation without
 /// changing the memory's addressability or stored value type.
+///
+/// Two attributes say what happens when ports meet at one word on one clock
+/// edge:
+/// - `read_during_write`: a read gets the word from before the edge
+///   (`read-first`) or after it (`write-first`), or it is `undefined`.
+/// - `write_conflict`: of several enabled writes, the last one in the block is
+///   stored (`last-wins`), or the bits on which they differ are `undefined`.
 #[pliron_op(
     name = "seq.hlmem",
     format,
     interfaces = [NRegionsInterface<0>, OneResultInterface, NOpdsInterface<0>],
-    attributes = (read_during_write: StringAttr),
+    attributes = (read_during_write: StringAttr, write_conflict: StringAttr),
 )]
 pub struct HLMemOp;
 
@@ -443,13 +450,25 @@ impl Verify for HLMemOp {
                 "seq.hlmem read_during_write must be read-first, write-first, or undefined"
             );
         }
+        let Some(policy_attr) = self.get_attr_write_conflict(ctx) else {
+            return verify_err!(op.loc(), "seq.hlmem requires write_conflict");
+        };
+        let policy = policy_attr.as_ref();
+        if policy != "last-wins" && policy != "undefined" {
+            return verify_err!(
+                op.loc(),
+                "seq.hlmem write_conflict must be last-wins or undefined"
+            );
+        }
         Ok(())
     }
 }
 
 impl HLMemOp {
     /// Create a memory with a read-during-write policy of `read-first`,
-    /// `write-first`, or `undefined`.
+    /// `write-first`, or `undefined`. Its write-conflict policy is
+    /// `undefined`, until
+    /// [`set_write_conflict`](Self::set_write_conflict) changes it.
     pub fn new(
         ctx: &mut Context,
         memory_ty: TypeHandle,
@@ -465,7 +484,23 @@ impl HLMemOp {
         );
         let memory = HLMemOp { op };
         memory.set_attr_read_during_write(ctx, read_during_write.into());
+        memory.set_write_conflict(ctx, "undefined");
         memory
+    }
+
+    /// Set the write-conflict policy: `last-wins` or `undefined`.
+    pub fn set_write_conflict(&self, ctx: &Context, write_conflict: impl Into<StringAttr>) {
+        self.set_attr_write_conflict(ctx, write_conflict.into());
+    }
+
+    /// Get the write-conflict policy.
+    pub fn write_conflict(&self, ctx: &Context) -> Result<StringAttr> {
+        required_attr(
+            self,
+            ctx,
+            self.get_attr_write_conflict(ctx),
+            "write_conflict",
+        )
     }
 
     /// Get the memory handle.
