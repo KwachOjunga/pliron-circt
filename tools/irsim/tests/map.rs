@@ -9,6 +9,8 @@
 //!   source, and to the same value;
 //! - constants have tie cells, no net but the clock has more than 16 readers, and
 //!   the module counts as fully mapped;
+//! - its Verilog netlist passes the lint of Verilator with the models of the
+//!   cells, and one with a wrong pin does not;
 //! - with each cell replaced by its function, ABC proves the module equal to
 //!   the one before mapping, and finds a cell that was exchanged.
 //!
@@ -48,7 +50,7 @@ use pliron_circt::{
     netlist::{
         Abc, ActiveLevel, CellDefOp, CellOp, CellRefAttr, FlopAttr, LibraryOp, NetlistForm,
         PinKind, TieOp, buffer_fanout, check_netlist, map_registers, map_ties, map_with_abc,
-        read_liberty,
+        read_liberty, write_verilog,
     },
     seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
     synth::{Aig, AndInvOp, InitialState, lower_sync_resets, lower_to_strict_aig, module_to_aig},
@@ -380,6 +382,15 @@ fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) 
         let counted = counts.logic + counts.flops + counts.buffers;
         assert!(cells == counted || cells == counted + 1, "{design}");
         assert_eq!(all::<TieOp>(&ctx, &module).len(), counts.ties, "{design}");
+        if !wrong {
+            let netlist = write_verilog(&ctx, &[module], &[], &[library]).expect("a netlist");
+            check_verilog(
+                &tools,
+                module.get_symbol_name(&ctx).as_ref(),
+                &netlist,
+                &used,
+            );
+        }
         for cell in used.keys() {
             let def = library.cell(&ctx, cell).expect("a cell of the library");
             assert!(!def.is_dont_use(&ctx), "{design}: {cell}");
@@ -406,6 +417,32 @@ fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) 
     assert!(tools.equivalent("source.aig", "mapped.aig"), "{design}");
     tools.write("wrong.aig", &wrong);
     assert!(!tools.equivalent("source.aig", "wrong.aig"), "{design}");
+}
+
+/// Check the text of a netlist: it is only structure, it has the cells of the
+/// module, and Verilator accepts it with their models.
+fn check_verilog(tools: &Tools, top: &str, netlist: &str, cells: &BTreeMap<String, usize>) {
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    let body = netlist.lines().skip_while(|l| *l != ");").skip(1);
+    for line in body.filter(|l| *l != "endmodule") {
+        match line.split_whitespace().next().expect("a word") {
+            "wire" | "assign" => {}
+            cell if cell.starts_with(LIBRARY) => *found.entry(cell.to_string()).or_default() += 1,
+            _ => panic!("{top}: {line}"),
+        }
+    }
+    // The ties are counted apart.
+    found.remove(&format!("{LIBRARY}__conb_1"));
+    assert_eq!(&found, cells, "{top}");
+
+    let models = liberty_files().expect("the library").join("../verilog");
+    let file = tools.dir.join(format!("{top}.v"));
+    let wrong = netlist.replacen("(.A(", "(.Z(", 1);
+    assert_ne!(wrong, netlist, "{top}: no pin to change");
+    std::fs::write(&file, wrong).expect("write the netlist");
+    assert!(tools.lint(top, &models).contains("PINNOTFOUND"), "{top}");
+    std::fs::write(&file, netlist).expect("write the netlist");
+    assert_eq!(tools.lint(top, &models), "", "{top}");
 }
 
 /// Make the first NAND a NOR, which has the same pins.

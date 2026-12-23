@@ -97,7 +97,7 @@ jobs:
       run: cargo test -p irsim --test liberty -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
-    - name: Mapping R1–R5 to sky130_fd_sc_hd with ABC
+    - name: Mapping R1–R5 to sky130_fd_sc_hd, and lint of the netlists
       run: cargo test -p irsim --test map -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
