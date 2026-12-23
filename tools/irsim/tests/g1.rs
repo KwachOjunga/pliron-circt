@@ -17,60 +17,16 @@
 //! - `G1_REQUIRE_VERILATOR=1`: fail when Verilator is missing. By default the
 //!   comparisons are skipped, with a message.
 
+mod common;
+
+use common::{FAST, SMALL, Sources, config, designs, env, lower, sources};
 use irsim::Sim;
 use irsim::trace::{ReplayError, Summary, replay};
-use pliron::{context::Context, op::verify_op};
-use pliron_circt::{
-    hw::ModuleOp,
-    synth::{
-        Adder, Flatten, Form, LowerOptions, Multiplier, canonicalize_and_inv, check_form,
-        lower_comb, lower_memories, lower_to_strict_aig, remove_wires,
-    },
-};
-use std::path::{Path, PathBuf};
+use pliron::context::Context;
+use pliron_circt::synth::LowerOptions;
+use std::path::Path;
 use std::process::Command;
-use v_parser::driver::{compile_sources, compile_sources_hierarchical, parse_design_config};
-use v_parser::link::DesignConfig;
-
-type Sources = Vec<(String, String)>;
-
-fn designs() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../designs")
-}
-
-fn env(name: &str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_string())
-}
-
-fn sources(design: &str) -> Sources {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(designs().join(design).join("rtl"))
-        .expect("rtl directory")
-        .map(|e| e.expect("entry").path())
-        .filter(|p| p.extension().is_some_and(|e| e == "sv"))
-        .collect();
-    files.sort();
-    files
-        .into_iter()
-        .map(|p| {
-            let text = std::fs::read_to_string(&p).expect("read rtl");
-            (p.display().to_string(), text)
-        })
-        .collect()
-}
-
-/// The design's config. R3 and R5 leave some registers unreset in a process
-/// with a synchronous reset, which cannot be imported as a declared reset
-/// (FE412, decision D1). They import with the reset as ordinary logic.
-fn config(design: &str) -> DesignConfig {
-    let text = std::fs::read_to_string(designs().join(design).join("config.toml")).expect("config");
-    let mut c = parse_design_config(&text).expect("valid config");
-    if matches!(design, "R3" | "R5") {
-        c.reset = None;
-        c.reset_async = None;
-        c.reset_active_low = None;
-    }
-    c
-}
+use v_parser::driver::{compile_sources, compile_sources_hierarchical};
 
 /// Verilator's trace of the original RTL, or `None` without Verilator.
 fn verilator_trace(design: &str) -> Option<String> {
@@ -113,32 +69,6 @@ enum Ir {
     /// Flat, with wires removed, memories lowered to registers and `comb`
     /// lowered to a strict AIG in `synth`.
     Lowered(LowerOptions),
-}
-
-const SMALL: LowerOptions = LowerOptions {
-    adder: Adder::RippleCarry,
-    multiplier: Multiplier::Array,
-};
-const FAST: LowerOptions = LowerOptions {
-    adder: Adder::KoggeStone,
-    multiplier: Multiplier::Wallace,
-};
-
-/// Lower everything to a strict AIG.
-fn lower(ctx: &mut Context, modules: &[ModuleOp], options: LowerOptions) {
-    for m in modules {
-        let body = m.get_body(ctx);
-        remove_wires(ctx, body).expect("remove wires");
-        lower_memories(ctx, body).expect("lower memories");
-        assert!(lower_comb(ctx, body, options).expect("lower") > 0);
-        canonicalize_and_inv(ctx, body, Flatten::Yes).expect("canonicalize");
-        verify_op(m, ctx).expect("the lowered module verifies");
-        check_form(ctx, m, Form::Synth).expect("synth form");
-        assert_eq!(lower_comb(ctx, body, options).expect("lower"), 0);
-        lower_to_strict_aig(ctx, body).expect("strict AIG");
-        check_form(ctx, m, Form::StrictAig).expect("strict AIG");
-        assert_eq!(lower_to_strict_aig(ctx, body).expect("strict AIG"), 0);
-    }
 }
 
 fn run(design: &str, srcs: &Sources, ir: Ir, trace: &str) -> Result<Summary, ReplayError> {
