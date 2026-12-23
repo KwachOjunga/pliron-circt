@@ -21,3 +21,25 @@ SKY130_HD_URL=https://github.com/fossi-foundation/ciel-releases/releases/downloa
 SKY130_HD_SHA256=69500f75f639989fb2c01b5fa7347aa5972e80238abb4460a7304fa8de405977
 # The number of cells in each Liberty file.
 SKY130_HD_CELLS=428
+
+# The other two parts of sky130A, for the physical-design image: the setup of
+# Magic, Netgen and KLayout, and the transistors.
+PDK_URL=https://github.com/fossi-foundation/ciel-releases/releases/download/sky130-ff08c23db8359afce3f134c454e7930586d0641c
+PDK_COMMON_SHA256=7f7e8dcbb7b98ab15a5f9ed0acd3bd3f933f1925171724a9af25b18a1cd6f457
+SKY130_PR_SHA256=a6bdab2e6ff8f8eeb818898b2b4841d9d53fa3dfef6dd2548380ae32f344eb4f
+
+# The physical-design image (flow/Containerfile). OpenROAD-flow-scripts, with
+# OpenROAD, KLayout as a Python module, and its own Yosys. The tag is
+# 26Q4-839-gdf44b09f7.
+# https://hub.docker.com/r/openroad/orfs/tags
+ORFS_IMAGE=docker.io/openroad/orfs@sha256:f1959c5cebf6d9450da452d06caf2731fea2e6cce373f30551212ecf06a43e11
+OPENROAD_VERSION=26Q4-4490-g51b519df38
+KLAYOUT_VERSION=0.30.14
+# Magic and Netgen are built on the Ubuntu 26.04 that the ORFS image also uses.
+BASE_IMAGE=docker.io/library/ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+MAGIC_VERSION=8.3.719
+MAGIC_COMMIT=af1bf1858841dbbd9f3efdda425653b07c3bf19b
+MAGIC_SHA256=4cae0e62c108c60297c04d55e9dbe6af9bada95d159d91912daae493bd4fc7d5
+NETGEN_VERSION=1.5.337
+NETGEN_COMMIT=90b2844bb89e0a6c0a285d8763323dbbc3cb478d
+NETGEN_SHA256=c7545c22275886a9e23122f859c4f5d6d1e9bdcd62bfd3e0167173d173d265e7
