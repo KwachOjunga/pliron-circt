@@ -87,7 +87,8 @@ pub fn is_strict_aig(ctx: &Context, module: &ModuleOp) -> bool {
     check_form(ctx, module, Form::StrictAig).is_ok()
 }
 
-fn is_allowed_type(ctx: &Context, ty: TypeHandle) -> bool {
+/// Whether values of type `ty` can occur in [`Form::Synth`].
+pub(crate) fn is_allowed_type(ctx: &Context, ty: TypeHandle) -> bool {
     let ty = ty.deref(ctx);
     ty.downcast_ref::<IntegerType>()
         .is_some_and(|t| t.signedness() == Signedness::Signless && t.width() > 0)
@@ -152,7 +153,12 @@ pub(super) fn is_word_source(ctx: &Context, body: Ptr<BasicBlock>, v: Value) -> 
     }
 }
 
-fn check_bit_blasted(ctx: &Context, body: Ptr<BasicBlock>, op: Ptr<Operation>) -> Result<()> {
+/// Fail unless `op` in `body` uses words only as [`Form::BitBlasted`] allows.
+pub(crate) fn check_bit_blasted(
+    ctx: &Context,
+    body: Ptr<BasicBlock>,
+    op: Ptr<Operation>,
+) -> Result<()> {
     let op_ref = op.deref(ctx);
     if let Some(node) = Operation::get_op::<AndInvOp>(op, ctx) {
         let ty = node.result(ctx).get_type(ctx);

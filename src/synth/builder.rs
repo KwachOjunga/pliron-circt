@@ -27,7 +27,7 @@ pub(super) fn literals(values: &[Value], inverted: bool) -> Vec<Literal> {
 }
 
 /// An `i32` attribute, for a bit position or a count.
-pub(super) fn index_attr(ctx: &Context, value: u32) -> IntegerAttr {
+pub(crate) fn index_attr(ctx: &Context, value: u32) -> IntegerAttr {
     let ty = IntegerType::get(ctx, u32::BITS, Signedness::Signless);
     IntegerAttr::new(ty, APInt::from_u32(value, bw(u32::BITS as usize)))
 }
