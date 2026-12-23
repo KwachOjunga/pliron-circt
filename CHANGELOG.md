@@ -9,6 +9,12 @@
 
 ## Added
 
+  - `netlist::map_with_abc` replaces the combinational logic of a strict AIG by
+    cells that ABC chooses. Registers stay as they are.
+    `LibraryOp::mark_dont_use` excludes a cell, and
+    `flow/sky130_fd_sc_hd.dont_use` lists the ones to exclude for sky130.
+  - `NetlistForm::Partial` allows words at ports, registers and instances, as the
+    bit-blasted form of `synth` does.
   - `netlist::read_liberty` reads the cells of a Liberty file into a
     `netlist.library`: pins, functions, flops, `area` and `dont_use`. Cells that
     a definition cannot describe, such as tri-state buffers, become black boxes
