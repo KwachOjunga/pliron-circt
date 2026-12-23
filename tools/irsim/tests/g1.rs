@@ -5,8 +5,8 @@
 //! inputs then go into [`Sim`], running the IR that `v-parser` emits, and
 //! every output must match on every cycle. Both forms of the import are
 //! checked: flattened, and with the hierarchy kept. The flattened form is
-//! checked again after its memories and `comb` ops are lowered to `synth`, once with the
-//! smallest networks and once with the fastest.
+//! checked again after its memories and `comb` ops are lowered to a strict AIG
+//! in `synth`, once with the smallest networks and once with the fastest.
 //!
 //! Environment:
 //!
@@ -24,7 +24,7 @@ use pliron_circt::{
     hw::ModuleOp,
     synth::{
         Adder, Flatten, Form, LowerOptions, Multiplier, canonicalize_and_inv, check_form,
-        lower_comb, lower_memories, remove_wires,
+        lower_comb, lower_memories, lower_to_strict_aig, remove_wires,
     },
 };
 use std::path::{Path, PathBuf};
@@ -111,7 +111,7 @@ enum Ir {
     Flat,
     Hierarchical,
     /// Flat, with wires removed, memories lowered to registers and `comb`
-    /// lowered to `synth`.
+    /// lowered to a strict AIG in `synth`.
     Lowered(LowerOptions),
 }
 
@@ -124,7 +124,7 @@ const FAST: LowerOptions = LowerOptions {
     multiplier: Multiplier::Wallace,
 };
 
-/// Lower everything, and simplify the result.
+/// Lower everything to a strict AIG.
 fn lower(ctx: &mut Context, modules: &[ModuleOp], options: LowerOptions) {
     for m in modules {
         let body = m.get_body(ctx);
@@ -135,6 +135,9 @@ fn lower(ctx: &mut Context, modules: &[ModuleOp], options: LowerOptions) {
         verify_op(m, ctx).expect("the lowered module verifies");
         check_form(ctx, m, Form::Synth).expect("synth form");
         assert_eq!(lower_comb(ctx, body, options).expect("lower"), 0);
+        lower_to_strict_aig(ctx, body).expect("strict AIG");
+        check_form(ctx, m, Form::StrictAig).expect("strict AIG");
+        assert_eq!(lower_to_strict_aig(ctx, body).expect("strict AIG"), 0);
     }
 }
 
