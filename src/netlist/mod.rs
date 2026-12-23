@@ -1,0 +1,20 @@
+//! Technology-mapped netlist dialect (`netlist`) for [pliron].
+//!
+//! Instances of the cells of a library, connected by single-bit nets: what is
+//! built, and from which parts. What a cell computes is in its definition.
+//! See `docs/netlist_dialect.md`.
+
+pub(crate) mod attributes;
+pub(crate) mod library;
+
+pub use attributes::*;
+pub use library::{CellDefOp, LibraryOp, YieldOp};
+
+use pliron::{context::Context, op::Op};
+
+/// Register the `netlist` dialect and its ops in [Context].
+pub fn register(ctx: &mut Context) {
+    LibraryOp::register(ctx);
+    CellDefOp::register(ctx);
+    YieldOp::register(ctx);
+}

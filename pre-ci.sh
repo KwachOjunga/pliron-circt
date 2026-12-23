@@ -12,7 +12,7 @@ RUSTFLAGS="-D warnings" cargo tarpaulin --workspace
 
 # Each feature on its own. CI runs these as a separate matrix job.
 if [ -z "$PRE_CI_SKIP_FEATURES" ]; then
-    for features in "" hw comb seq sv synth; do
+    for features in "" hw comb seq sv synth netlist; do
         ci/check-features.sh "$features"
     done
 fi

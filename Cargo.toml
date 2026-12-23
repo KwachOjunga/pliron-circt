@@ -15,7 +15,7 @@ authors = ["Reginald Ojunga"]
 description = "An MLIR-based compiler infrastructure spanning multiple abstraction levels of hardware representation, transformation, and RTL generation"
 
 [features]
-default = ["sv", "hw", "comb", "seq", "synth"]
+default = ["sv", "hw", "comb", "seq", "synth", "netlist"]
 hw = []
 seq = []
 # `comb` folds and canonicalizes through `hw.constant`, and checks cycles in `hw.module`.
@@ -24,6 +24,8 @@ comb = ["hw"]
 sv = ["hw", "seq"]
 # `synth` reuses `comb` routing ops and keeps state in `seq` registers.
 synth = ["comb", "seq"]
+# `netlist` describes what a cell computes with `synth` ops.
+netlist = ["synth"]
 # Exposes internal APIs (`pliron_circt::fuzzing`) to the fuzz targets in
 # `fuzz/`. Not a stable API; see docs/testing.md.
 fuzzing = ["comb"]
