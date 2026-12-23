@@ -23,10 +23,10 @@ use pliron::{
 
 use super::*;
 use crate::{
-    comb::AddOp,
+    comb::{AddOp, ConcatOp, ExtractOp},
     hw::{InstanceOp, ModuleOp, OutputOp},
     seq::{ClockType, CompRegOp, ResetType},
-    synth::AndInvOp,
+    synth::{AndInvOp, builder::index_attr},
     test_support::{arg, constant, context, int_ty, module},
 };
 
@@ -904,17 +904,50 @@ fn other_ops_are_never_in_a_netlist() {
 }
 
 #[test]
-fn nets_are_single_bits() {
-    let mut n = Net::new();
-    constant(&mut n.ctx, n.body, 2, 1);
-    n.finish(&[]);
-    n.assert_invalid("a net of a netlist must be");
-
-    let mut n = Net::new();
+fn words_are_only_where_registers_and_ports_need_them() {
+    // A word port, whose bits a cell reads, and whose result is a word again.
+    let word_port = || {
+        let mut n = Net::new();
+        let i2 = int_ty(&n.ctx, 2);
+        (n.module, n.body) = module(&mut n.ctx, "wide", vec![i2]);
+        n
+    };
+    let mut n = word_port();
+    let (word, i1) = (n.arg(0), int_ty(&n.ctx, 1));
+    let high = index_attr(&n.ctx, 1);
+    let bit = ExtractOp::new(&mut n.ctx, word, high, i1);
+    append(&n.ctx, n.body, &bit);
+    let bit = bit.result(&n.ctx);
+    let y = n.cell("buf", "u0", &[bit]).results(&n.ctx)[0];
     let i2 = int_ty(&n.ctx, 2);
-    (n.module, n.body) = module(&mut n.ctx, "wide", vec![i2]);
-    n.finish(&[]);
-    n.assert_invalid("a net of a netlist must be");
+    let concat = ConcatOp::new(&mut n.ctx, vec![y, bit], i2);
+    append(&n.ctx, n.body, &concat);
+    let out = concat.result(&n.ctx);
+    n.finish(&[out]);
+    n.assert_only_partial("a net of a netlist must be");
+
+    // Logic on words is never a netlist.
+    let mut n = word_port();
+    let (word, i2) = (n.arg(0), int_ty(&n.ctx, 2));
+    let not = AndInvOp::new(&mut n.ctx, &[(word, true)], i2);
+    append(&n.ctx, n.body, &not);
+    let out = not.result(&n.ctx);
+    n.finish(&[out]);
+    let error = n.check(NetlistForm::Partial).unwrap_err();
+    assert_contains(&error, "synth.and_inv on i1");
+}
+
+#[test]
+fn a_cell_can_be_marked_as_not_to_use() {
+    let mut n = Net::new();
+    let a = n.arg(0);
+    let y = n.cell("buf", "u0", &[a]).results(&n.ctx)[0];
+    n.finish(&[y]);
+    n.check(NetlistForm::Mapped).unwrap();
+    n.library.mark_dont_use(&n.ctx, "buf").unwrap();
+    n.assert_only_partial("not to use cell");
+    let error = n.library.mark_dont_use(&n.ctx, "bfu").unwrap_err();
+    assert_contains(&error.disp(&n.ctx).to_string(), "has no cell 'bfu'");
 }
 
 #[test]

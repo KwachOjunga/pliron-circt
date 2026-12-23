@@ -24,21 +24,29 @@ use super::{
     tie::TieOp,
 };
 use crate::{
+    comb::{ConcatOp, ExtractOp},
     hw::{ConstantOp, InstanceOp, ModuleOp, OutputOp, cycles::check_comb_cycles_with},
     seq::{CompRegOp, FirRegOp},
     state_boundary::breaks_path,
-    synth::AndInvOp,
+    synth::{
+        AndInvOp,
+        forms::{check_bit_blasted, is_allowed_type},
+    },
 };
 
-/// How far a module has been mapped to cells. Every net is a single bit.
+/// How far a module has been mapped to cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetlistForm {
     /// Cells, next to `synth.and_inv`, constants and registers that are not
     /// mapped yet. Only for use between mapping passes.
+    ///
+    /// Nets on cells are single bits. Ports, registers and instances may still
+    /// have words, with `comb.extract` and `comb.concat` next to them, as in
+    /// [`Form::BitBlasted`](crate::synth::Form::BitBlasted).
     Partial,
     /// Only cells, ties that have a cell, and instances of other modules. No
-    /// cell is one that the library says not to use. This is what place and
-    /// route takes.
+    /// cell is one that the library says not to use. Every net is a single
+    /// bit. This is what place and route takes.
     Mapped,
 }
 
@@ -107,7 +115,7 @@ impl Checker<'_> {
             for result in op.deref(ctx).results() {
                 self.net(result.get_type(ctx), loc.clone())?;
             }
-            if let Some(name) = self.op(op)?
+            if let Some(name) = self.op(body, op)?
                 && !instances.insert(name.clone())
             {
                 return verify_err!(loc, "there are two instances named '{}'", name);
@@ -118,7 +126,9 @@ impl Checker<'_> {
 
     fn net(&self, ty: TypeHandle, loc: Location) -> Result<()> {
         let kinds = [PinKind::Data, PinKind::Clock, PinKind::AsyncReset];
-        if kinds.iter().any(|k| k.net_type(self.ctx) == ty) {
+        if kinds.iter().any(|k| k.net_type(self.ctx) == ty)
+            || (self.form == NetlistForm::Partial && is_allowed_type(self.ctx, ty))
+        {
             return Ok(());
         }
         verify_err!(
@@ -147,7 +157,7 @@ impl Checker<'_> {
     }
 
     /// Check one op. Returns the name of the instance that it makes.
-    fn op(&self, op: Ptr<Operation>) -> Result<Option<String>> {
+    fn op(&self, body: Ptr<BasicBlock>, op: Ptr<Operation>) -> Result<Option<String>> {
         let ctx = self.ctx;
         let loc = op.deref(ctx).loc();
         if let Some(cell) = Operation::get_op::<CellOp>(op, ctx) {
@@ -166,7 +176,12 @@ impl Checker<'_> {
         if let Some(instance) = Operation::get_op::<InstanceOp>(op, ctx) {
             return Ok(Some(instance.instance_name(ctx)?.into()));
         }
+        if self.form == NetlistForm::Partial {
+            check_bit_blasted(ctx, body, op)?;
+        }
         let unmapped = Operation::is_op::<AndInvOp>(op, ctx)
+            || Operation::is_op::<ConcatOp>(op, ctx)
+            || Operation::is_op::<ExtractOp>(op, ctx)
             || Operation::is_op::<ConstantOp>(op, ctx)
             || Operation::is_op::<CompRegOp>(op, ctx)
             || Operation::is_op::<FirRegOp>(op, ctx);

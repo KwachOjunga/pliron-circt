@@ -11,13 +11,13 @@ The first flow delegates combinational mapping.
 
 ## Scope
 
-- [ ] Cut the registers out as pseudo-inputs and pseudo-outputs.
-- [ ] Run `abc -c "read_lib; strash; dch; map; topo; write_blif"`.
-- [ ] Import the BLIF result as `netlist.cell` ops.
+- [x] Cut the registers out as pseudo-inputs and pseudo-outputs.
+- [x] Run `abc -c "read_lib; strash; dch; map; topo; write_blif"`.
+- [x] Import the BLIF result as `netlist.cell` ops.
 
 ## Acceptance criteria
 
-- [ ] R1–R5 map with no `dont_use` cells.
+- [x] R1–R5 map with no `dont_use` cells.
 
 ## What this unlocks
 

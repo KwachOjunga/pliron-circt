@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use pliron::{
+    arg_err,
     basic_block::BasicBlock,
     builtin::{
         attributes::{BoolAttr, FPDoubleAttr, StringAttr, VecAttr},
@@ -114,6 +115,28 @@ impl LibraryOp {
         let ops = block.deref(ctx).iter(ctx);
         ops.filter_map(|op| Operation::get_op::<CellDefOp>(op, ctx))
             .collect()
+    }
+
+    /// The cell named `name`.
+    pub fn cell(&self, ctx: &Context, name: &str) -> Option<CellDefOp> {
+        let mut cells = self.cells(ctx).into_iter();
+        cells.find(|c| c.get_symbol_name(ctx).as_ref() == name)
+    }
+
+    /// Tell the mapper not to choose the cell named `name`. The Liberty file
+    /// need not say so itself: which cells to avoid is often part of the setup
+    /// of a flow. A name that no cell has is an error, as it may be misspelt.
+    pub fn mark_dont_use(&self, ctx: &Context, name: &str) -> Result<()> {
+        let Some(cell) = self.cell(ctx, name) else {
+            return arg_err!(
+                self.loc(ctx),
+                "library @{} has no cell '{}'",
+                self.get_symbol_name(ctx),
+                name
+            );
+        };
+        cell.set_attr_dont_use(ctx, BoolAttr::new(true));
+        Ok(())
     }
 }
 

@@ -75,10 +75,18 @@ NOT and mixtures of these), as [promised](bits-and-gates.md#where-transistors-co
 The four flip-flops are not in this table, since ABC was only asked about the
 logic.
 
-> **Not built yet.** Calling ABC from pliron-circt and reading its answer back
-> into the `netlist` dialect, and choosing flip-flop cells for the registers. The
-> table above was made by handing the AIGER file to ABC. A mapper of our own is
-> planned for later.
+pliron-circt calls ABC itself and reads the answer back into the `netlist`
+dialect. It cuts out the logic between the registers, so ABC never sees a
+register, a clock or a reset. Then it checks the answer: every cell must be in the
+library, and every pin must exist and be connected. For the five reference designs
+a test puts each cell's function back in place of the cell, and ABC proves
+that the result still equals the design before mapping.
+
+Some cells must not be used even though their function would fit, such as those
+meant for chips with several power supplies. The flow keeps a list of them.
+
+> **Not built yet.** Choosing flip-flop cells for the registers. A mapper of our
+> own is planned for later.
 
 ## The netlist dialect
 

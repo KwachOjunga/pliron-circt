@@ -97,6 +97,10 @@ jobs:
       run: cargo test -p irsim --test liberty -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
+    - name: Mapping R1–R5 to sky130_fd_sc_hd with ABC
+      run: cargo test -p irsim --test map -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
 
   # A proof that the lowered designs equal their source. See
   # tools/irsim/tests/g2.rs.

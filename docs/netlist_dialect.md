@@ -8,7 +8,8 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | `netlist.cell`, `netlist.tie` and their verifiers | implemented (`cell.rs`, `tie.rs`) |
 | Checks of a module: partially and fully mapped | implemented (`check_netlist`, `is_fully_mapped`) |
 | Reading the cells of a Liberty file | implemented (`read_liberty`), see [Reading Liberty](#reading-liberty) |
-| Mapping, the Verilog netlist, expansion to `synth` | not implemented |
+| Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
+| Mapping registers and ties, the Verilog netlist, expansion to `synth` | not implemented |
 | `placement`, `port_bus`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
 The examples below use a short notation. The printed form is the generic one
@@ -298,7 +299,9 @@ its library plus the SDC is a complete input for static timing analysis.
 
 1. **Partially mapped** (`NetlistForm::Partial`): `netlist.cell` mixed with
    leftover `synth.and_inv`, `hw.constant`, `seq.compreg` and `seq.firreg`. This
-   is legal only between mapping passes.
+   is legal only between mapping passes. The nets on cells are single bits, but
+   ports, registers and instances may still have words, with `comb.extract` and
+   `comb.concat` next to them, as in the bit-blasted form of `synth`.
 2. **Fully mapped** (`NetlistForm::Mapped`): only `netlist.cell`, `netlist.tie`
    with a cell, `hw.instance` and ports, and no `dont_use` cells. This is the
    handoff contract.
@@ -394,7 +397,54 @@ The test `tools/irsim/tests/liberty.rs` loads all 428 cells of
 independent evaluation of its string, for every input.
 These files never use `^`, so the unit tests of the reader cover it.
 
+## Mapping with ABC
+
+`map_with_abc(ctx, module, library, abc)` replaces every `synth.and_inv` of a
+strict AIG by cells. [ABC](https://github.com/berkeley-abc/abc) chooses them, and
+runs as a separate program.
+
+```text
+module ──cut──► graph.aig ──ABC──► mapped.blif ──resolve──► netlist.cell
+   │                                                            │
+   └── ports, registers, instances: not changed ────────────────┘
+```
+
+1. **Cut.** The graph ends wherever a node meets something else. A bit that a node
+   reads from a port, a register or an instance is an input of the graph, and a
+   node that anything else reads is an output. ABC therefore sees no register, so
+   clocks and resets cannot be lost. AIGER could not express them.
+2. **Map.** `read_lib; read_aiger; strash; dch; map; topo; write_blif`. The cells
+   that the library marks as `dont_use` are excluded with `-X`.
+3. **Resolve.** Each gate is matched to its `netlist.cell_def` by name, and each net
+   to its pin by name. All of this is checked before the module changes, so on an
+   error it stays as it was.
+
+| Case | Result |
+|---|---|
+| a node that only passes on a net | the net itself, without a buffer |
+| a constant, also one that only ABC finds | a `netlist.tie` without a cell |
+| an output pin that ABC leaves open | a result without uses |
+| a cell that is not in the library, holds state, or is `dont_use` | an error |
+
+**Preserved:** the function of every root, the ports, and the registers with their
+clock and reset. A cell that drives a root has the location of the root.
+**Discarded:** the structure of the AIG, and the locations of the nodes inside it:
+the other cells have the location of the module.
+**Instance names** are `u0`, `u1` and so on, in the order of the BLIF file.
+
+**What the flow must not use** is not in the Liberty files of `sky130_fd_sc_hd`: they
+set `dont_use` on no cell. `flow/sky130_fd_sc_hd.dont_use` lists the probe cells and
+the low-power cells, and `LibraryOp::mark_dont_use` marks them. Without this a mapper
+could take an isolation cell for an ordinary gate.
+
+The test `tools/irsim/tests/map.rs` maps R1–R5, replaces each cell by its
+function, and has ABC prove the result equal to the module before mapping.
+
 ## Known limitations
+
+- `map_with_abc` does not choose drive strengths for the load of a net, and does not
+  limit fanout. ABC's `map` chose no cell with two outputs, such as an adder cell,
+  for R1–R5.
 
 - Single-bit nets only. Buses are recovered at emission.
 - No path is followed through latches and macros, so a loop through a
@@ -410,6 +460,13 @@ These files never use `^`, so the unit tests of the reader cover it.
   (PDN). Power-aware flows (UPF) need explicit supply nets later.
 
 ## Design rationale
+
+- **Why is ABC a program and not a library?** It is written in C with global state,
+  and a mapper of this project will replace it. The files between the two can be
+  read and checked by hand.
+- **Why is the logic cut out here, and not by ABC?** `module_to_aig` exports registers
+  as latches, with the reset folded into the logic. That is right for a proof, but
+  mapping it would turn each reset into gates.
 
 - **Why store the cell function in the IR?** Without it, equivalence checking
   of the mapping depends on an external tool reading Liberty. With it, every
