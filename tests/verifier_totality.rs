@@ -106,6 +106,8 @@ fn all_ops() -> Vec<(&'static str, Builder)> {
         seq::CompRegOp,
         seq::FirRegOp,
         seq::ClockGateOp,
+        seq::FromResetOp,
+        seq::ToResetOp,
         seq::HLMemOp,
         seq::HLMemReadOp,
         seq::HLMemWriteOp,
@@ -171,7 +173,7 @@ fn shapes(
         .map(|i| body.deref(ctx).get_argument(i))
         .collect();
     let (i1, i8, clk, rst, mem) = (args[0], args[1], args[2], args[3], args[4]);
-    let (t_i1, t_i8, t_clk, t_mem) = (types[0], types[1], types[2], types[4]);
+    let (t_i1, t_i8, t_clk, t_rst, t_mem) = (types[0], types[1], types[2], types[3], types[4]);
 
     // Untyped grid: wrong counts and wrong types, caught by interface checks.
     let operand_sets: Vec<Vec<Value>> = (0..=5)
@@ -197,6 +199,8 @@ fn shapes(
         (vec![clk, i8, rst, i8], vec![t_i8]), // seq.firreg
         (vec![clk, i8, rst, i8], vec![]),     // sv.always_ff
         (vec![clk, i1], vec![t_clk]),         // seq.clock_gate
+        (vec![rst], vec![t_i1]),              // seq.from_reset
+        (vec![i1], vec![t_rst]),              // seq.to_reset
         (vec![], vec![t_mem]),                // seq.hlmem / sv.mem_decl
         (vec![clk, mem, i8], vec![t_i8]),     // memory reads
         (vec![clk, mem, i8, i8, i1], vec![]), // memory writes

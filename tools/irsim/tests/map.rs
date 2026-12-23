@@ -3,13 +3,16 @@
 //!
 //! For each design:
 //!
-//! - all combinational logic becomes cells, none of them one that must not be
-//!   used, and the registers stay;
+//! - all combinational logic becomes cells, and each register bit a flop, none
+//!   of them a cell that must not be used;
+//! - a bit has an asynchronous reset in the netlist exactly if it has one in the
+//!   source, and to the same value;
 //! - with each cell replaced by its function, ABC proves the module equal to
 //!   the one before mapping, and finds a cell that was exchanged.
 //!
-//! So this also checks that the bridge connects the pins as ABC meant. The full
-//! gate for this step is G3, which will compare with the Verilog as well.
+//! ABC sees a reset as logic, so the proof covers its polarity and its value, and
+//! the count covers whether it waits for the clock. The full gate for this step
+//! is G3, which will compare with the Verilog as well.
 //!
 //! With `REQUIRE_TOOLS=1` the test fails when the tools are missing. By
 //! default it is skipped, with a message.
@@ -29,7 +32,7 @@ use pliron::{
         op_interfaces::SymbolOpInterface,
         types::{IntegerType, Signedness},
     },
-    context::Context,
+    context::{Context, Ptr},
     linked_list::ContainsLinkedList,
     op::Op,
     operation::Operation,
@@ -40,13 +43,13 @@ use pliron::{
 use pliron_circt::{
     hw::{ConstantOp, ModuleOp},
     netlist::{
-        Abc, CellOp, CellRefAttr, LibraryOp, NetlistForm, TieOp, check_netlist, map_with_abc,
-        read_liberty,
+        Abc, ActiveLevel, CellDefOp, CellOp, CellRefAttr, FlopAttr, LibraryOp, NetlistForm,
+        PinKind, TieOp, check_netlist, map_registers, map_with_abc, read_liberty,
     },
     seq::{CompRegOp, FirRegOp},
-    synth::{Aig, AndInvOp, InitialState, lower_to_strict_aig, module_to_aig},
+    synth::{Aig, AndInvOp, InitialState, lower_sync_resets, lower_to_strict_aig, module_to_aig},
 };
-use v_parser::driver::compile_sources;
+use v_parser::{driver::compile_sources, link::DesignConfig};
 
 const LIBRARY: &str = "sky130_fd_sc_hd";
 const CORNER: &str = "sky130_fd_sc_hd__tt_025C_1v80.lib";
@@ -83,8 +86,60 @@ fn all<T: Op>(ctx: &Context, module: &ModuleOp) -> Vec<T> {
         .collect()
 }
 
-fn registers(ctx: &Context, module: &ModuleOp) -> usize {
-    all::<CompRegOp>(ctx, module).len() + all::<FirRegOp>(ctx, module).len()
+/// The number of register bits without an asynchronous reset, with one to 0, and
+/// with one to 1.
+type Bits = [usize; 3];
+
+fn register_bits(ctx: &Context, module: &ModuleOp) -> Bits {
+    let width = |v: Value| {
+        v.get_type(ctx)
+            .deref(ctx)
+            .downcast_ref::<IntegerType>()
+            .expect("bits")
+            .width()
+    };
+    let mut bits = [0; 3];
+    for reg in all::<CompRegOp>(ctx, module) {
+        bits[0] += width(reg.result(ctx)) as usize;
+    }
+    for reg in all::<FirRegOp>(ctx, module) {
+        let width = width(reg.result(ctx)) as usize;
+        if !reg.is_async_reset(ctx).expect("a kind") {
+            bits[0] += width;
+            continue;
+        }
+        let value = reg.reset_value(ctx).defining_op().expect("a constant");
+        let value = Operation::get_op::<ConstantOp>(value, ctx).expect("a constant");
+        let value = value
+            .get_attr_value(ctx)
+            .expect("a value")
+            .value()
+            .to_u128();
+        assert!(width <= 128);
+        let ones = value.count_ones() as usize;
+        bits[1] += width - ones;
+        bits[2] += ones;
+    }
+    bits
+}
+
+/// The same for the flops of a netlist.
+fn flop_bits(ctx: &Context, module: &ModuleOp, library: &LibraryOp) -> Bits {
+    let mut bits = [0; 3];
+    for cell in all::<CellOp>(ctx, module) {
+        let name: String = cell.cell(ctx).expect("a cell").cell.into();
+        let def = library.cell(ctx, &name).expect("a cell of the library");
+        if let Some(flop) = def.flop(ctx) {
+            let kind = match (flop.clear, flop.preset) {
+                (None, None) => 0,
+                (Some(_), None) => 1,
+                (None, Some(_)) => 2,
+                both => panic!("{both:?}"),
+            };
+            bits[kind] += 1;
+        }
+    }
+    bits
 }
 
 /// How often each cell is used.
@@ -97,7 +152,8 @@ fn histogram(ctx: &Context, module: &ModuleOp) -> BTreeMap<String, usize> {
     counts
 }
 
-/// Replace each cell by its function, and each tie by a constant.
+/// Replace each cell by its function, with a register for the state of a flop, and
+/// each tie by a constant.
 fn expand(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) {
     let cells = library.cells(ctx).into_iter();
     let definitions: HashMap<_, _> = cells.map(|c| (c.get_symbol_name(ctx), c)).collect();
@@ -106,7 +162,12 @@ fn expand(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) {
         let def = definitions[&cell.cell(ctx).expect("a cell").cell];
         let function = def.function(ctx).expect("a function");
         let arguments: Vec<Value> = function.deref(ctx).arguments().collect();
-        let operands: Vec<Value> = op.deref(ctx).operands().collect();
+        let mut operands: Vec<Value> = op.deref(ctx).operands().collect();
+        let state = def.flop(ctx).map(|flop| {
+            let (q, d) = register(ctx, op, &def, &flop, &operands);
+            operands = vec![d, q];
+            q
+        });
         assert_eq!(arguments.len(), operands.len());
         let mut values: HashMap<Value, Value> = arguments.into_iter().zip(operands).collect();
         let parts: Vec<_> = function.deref(ctx).iter(ctx).collect();
@@ -125,16 +186,22 @@ fn expand(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) {
                 values.insert(constant.result(ctx), copy.result(ctx));
             }
         }
-        for (old, new) in cell.results(ctx).into_iter().zip(def.yielded(ctx)) {
-            old.replace_all_uses_with(ctx, &values[&new]);
+        let yielded: Vec<Value> = def.yielded(ctx).iter().map(|v| values[v]).collect();
+        if let Some(q) = state {
+            // The function is the next state. The first output shows the state.
+            let register = q.defining_op().expect("a register");
+            Operation::replace_operand(register, ctx, 1, yielded[0]);
+            cell.results(ctx)[0].replace_all_uses_with(ctx, &q);
+        } else {
+            for (old, new) in cell.results(ctx).into_iter().zip(yielded) {
+                old.replace_all_uses_with(ctx, &new);
+            }
         }
         Operation::erase(op, ctx);
     }
     for tie in all::<TieOp>(ctx, module) {
         let value = tie.value(ctx).expect("a value");
-        let i1 = IntegerType::get(ctx, 1, Signedness::Signless);
-        let bit = APInt::from_u8(value.into(), NonZero::new(1).expect("a width"));
-        let constant = ConstantOp::new(ctx, IntegerAttr::new(i1, bit));
+        let constant = bit(ctx, value);
         constant
             .get_operation()
             .insert_before(ctx, tie.get_operation());
@@ -144,8 +211,60 @@ fn expand(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) {
     }
 }
 
+/// Make a register for the state of the flop `op`, whose nets are `nets`. Returns
+/// its result and the net on the data pin, which is also its input for now.
+fn register(
+    ctx: &mut Context,
+    op: Ptr<Operation>,
+    def: &CellDefOp,
+    flop: &FlopAttr,
+    nets: &[Value],
+) -> (Value, Value) {
+    let pins = def.inputs(ctx).expect("pins");
+    let net = |kind: &[PinKind]| {
+        let index = pins.iter().position(|p| kind.contains(&p.kind));
+        index.map(|i| nets[i])
+    };
+    let clock = net(&[PinKind::Clock]).expect("a clock");
+    let data = net(&[PinKind::Data]).expect("data");
+    let i1 = data.get_type(ctx);
+    let (pin, value) = match (&flop.clear, &flop.preset) {
+        (Some(pin), None) => (Some(pin), false),
+        (None, Some(pin)) => (Some(pin), true),
+        _ => (None, false),
+    };
+    let register = if let Some(pin) = pin {
+        let reset = net(&[PinKind::AsyncReset, PinKind::AsyncSet]).expect("a reset");
+        let polarity = match pin.active {
+            ActiveLevel::High => "active_high",
+            ActiveLevel::Low => "active_low",
+        };
+        let value = bit(ctx, value);
+        value.get_operation().insert_before(ctx, op);
+        let value = value.result(ctx);
+        let polarity = polarity.to_string();
+        FirRegOp::new(ctx, clock, data, reset, value, i1, true, polarity).get_operation()
+    } else {
+        CompRegOp::new(ctx, clock, data, i1).get_operation()
+    };
+    register.insert_before(ctx, op);
+    (register.deref(ctx).get_result(0), data)
+}
+
+fn bit(ctx: &mut Context, value: bool) -> ConstantOp {
+    let i1 = IntegerType::get(ctx, 1, Signedness::Signless);
+    let bit = APInt::from_u8(value.into(), NonZero::new(1).expect("a width"));
+    ConstantOp::new(ctx, IntegerAttr::new(i1, bit))
+}
+
+/// The graph of `module`, whose latches are named by their order. Mapping keeps
+/// the order, but not the names.
 fn graph(ctx: &Context, module: &ModuleOp) -> Aig {
-    module_to_aig(ctx, module, InitialState::Unknown).expect("export")
+    let mut aig = module_to_aig(ctx, module, InitialState::Unknown).expect("export");
+    for (index, latch) in aig.latches.iter_mut().enumerate() {
+        latch.name = Some(format!("latch_{index}"));
+    }
+    aig
 }
 
 /// The graph of a mapped module, which this takes apart.
@@ -155,7 +274,21 @@ fn expanded(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) -> Aig {
     graph(ctx, module)
 }
 
+/// Map logic and registers. Returns the number of cells for each.
+fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &Abc) -> (usize, usize) {
+    let body = module.get_body(ctx);
+    lower_sync_resets(ctx, body).expect("synchronous resets");
+    lower_to_strict_aig(ctx, body).expect("strict AIG");
+    let cells = map_with_abc(ctx, module, library, abc).expect("map the logic");
+    let flops = map_registers(ctx, module, library).expect("map the registers");
+    (cells, flops)
+}
+
 fn check(design: &str) {
+    check_module(design, |ctx| import(ctx, design));
+}
+
+fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) {
     let (Some(tools), Some(lib)) = (Tools::find("map", design), liberty_files()) else {
         return;
     };
@@ -167,16 +300,18 @@ fn check(design: &str) {
         let mut ctx = Context::new();
         pliron_circt::register_all(&mut ctx);
         let library = library(&mut ctx, &abc);
-        let module = import(&mut ctx, design);
+        let module = import(&mut ctx);
         let source = graph(&ctx, &module);
-        let before = registers(&ctx, &module);
-        let count = map_with_abc(&mut ctx, &module, &library, &abc).expect("map");
+        let bits = register_bits(&ctx, &module);
+        let (cells, flops) = map_all(&mut ctx, &module, &library, &abc);
 
         check_netlist(&ctx, &module, &[library], NetlistForm::Partial).expect("a netlist");
         assert!(all::<AndInvOp>(&ctx, &module).is_empty(), "{design}");
-        assert_eq!(registers(&ctx, &module), before, "{design}");
+        assert!(all::<CompRegOp>(&ctx, &module).is_empty(), "{design}");
+        assert!(all::<FirRegOp>(&ctx, &module).is_empty(), "{design}");
+        assert_eq!(flop_bits(&ctx, &module, &library), bits, "{design}");
+        assert_eq!(bits.iter().sum::<usize>(), flops, "{design}");
         let used = histogram(&ctx, &module);
-        assert_eq!(used.values().sum::<usize>(), count, "{design}");
         for cell in used.keys() {
             let def = library.cell(&ctx, cell).expect("a cell of the library");
             assert!(!def.is_dont_use(&ctx), "{design}: {cell}");
@@ -186,8 +321,11 @@ fn check(design: &str) {
         } else {
             let ties = all::<TieOp>(&ctx, &module).len();
             println!(
-                "{design}: {} ANDs, {count} cells of {} kinds, {ties} ties, {before} registers",
+                "{design}: {} ANDs, {cells} cells for logic, {flops} flops \
+                 (async reset to 0: {}, to 1: {}), {} kinds, {ties} ties",
                 source.ands.len(),
+                bits[1],
+                bits[2],
                 used.len()
             );
         }
@@ -246,6 +384,32 @@ fn r5() {
     check("R5");
 }
 
+/// A register whose reset is asynchronous and active high, with a value that has
+/// both bits. The flops of sky130 have pins that are active low, so this needs an
+/// inverter and both kinds of flop. None of R1–R5 does.
+#[test]
+fn a_reset_that_must_be_inverted() {
+    let source = "module mixed(input logic clk, input logic rst, input logic [3:0] d,
+                               output logic [3:0] q);
+          always_ff @(posedge clk or posedge rst)
+            if (rst) q <= 4'b0110; else q <= ~(d & q);
+        endmodule";
+    let config = DesignConfig {
+        reset: Some("rst".into()),
+        reset_async: Some(true),
+        reset_active_low: Some(false),
+        top: Some("mixed".into()),
+        clock: Some("clk".into()),
+    };
+    check_module("mixed", |ctx| {
+        let res = compile_sources(ctx, &[("mixed.sv", source)], &config);
+        assert!(!res.has_errors, "{}", res.render_diagnostics());
+        lower(ctx, &res.modules, SMALL);
+        assert_eq!(register_bits(ctx, &res.modules[0]), [0, 2, 2]);
+        res.modules[0]
+    });
+}
+
 /// ABC does choose other cells when the library says not to use the ones that
 /// it would take.
 #[test]
@@ -265,7 +429,7 @@ fn excluded_cells_are_not_chosen() {
             library.mark_dont_use(&ctx, cell).expect("a cell");
         }
         let module = import(&mut ctx, "R1");
-        map_with_abc(&mut ctx, &module, &library, &abc).expect("map");
+        map_all(&mut ctx, &module, &library, &abc);
         histogram(&ctx, &module)
     };
     let first = map(&[]);

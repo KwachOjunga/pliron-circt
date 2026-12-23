@@ -36,13 +36,14 @@ fn verify_reset(op: &Operation, ctx: &Context, index: usize) -> Result<()> {
     Ok(())
 }
 
+/// `i1`.
+fn bit_type(ctx: &Context) -> TypeHandle {
+    use pliron::builtin::types::{IntegerType, Signedness};
+    IntegerType::get(ctx, 1, Signedness::Signless).into()
+}
+
 fn verify_i1(op: &Operation, ctx: &Context, index: usize) -> Result<()> {
-    let expected = pliron::builtin::types::IntegerType::get(
-        ctx,
-        1,
-        pliron::builtin::types::Signedness::Signless,
-    );
-    if op.get_operand(index).get_type(ctx) != expected.into() {
+    if op.get_operand(index).get_type(ctx) != bit_type(ctx) {
         return verify_err!(op.loc(), "seq operand {} must have i1 type", index);
     }
     Ok(())
@@ -390,6 +391,85 @@ impl ClockGateOp {
     }
 }
 
+/// The level of a reset, as data: 1 while the net is high.
+///
+/// The result is the same net under another type, so this makes no hardware
+/// and takes no time. It says nothing about polarity: whether a high net means
+/// that the reset is active depends on who reads it. Logic that reads a reset
+/// needs this, for example a synchronous reset that becomes a multiplexer.
+#[pliron_op(
+    name = "seq.from_reset",
+    format,
+    interfaces = [NRegionsInterface<0>, OneResultInterface, NOpdsInterface<1>],
+)]
+pub struct FromResetOp;
+
+impl Verify for FromResetOp {
+    fn verify(&self, ctx: &Context) -> Result<()> {
+        let op = self.get_operation().deref(ctx);
+        verify_reset(&op, ctx, 0)?;
+        if op.get_result(0).get_type(ctx) != bit_type(ctx) {
+            return verify_err!(op.loc(), "seq.from_reset result must have i1 type");
+        }
+        Ok(())
+    }
+}
+
+impl FromResetOp {
+    /// Read the level of `reset`.
+    pub fn new(ctx: &mut Context, reset: Value) -> Self {
+        let ty = bit_type(ctx);
+        let info = Self::get_concrete_op_info();
+        let op = Operation::new(ctx, info, vec![ty], vec![reset], vec![], 0);
+        FromResetOp { op }
+    }
+
+    /// The level, an `i1`.
+    pub fn result(&self, ctx: &Context) -> Value {
+        self.get_operation().deref(ctx).get_result(0)
+    }
+}
+
+/// Use an `i1` net as a reset. The reverse of [`FromResetOp`], and no hardware
+/// either.
+///
+/// An asynchronous reset acts at any instant, so a glitch on it can reset a
+/// register. Whoever makes a reset out of logic promises that it has none that
+/// matter. A single inverter on a reset, for its polarity, adds none.
+#[pliron_op(
+    name = "seq.to_reset",
+    format,
+    interfaces = [NRegionsInterface<0>, OneResultInterface, NOpdsInterface<1>],
+)]
+pub struct ToResetOp;
+
+impl Verify for ToResetOp {
+    fn verify(&self, ctx: &Context) -> Result<()> {
+        let op = self.get_operation().deref(ctx);
+        verify_i1(&op, ctx, 0)?;
+        let reset: TypeHandle = ResetType::get(ctx).into();
+        if op.get_result(0).get_type(ctx) != reset {
+            return verify_err!(op.loc(), "seq.to_reset result must have !seq.reset type");
+        }
+        Ok(())
+    }
+}
+
+impl ToResetOp {
+    /// Use `level`, an `i1`, as a reset.
+    pub fn new(ctx: &mut Context, level: Value) -> Self {
+        let ty = ResetType::get(ctx).into();
+        let info = Self::get_concrete_op_info();
+        let op = Operation::new(ctx, info, vec![ty], vec![level], vec![], 0);
+        ToResetOp { op }
+    }
+
+    /// The reset.
+    pub fn result(&self, ctx: &Context) -> Value {
+        self.get_operation().deref(ctx).get_result(0)
+    }
+}
+
 /// Declares a high-level synchronous memory resource.
 ///
 /// The result is a `!seq.mem<depth x element_type>` handle. Keeping the
@@ -675,6 +755,8 @@ pub fn register(ctx: &mut Context) {
     CompRegOp::register(ctx);
     FirRegOp::register(ctx);
     ClockGateOp::register(ctx);
+    FromResetOp::register(ctx);
+    ToResetOp::register(ctx);
     HLMemOp::register(ctx);
     HLMemReadOp::register(ctx);
     HLMemWriteOp::register(ctx);

@@ -17,6 +17,7 @@ pub(crate) mod lower_comb;
 pub(crate) mod lower_memory;
 pub(crate) mod ops;
 pub(crate) mod strict_aig;
+pub(crate) mod sync_reset;
 pub(crate) mod wires;
 
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub use lower_comb::{lower_comb, lower_comb_bitwise};
 pub use lower_memory::{MAX_REGISTER_WORDS, lower_memories, lower_memory_to_macro};
 pub use ops::*;
 pub use strict_aig::{lower_to_strict_aig, split_and_inv};
+pub use sync_reset::lower_sync_resets;
 pub use wires::remove_wires;
 
 use pliron::context::Context;

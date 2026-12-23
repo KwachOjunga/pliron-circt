@@ -19,7 +19,7 @@ use super::{
 use crate::{
     comb::{CombFn, ConcatOp, ExtractOp, eval::get_constant_value, types::get_integer_width},
     hw::{InstanceOp, ModuleOp, OutputOp, compute_type_bitwidth},
-    seq::{ClockType, CompRegOp, FirRegOp},
+    seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
 };
 
 /// What the latches of an exported module hold before the first clock edge.
@@ -292,6 +292,12 @@ impl Exporter<'_> {
                 bits.extend(self.bits(x)?);
             }
             return Ok(bits);
+        }
+        // These are the same net under another type.
+        if (Operation::is_op::<FromResetOp>(op, ctx) || Operation::is_op::<ToResetOp>(op, ctx))
+            && let Some(x) = operands.first()
+        {
+            return self.bits(*x);
         }
         if Operation::is_op::<ExtractOp>(op, ctx)
             && let Ok(CombFn::Extract { low_bit, width }) = CombFn::decode(ctx, op)

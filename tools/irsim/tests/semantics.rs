@@ -19,8 +19,8 @@ use pliron_circt::{
     hw::{ConstantOp, InstanceOp, ModuleOp, ModuleType, OutputOp, WireOp},
     register_all,
     seq::{
-        ClockGateOp, ClockType, CompRegOp, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp,
-        MemoryType, ResetType,
+        ClockGateOp, ClockType, CompRegOp, FirRegOp, FromResetOp, HLMemOp, HLMemReadOp,
+        HLMemWriteOp, MemoryType, ResetType, ToResetOp,
     },
 };
 use std::num::NonZero;
@@ -477,6 +477,44 @@ fn bad_port_names_and_widths_are_errors() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_reset_through_logic_acts_at_once() {
+    // The register resets while its reset is low, and that is the inverse of
+    // the port, so it resets while the port is high.
+    let mut ctx = context();
+    let (c, r, i8) = (clock(&ctx), reset(&ctx), int(&ctx, 8));
+    let m = module(
+        &mut ctx,
+        "m",
+        &[("clk", c), ("rst", r), ("d", i8)],
+        &[("q", i8)],
+        |ctx, add, a| {
+            let five = constant(ctx, 8, 5);
+            add(ctx, &five);
+            let level = FromResetOp::new(ctx, a[1]);
+            add(ctx, &level);
+            let level = level.result(ctx);
+            let not = NotOp::new(ctx, level, int(ctx, 1));
+            add(ctx, &not);
+            let not = not.result(ctx);
+            let inverted = ToResetOp::new(ctx, not);
+            add(ctx, &inverted);
+            let (inverted, five) = (inverted.result(ctx), five.result(ctx));
+            let low = "active_low".to_string();
+            let q = FirRegOp::new(ctx, a[0], a[2], inverted, five, i8, true, low);
+            add(ctx, &q);
+            vec![q.result(ctx)]
+        },
+    );
+    let mut s = Sim::new(&ctx, &[m], "m").unwrap();
+    s.set_u64("rst", 0).unwrap();
+    s.set_u64("d", 9).unwrap();
+    s.tick().unwrap();
+    assert_eq!(out(&mut s, "q"), Some(9));
+    s.set_u64("rst", 1).unwrap();
+    assert_eq!(out(&mut s, "q"), Some(5));
 }
 
 #[test]

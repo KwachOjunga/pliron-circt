@@ -85,8 +85,29 @@ that the result still equals the design before mapping.
 Some cells must not be used even though their function would fit, such as those
 meant for chips with several power supplies. The flow keeps a list of them.
 
-> **Not built yet.** Choosing flip-flop cells for the registers. A mapper of our
-> own is planned for later.
+## Flip-flops
+
+ABC did not see the registers, so pliron-circt maps those itself. Each bit becomes
+one flip-flop cell. Which one depends on its [reset](sequential.md#starting-up-reset):
+
+| The bit | The cell |
+|---|---|
+| no reset | `dfxtp_1`, a plain flip-flop |
+| asynchronous reset to 0 | `dfrtp_1`, which has a *clear* pin |
+| asynchronous reset to 1 | `dfstp_1`, which has a *set* pin |
+| synchronous reset | `dfxtp_1`, with ordinary gates in front of it |
+
+The last line may surprise. sky130 has no flip-flop with a synchronous reset, and
+needs none. Such a reset only matters at the clock edge, so "if reset, then 0" can be
+ordinary logic. An asynchronous reset must act *between* clock edges, and no logic in
+front of the flip-flop can do that. It needs a pin.
+
+There is one more trap. The clear pin of `dfrtp_1` is active-low. If the design's
+reset is active-high, an inverter must go in between. One that is forgotten gives
+a chip that is reset all the time, except when it should be.
+
+> **Not built yet.** Cells for constants, and buffers for wires with many readers. A
+> mapper of our own for the logic is planned for later.
 
 ## The netlist dialect
 

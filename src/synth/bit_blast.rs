@@ -356,7 +356,7 @@ impl Blaster<'_> {
 }
 
 /// Bit `index` of `c`, or `None` if `c` is narrower.
-pub(super) fn bit_of(c: &APInt, index: u32) -> Option<bool> {
+pub(crate) fn bit_of(c: &APInt, index: u32) -> Option<bool> {
     let index = index as usize;
     if index >= c.bw() {
         return None;

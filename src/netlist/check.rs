@@ -26,7 +26,7 @@ use super::{
 use crate::{
     comb::{ConcatOp, ExtractOp},
     hw::{ConstantOp, InstanceOp, ModuleOp, OutputOp, cycles::check_comb_cycles_with},
-    seq::{CompRegOp, FirRegOp},
+    seq::{CompRegOp, FirRegOp, FromResetOp, ToResetOp},
     state_boundary::breaks_path,
     synth::{
         AndInvOp,
@@ -44,7 +44,8 @@ pub enum NetlistForm {
     /// have words, with `comb.extract` and `comb.concat` next to them, as in
     /// [`Form::BitBlasted`](crate::synth::Form::BitBlasted).
     Partial,
-    /// Only cells, ties that have a cell, and instances of other modules. No
+    /// Only cells, ties that have a cell, and instances of other modules, next
+    /// to `seq.from_reset` and `seq.to_reset`, which only name a net again. No
     /// cell is one that the library says not to use. Every net is a single
     /// bit. This is what place and route takes.
     Mapped,
@@ -186,6 +187,8 @@ impl Checker<'_> {
             || Operation::is_op::<CompRegOp>(op, ctx)
             || Operation::is_op::<FirRegOp>(op, ctx);
         let allowed = Operation::is_op::<OutputOp>(op, ctx)
+            || Operation::is_op::<FromResetOp>(op, ctx)
+            || Operation::is_op::<ToResetOp>(op, ctx)
             || (unmapped && self.form == NetlistForm::Partial);
         if !allowed {
             return verify_err!(

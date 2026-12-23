@@ -65,6 +65,8 @@ violations. The following rules are enforced:
 | `seq.compreg` | A `!seq.clock` operand and an input/result type match; the value is a data type | Data used as a clock; mismatched input/result types; registering a clock, reset or memory |
 | `seq.firreg` | A `!seq.clock`, a `!seq.reset`, matching input/reset-value/result data types, `is_async_reset`, and `active_high` or `active_low` polarity. With an asynchronous reset, `reset_value` must be a constant expression | Wrong clock/reset types; mismatched value types; unknown polarity; missing `is_async_reset`; a non-constant asynchronous reset value |
 | `seq.clock_gate` | A `!seq.clock`, an `i1` enable, and a `!seq.clock` result | Data clock; non-boolean enable; non-clock result |
+| `seq.from_reset` | A `!seq.reset` operand and an `i1` result | Any other types |
+| `seq.to_reset` | An `i1` operand and a `!seq.reset` result | Any other types |
 | `seq.hlmem` | A `!seq.mem` result with positive depth and a data element type, a `read_during_write` of `read-first`, `write-first` or `undefined`, and a `write_conflict` of `last-wins` or `undefined` | Any other result type; a missing or other policy; depth 0 |
 | `seq.hlmem_read` | A clock, a memory that is the result of a `seq.hlmem`, a signless address of at least `ceil(log2(depth))` bits, and a result matching the memory element type | Non-clock clock; a memory from a port or any other value; a narrow or non-signless address; wrong result element type |
 | `seq.hlmem_write` | A clock, a memory that is the result of a `seq.hlmem`, a signless address of at least `ceil(log2(depth))` bits, data matching the memory element type, and an `i1` enable | Same as `seq.hlmem_read`, plus wrong data type or a non-boolean enable |
@@ -344,6 +346,34 @@ The cell mapping is preferable to arbitrary boolean rewriting because it
 preserves clock-tree intent and gives implementation tools a recognizable
 clock-gating primitive.
 
+### `seq.from_reset` and `seq.to_reset`
+
+**Use case:** Let logic read a reset, or let a register be reset by a net that
+logic drives. Technology mapping needs the first for a synchronous reset, which
+becomes a multiplexer, and both for the inverter that adapts the polarity of an
+asynchronous reset.
+
+  - `seq.from_reset`: `!seq.reset` → `i1`, which is 1 while the net is high.
+  - `seq.to_reset`: `i1` → `!seq.reset`, the reverse.
+  - Semantic contract: both ends are **the same net**, under two types. There is
+    no hardware, no state and no delay, and a combinational path goes through.
+
+They do **not** mean a polarity: a high level may be an active or an inactive reset,
+which only the register says. They do **not** synchronize, and they do not remove
+glitches. An asynchronous reset acts at any instant, so whoever makes one out of
+logic with `seq.to_reset` promises that no glitch on it matters. A single inverter
+adds none.
+
+```text
+%level = seq.from_reset %rst : i1
+%low   = synth.and_inv %level {inverted = [true]} : i1
+%rst_n = seq.to_reset %low : !seq.reset
+```
+
+There is no such pair for clocks. An inverted or gated clock changes which edges
+exist, so it needs an operation with a meaning, such as `seq.clock_gate`. The
+SystemVerilog printer does not support the pair yet.
+
 ### `seq.hlmem`
 
 **Use case:** Declare storage that should remain a memory abstraction during
@@ -440,6 +470,7 @@ end
 | `seq.compreg` | Plain one-cycle state | `always_ff` D flip-flop |
 | `seq.firreg` | State with explicit reset policy | Resettable flip-flop |
 | `seq.clock_gate` | Clock enable and power intent | ICG cell or target clock gate |
+| `seq.from_reset`, `seq.to_reset` | A reset as data, and data as a reset | The same wire |
 | `seq.hlmem` | Abstract storage declaration | Registers, SRAM, BRAM, or macro |
 | `seq.hlmem_read` | Registered memory read | Synchronous read port |
 | `seq.hlmem_write` | Edge-triggered memory write | Enabled synchronous write port |
