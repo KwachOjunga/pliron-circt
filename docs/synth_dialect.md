@@ -256,7 +256,7 @@ lowered to one of these:
 1. **flops** (`lower_memories`): one `seq.compreg` for each word, plus a write
    decoder and read multiplexers. The logic is built out of `comb` ops, which
    `lower_comb` then lowers, so that adding a memory needs no second set of
-   lowerings; or
+   lowerings. Word 3 of a memory named `m` gets the name `m_3`; or
 2. **macros** (`lower_memory_to_macro`): an `hw.instance` of an external SRAM
    module, kept as a black box through `synth` and mapped to a `netlist` macro
    cell. Only the interface exists so far.
@@ -491,10 +491,37 @@ constraints, justice properties and fairness constraints of version 1.9.
   equivalence is a SAT problem and sequential equivalence is a model-checking
   problem.
 - The required proof at each boundary:
-  - core → `synth`: combinational equivalence of every output and register
-    input, with registers matched by name or position (`eqy`, or ABC `cec` on
-    the two AIGER exports);
+  - core → `synth`: combinational equivalence of every output and next state
+    (**gate G2**, below);
   - `synth` → `synth` (every optimization pass): `cec` in CI on the benchmark set.
+
+### Gate G2
+
+G2 (`tools/irsim/tests/g2.rs`) proves the strict AIG of R1–R5 equal to the source
+RTL, which Yosys reads independently of `v-parser`. ABC does the proof.
+
+Registers are not paired, because they need not correspond: the importer
+gives a registered memory read its own registers, so R3 has 159 register bits
+where the source has 150. Instead, a function `h` gives the state of the source
+for each state `s` of ours, and for every `s` and input `i`:
+
+```text
+out_source(h(s), i)  = out_ours(s, i)
+next_source(h(s), i) = h(next_ours(s, i))
+```
+
+By induction, every run of ours has the outputs of some run of the source. `h` is
+found by name, from the `hw.wire` that the importer makes for each variable. A
+wrong `h` can only make the proof fail.
+
+| Not in the AIGER files | How the gate treats it |
+|---|---|
+| `x` in the source | Yosys takes 0. The source allows this, so a proof is valid. A correct lowering that chose another value would fail |
+| Asynchronous resets | treated as synchronous on both sides; the sets of registers that have one must be equal |
+| Clocks | Yosys must find only rising edges, and the export allows a single clock |
+
+The proof covers both ends of `LowerOptions`: the smallest networks and the
+fastest. The gate must also detect planted bugs in each design.
 
 ## Examples
 
