@@ -447,3 +447,48 @@ fn what_aiger_cannot_say_is_an_error() {
     let form = make(&|ctx, body, v| vec![and(ctx, body, &[(v[3], true)], i2)]);
     assert!(form.contains("bit-blasted form"), "{form}");
 }
+
+#[test]
+fn a_synchronous_reset_can_become_logic_in_the_module() {
+    for polarity in ["active_high", "active_low"] {
+        let mut ctx = context();
+        let m = with_reset(&mut ctx, false, polarity);
+        let before = module_to_aig(&ctx, &m, InitialState::Unknown).unwrap();
+        let body = m.get_body(&ctx);
+        assert_eq!(lower_sync_resets(&mut ctx, body).unwrap(), 1);
+        assert_eq!(lower_sync_resets(&mut ctx, body).unwrap(), 0);
+        check_form(&ctx, &m, Form::Synth).unwrap();
+        lower_to_strict_aig(&mut ctx, body).unwrap();
+        assert!(
+            !body
+                .deref(&ctx)
+                .iter(&ctx)
+                .any(|op| Operation::is_op::<FirRegOp>(op, &ctx))
+        );
+        let after = module_to_aig(&ctx, &m, InitialState::Unknown).unwrap();
+        // The constant is folded: one AND for each bit with a reset.
+        assert_eq!(after.ands.len(), 2);
+        let names = |aig: &Aig| {
+            aig.latches
+                .iter()
+                .map(|l| l.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&after), names(&before));
+        for i in 0..8u8 {
+            let inputs = [i & 1 == 1, i & 2 == 2, i & 4 == 4];
+            let state = [false; 4];
+            assert_eq!(run(&after, &inputs, &state), run(&before, &inputs, &state));
+        }
+    }
+}
+
+#[test]
+fn an_asynchronous_reset_stays() {
+    let mut ctx = context();
+    let m = with_reset(&mut ctx, true, "active_high");
+    let body = m.get_body(&ctx);
+    let before = m.disp(&ctx).to_string();
+    assert_eq!(lower_sync_resets(&mut ctx, body).unwrap(), 0);
+    assert_eq!(m.disp(&ctx).to_string(), before);
+}
