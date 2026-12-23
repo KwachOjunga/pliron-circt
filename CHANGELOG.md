@@ -9,6 +9,10 @@
 
 ## Added
 
+  - `netlist::read_liberty` reads the cells of a Liberty file into a
+    `netlist.library`: pins, functions, flops, `area` and `dont_use`. Cells that
+    a definition cannot describe, such as tri-state buffers, become black boxes
+    and are reported.
   - The `netlist` dialect (feature `netlist`, on by default): cell libraries
     (`netlist.library`, `netlist.cell_def`), instances of their cells
     (`netlist.cell`, `netlist.tie`), and the checks `check_netlist` and

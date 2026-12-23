@@ -46,8 +46,11 @@ cell (nand2_1) {
 a combination of temperature, voltage and luck in manufacturing. A chip must work
 in the slow corner *and* in the fast one.
 
-> **In progress.** pliron-circt's Liberty reader is being written. The dialect it
-> fills, described below, exists.
+pliron-circt's reader, `read_liberty`, turns such a file into the dialect described
+below. A test loads all 428 cells, and compares the function of each one with a
+second, independent calculation, for every input. Delays stay in the file. Tri-state
+cells, which can let go of a wire, cannot be described by AND and NOT, so they become
+black boxes, and the reader says so.
 
 ## Technology mapping
 

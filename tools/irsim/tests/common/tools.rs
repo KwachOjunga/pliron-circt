@@ -12,6 +12,29 @@ pub struct Tools {
     pub dir: PathBuf,
 }
 
+/// The `lib/` directory of the pinned `sky130_fd_sc_hd`, or `None` if it is not
+/// installed.
+pub fn liberty_files() -> Option<PathBuf> {
+    let flow = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tools.sh");
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(r#"source "$1" && printf '%s' "$SKY130_HD""#)
+        .arg("bash")
+        .arg(flow)
+        .output()
+        .expect("run bash");
+    let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).into_owned()).join("lib");
+    if dir.is_dir() {
+        return Some(dir);
+    }
+    assert!(
+        env("REQUIRE_TOOLS", "0") != "1",
+        "sky130_fd_sc_hd is not installed: run 'make tools'"
+    );
+    eprintln!("sky130_fd_sc_hd is not installed: skipping");
+    None
+}
+
 impl Tools {
     /// The pinned tools, or `None` if they are not installed.
     pub fn find(test: &str, design: &str) -> Option<Self> {

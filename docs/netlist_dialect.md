@@ -7,7 +7,8 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | `netlist.library`, `cell_def`, `yield` and their verifiers | implemented (`library.rs`, `attributes.rs`) |
 | `netlist.cell`, `netlist.tie` and their verifiers | implemented (`cell.rs`, `tie.rs`) |
 | Checks of a module: partially and fully mapped | implemented (`check_netlist`, `is_fully_mapped`) |
-| Reading Liberty, mapping, the Verilog netlist, expansion to `synth` | not implemented |
+| Reading the cells of a Liberty file | implemented (`read_liberty`), see [Reading Liberty](#reading-liberty) |
+| Mapping, the Verilog netlist, expansion to `synth` | not implemented |
 | `placement`, `port_bus`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
 The examples below use a short notation. The printed form is the generic one
@@ -158,8 +159,8 @@ at the clock edge:         state := next_state(inputs, state)
 ```
 
 While both are active the state is **undefined**. Liberty can say more
-(`clear_preset_var1`); a reader has to reject or drop such a cell when it
-matters.
+(`clear_preset_var1`), which `read_liberty` drops: the definition then promises
+less than the cell does, which is safe.
 
 Supply pins (`power`, `ground`) are listed, but have no argument and no net.
 
@@ -364,6 +365,34 @@ module xor2 (input a, input b, output y);
   nand2_1 u4 (.A(n2), .B(n3), .Y(y));
 endmodule
 ```
+
+## Reading Liberty
+
+`read_liberty(ctx, name, text)` turns a Liberty file into a `netlist.library`. It
+reads what a cell *is*: its pins, `function`, `ff` group, `area` and `dont_use`.
+Delay and power tables stay in the file.
+
+| Liberty | `netlist.cell_def` |
+|---|---|
+| `function` of an output | the function region, as `synth.and_inv` ops |
+| `ff` group | class `flop`; `next_state` is the function region, and `clocked_on`, `clear` and `preset` give the `flop` attribute |
+| `latch` group | class `latch`, without a function |
+| `clock_gating_integrated_cell`, `latch_posedge...` only | class `clock_gate` |
+| no signal outputs (fill, tap, decap, antenna diode) | class `physical_only` |
+| behaviour that a definition cannot describe | class `macro`: a black box with its pins |
+
+- **Black boxes are reported**, with the reason, in `Liberty::black_boxes`. In
+  `sky130_fd_sc_hd` these are the 13 tri-state cells (`ebuf*`, `einv*`).
+- **Wrong pins are an error**, with the line. A cell whose pins are not known
+  cannot even be a black box.
+- **Dropped:** `clear_preset_var1` and `clear_preset_var2`, all timing, power and
+  noise data, and pin capacitances.
+- The caller sets `liberty_files`, as the reader sees only the text.
+
+The test `tools/irsim/tests/liberty.rs` loads all 428 cells of
+`sky130_fd_sc_hd` in three corners, and compares each function with an
+independent evaluation of its string, for every input.
+These files never use `^`, so the unit tests of the reader cover it.
 
 ## Known limitations
 
