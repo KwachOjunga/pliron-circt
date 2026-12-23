@@ -9,6 +9,7 @@ pub(crate) mod attributes;
 pub(crate) mod cell;
 pub(crate) mod check;
 pub(crate) mod constants;
+pub(crate) mod expand;
 pub(crate) mod fanout;
 pub(crate) mod liberty;
 pub(crate) mod library;
@@ -18,6 +19,8 @@ pub(crate) mod tie;
 pub(crate) mod verilog;
 pub(crate) mod verilog_names;
 
+#[cfg(test)]
+mod expand_tests;
 #[cfg(test)]
 mod finish_tests;
 #[cfg(test)]
@@ -32,6 +35,7 @@ pub use attributes::*;
 pub use cell::CellOp;
 pub use check::{NetlistForm, check_netlist, is_fully_mapped};
 pub use constants::map_ties;
+pub use expand::expand_cells;
 pub use fanout::buffer_fanout;
 pub use liberty::{BlackBox, Liberty, LibertyError, read_liberty};
 pub use library::{CellDefOp, LibraryOp, YieldOp};
