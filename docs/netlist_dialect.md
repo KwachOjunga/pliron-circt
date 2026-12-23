@@ -12,7 +12,7 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
 | Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
-| Expansion to `synth` | not implemented |
+| Expansion to `synth` | implemented (`expand_cells`), see [Expansion](#expansion) |
 | `placement`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
 The examples below use a short notation. The printed form is the generic one
@@ -556,6 +556,39 @@ identifier early, so it is an error.
 **Preserved:** each instance with its name and cell, and which net is on which pin.
 **Dropped:** source locations, `dont_touch`, and whether a net is a clock or a reset. Constraints
 have to carry the last two.
+
+## Expansion
+
+`expand_cells(ctx, module, libraries)` goes back from cells to `synth`, for checking. Logic
+cells become `synth.and_inv`, and ties become constants. A flop becomes one register:
+`seq.firreg` with an asynchronous reset if it has a clear or a preset, else
+`seq.compreg`. The registers have the order of the flops.
+
+- **Preserved:** the function of every output and register, and the kind, polarity and
+  value of each reset.
+- **Dropped:** which cells there were, their instance names and `dont_touch`.
+- **Errors:** a cell without a function (latch, clock gate, macro), a flop of the falling
+  edge, and one with both a clear and a preset. The module is then not changed.
+
+## Gate G3
+
+The netlist is proved equal in two ways, for all of R1–R5:
+
+| Compares | With | Test |
+|---|---|---|
+| the netlist in the IR, expanded | the strict AIG before mapping | `tools/irsim/tests/map.rs` |
+| the written Verilog, read by Yosys with the cell models of sky130 | the source Verilog, read by Yosys | `tools/irsim/tests/g3.rs` |
+
+The second one uses none of our code to read either side, so it also finds an error in
+the importer, the Liberty reader or `write_verilog`. The first one shows which half is
+wrong when the second one fails.
+
+- **Why not `eqy`?** The plan named it. It pairs registers by name, but R3 has three
+  registers where the source has one. The equations of gate G2 allow for that.
+- **A second solver.** ABC chooses the cells and also proves the result. For R1–R4 the SAT solver
+  of Yosys has to agree. For R5 it did not finish in 85 seconds, so that proof rests on ABC alone.
+- **Limits.** `flow/sky130_primitives.v` stands in for six primitives that Yosys cannot
+  read. The proof is about logic values at clock edges, and says nothing about timing.
 
 ## Known limitations
 

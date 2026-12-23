@@ -9,6 +9,8 @@
 
 ## Added
 
+  - Gate G3: the written netlists of R1–R5 are proved equal to their source.
+  - `netlist::expand_cells` turns cells back into `synth` logic and registers.
   - `netlist::write_verilog` writes a fully mapped design as a structural Verilog
     netlist, with every name escaped or refused.
   - `netlist::map_ties` gives constants tie cells, and `netlist::buffer_fanout` limits

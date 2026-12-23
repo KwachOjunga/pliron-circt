@@ -17,13 +17,13 @@ current plan.
 | Mapping registers to flip-flop cells | works, for all five reference designs |
 | Cells for constants, and buffers | work: all five reference designs are fully mapped |
 | The Verilog netlist | works: all five reference designs pass Verilator's lint |
-| Gate G3 | planned next |
+| Gate G3, proof of the netlist against the source | works, for all five reference designs |
 | Place and route, gate G4, GDSII | planned |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |
 
-In short: **from Verilog to a proved AND-inverter graph works, and so does turning it
-into real cells. From there to a chip does not yet.**
+In short: **from Verilog to a netlist of real cells works, and the result is proved
+equal to the source. From there to a chip does not yet.**
 
 ## Known limits
 
