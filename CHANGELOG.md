@@ -9,6 +9,12 @@
 
 ## Added
 
+  - `netlist::map_registers` replaces registers by the flops of a library, chosen
+    by reset value and polarity, with an inverter on the reset where no flop has the
+    right polarity.
+  - `synth::lower_sync_resets` turns synchronous resets into logic in front of a
+    `seq.compreg`.
+  - `seq.from_reset` and `seq.to_reset` give a net the type `i1` or `!seq.reset`.
   - `netlist::map_with_abc` replaces the combinational logic of a strict AIG by
     cells that ABC chooses. Registers stay as they are.
     `LibraryOp::mark_dont_use` excludes a cell, and

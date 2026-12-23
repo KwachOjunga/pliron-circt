@@ -9,7 +9,8 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Checks of a module: partially and fully mapped | implemented (`check_netlist`, `is_fully_mapped`) |
 | Reading the cells of a Liberty file | implemented (`read_liberty`), see [Reading Liberty](#reading-liberty) |
 | Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
-| Mapping registers and ties, the Verilog netlist, expansion to `synth` | not implemented |
+| Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
+| Mapping ties, the Verilog netlist, expansion to `synth` | not implemented |
 | `placement`, `port_bus`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
 The examples below use a short notation. The printed form is the generic one
@@ -94,6 +95,10 @@ illegal unless a pass explicitly asks for it (AGENTS.md §13, §41.13).
 | builtin `i1` | a single-bit net carrying a 2-state value |
 | `!seq.clock` | a net that feeds only clock pins (or clock-tree cells) |
 | `!seq.reset` | a net that feeds only async set/reset pins |
+
+A module port keeps its type `!seq.reset` also when logic reads it. `seq.from_reset`
+and `seq.to_reset` give the same net the other type. They are not cells and make no
+hardware: in the emitted netlist both ends are one wire.
 
 Multi-bit nets are not allowed. Every net is a bit, as in a Verilog
 gate-level netlist. Buses exist only as port groupings, recorded as
@@ -303,7 +308,8 @@ its library plus the SDC is a complete input for static timing analysis.
    ports, registers and instances may still have words, with `comb.extract` and
    `comb.concat` next to them, as in the bit-blasted form of `synth`.
 2. **Fully mapped** (`NetlistForm::Mapped`): only `netlist.cell`, `netlist.tie`
-   with a cell, `hw.instance` and ports, and no `dont_use` cells. This is the
+   with a cell, `hw.instance`, `seq.from_reset`, `seq.to_reset` and ports, and no
+   `dont_use` cells. This is the
    handoff contract.
 
 `check_netlist` checks either form. The names of cells, ties and `hw.instance`s
@@ -440,6 +446,45 @@ could take an isolation cell for an ordinary gate.
 The test `tools/irsim/tests/map.rs` maps R1–R5, replaces each cell by its
 function, and has ABC prove the result equal to the module before mapping.
 
+## Mapping registers
+
+`map_registers(ctx, module, library)` replaces each register by flops, one for each
+bit. This project does it itself, because AIGER cannot say how a register resets.
+
+| Register | Flop |
+|---|---|
+| `seq.compreg` | without asynchronous pins |
+| `seq.firreg`, asynchronous, for a bit that resets to 0 | with only a `clear` pin |
+| `seq.firreg`, asynchronous, for a bit that resets to 1 | with only a `preset` pin |
+| `seq.firreg`, synchronous | an error: `synth::lower_sync_resets` must run first |
+
+So one register can use two kinds of flop.
+
+- **Which flops count:** those that take their input at the rising edge, where `seq`
+  registers do, whose next state is exactly the data pin, and which show the state on
+  an output. Flops with a scan input or an enable are left out, and so are those with
+  both a `clear` and a `preset`, whose unused pin would need a tie. Of the rest the
+  one with the smallest `area` is taken, unless it is `dont_use`.
+- **Polarity:** a flop whose pin is active at the level of the reset is preferred, also
+  if it is larger. Otherwise the smallest inverter adapts the reset, between
+  `seq.from_reset` and `seq.to_reset`. All flops on one reset share it.
+- **Order of the passes:**
+
+```text
+strict AIG ─► lower_sync_resets ─► lower_to_strict_aig ─► map_with_abc ─► map_registers
+```
+
+**Preserved:** the clock and the reset of each bit, its reset value, the location, and
+the order of the registers. **Names:** bit `k` of register `count` is the instance
+`count_reg_k` and the net `count_k`, or `count_reg` and `count` if it is the only bit.
+**Discarded:** that these bits were one word.
+**On an error** the module stays as it was, for example if the library has no flop with
+a `preset` pin.
+
+The test `tools/irsim/tests/map.rs` does all of this for R1–R5. It counts that a bit has
+an asynchronous reset to 0 or to 1 exactly if it has one in the source, and has ABC
+prove that the next states are the same, with each reset as logic.
+
 ## Known limitations
 
 - `map_with_abc` does not choose drive strengths for the load of a net, and does not
@@ -451,9 +496,9 @@ function, and has ABC prove the result equal to the module before mapping.
   transparent latch, or through combinational paths of a macro, is not found.
 - The verifier of `hw.module` follows no path through a `netlist.cell`, because
   it does not know the library. Only `check_netlist` finds such loops.
-- A net cannot change from `i1` to `!seq.reset`. So a reset that a flop or a gate
-  drives, as in a reset synchronizer, cannot be written yet, nor an unused
-  reset pin on a tie cell.
+- `map_registers` uses no enable flops, although the enable is then a multiplexer in
+  front of each bit, and no flops of a falling edge. The single inverter on a reset
+  drives all of its flops, until buffers are added.
 - That each macro has a LEF is not checked.
 - No `inout` pins on internal cells in v1 (IO pads are macros).
 - No power pins in the logical netlist. Power is connected by place-and-route

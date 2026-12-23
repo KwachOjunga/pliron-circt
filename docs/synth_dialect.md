@@ -236,6 +236,7 @@ semantics:
 | `hw.constant` | Boolean constants 0 and 1 (and wide constants before bit-blasting). |
 | `comb.concat`, `comb.extract`, `comb.replicate` | Pure bit routing; they produce no logic. |
 | `seq.compreg`, `seq.firreg` | State boundaries (see "State model"). |
+| `seq.from_reset`, `seq.to_reset` | The same net as an `i1` and as a reset; they produce no logic. |
 | `hw.instance` | Hierarchy, when it has not been flattened. |
 | `hw.output`, block arguments | Module interface. |
 
@@ -250,6 +251,16 @@ creates for every named variable, and `seq.clock_gate`.
 - the reset *value* must be a constant (`hw.constant`). A register whose
   reset value is not constant stays in `seq` form and is rejected when it
   reaches mapping (see audit finding M5).
+
+**Synchronous resets.** `lower_sync_resets` replaces each `seq.firreg` with a
+synchronous reset by a `seq.compreg` whose input is
+`active ? reset_value : input`. Most libraries, such as `sky130_fd_sc_hd`, have no
+flop with a synchronous reset, so this logic exists on the chip anyway. Doing it
+before technology mapping lets the mapper merge it with what is around it. It is a
+pass of its own, and not a part of `lower_comb`, because a target whose flops have
+such a pin wants to keep the reset. After the usual cleanup it costs one AND for each
+bit. Asynchronous resets are not touched: they act without a clock edge, which no
+logic in front of the register can do.
 
 Memories (`seq.hlmem*`) are **not** allowed in `synth` form. They must first be
 lowered to one of these:
@@ -453,6 +464,7 @@ hw.module (strict AIG) ──module_to_aig──► Aig ──write──► fil
 | `and_inv` with one operand | an inversion on the edges that leave it |
 | `seq.compreg` | latches |
 | `seq.firreg` | latches, where the next state is the reset value while the reset is active |
+| `seq.from_reset`, `seq.to_reset` | nothing: both ends are the same literal |
 | the clock | implicit, so its port is not an input |
 
 **What is preserved:** the function of every output and next state, the order and
