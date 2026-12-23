@@ -10,8 +10,8 @@ use pliron_circt::{
     hw::{ModuleOp, OutputOp},
     register_all,
     seq::{
-        ClockGateOp, ClockType, CompRegOp, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp,
-        MemoryType, ResetType,
+        ClockGateOp, ClockType, CompRegOp, FirRegOp, FromResetOp, HLMemOp, HLMemReadOp,
+        HLMemWriteOp, MemoryType, ResetType, ToResetOp,
     },
 };
 
@@ -439,4 +439,30 @@ mod contract {
         out.get_operation().insert_at_back(body, &ctx);
         assert!(error(&ctx, &m).contains("memories cannot be module ports"));
     }
+}
+
+#[test]
+// A reset can be read as data, inverted there, and used as a reset again. The
+// types of both ends are checked.
+fn a_reset_can_be_read_as_data_and_back() {
+    let mut ctx = Context::new();
+    register_all(&mut ctx);
+    let reset_ty: TypeHandle = ResetType::get(&ctx).into();
+    let i1_ty: TypeHandle = IntegerType::get(&ctx, 1, Signedness::Signless).into();
+    let sig = signature(&ctx, vec![reset_ty, i1_ty]);
+    let module = ModuleOp::new(&mut ctx, "resets".try_into().unwrap(), sig);
+    let (reset, bit) = (module.get_input(&ctx, 0), module.get_input(&ctx, 1));
+
+    let level = FromResetOp::new(&mut ctx, reset);
+    assert_eq!(level.result(&ctx).get_type(&ctx), i1_ty);
+    verify_op(&level, &ctx).unwrap();
+    let level = level.result(&ctx);
+    let back = ToResetOp::new(&mut ctx, level);
+    assert_eq!(back.result(&ctx).get_type(&ctx), reset_ty);
+    verify_op(&back, &ctx).unwrap();
+
+    let wrong = FromResetOp::new(&mut ctx, bit);
+    assert!(verify_op(&wrong, &ctx).is_err());
+    let wrong = ToResetOp::new(&mut ctx, reset);
+    assert!(verify_op(&wrong, &ctx).is_err());
 }

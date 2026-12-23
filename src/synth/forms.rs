@@ -23,7 +23,7 @@ use super::ops::AndInvOp;
 use crate::{
     comb::{ConcatOp, ExtractOp, ReplicateOp},
     hw::{ConstantOp, InstanceOp, ModuleOp, OutputOp},
-    seq::{ClockType, CompRegOp, FirRegOp, ResetType},
+    seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ResetType, ToResetOp},
 };
 
 /// A form of a module. Each form includes the ones before it.
@@ -31,7 +31,8 @@ use crate::{
 pub enum Form {
     /// Only `synth.and_inv`, constants, bit routing (`comb.concat`,
     /// `comb.extract`, `comb.replicate`), registers with constant reset
-    /// values, instances and `hw.output`, on integers, clocks and resets.
+    /// values, conversions between resets and `i1`, instances and `hw.output`,
+    /// on integers, clocks and resets.
     Synth,
     /// Every `synth.and_inv` is on `i1`. Words exist only at ports,
     /// registers and instances: `comb.extract` reads one of those, and
@@ -104,6 +105,8 @@ fn check_synth(ctx: &Context, op: Ptr<Operation>) -> Result<()> {
         || Operation::is_op::<ConcatOp>(op, ctx)
         || Operation::is_op::<ExtractOp>(op, ctx)
         || Operation::is_op::<ReplicateOp>(op, ctx)
+        || Operation::is_op::<FromResetOp>(op, ctx)
+        || Operation::is_op::<ToResetOp>(op, ctx)
         || Operation::is_op::<InstanceOp>(op, ctx)
         || Operation::is_op::<OutputOp>(op, ctx);
     let name = Operation::get_opid(op, ctx);

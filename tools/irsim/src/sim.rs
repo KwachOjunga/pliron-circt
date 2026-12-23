@@ -49,8 +49,8 @@ use pliron_circt::{
     comb::{CombFn, EvalError},
     hw::{ConstantOp, InstanceOp, ModuleOp, OutputOp, WireOp, validation::validate_modules},
     seq::{
-        ClockGateOp, ClockType, CompRegOp, FirRegOp, HLMemOp, HLMemReadOp, HLMemWriteOp,
-        MemoryType, ResetType,
+        ClockGateOp, ClockType, CompRegOp, FirRegOp, FromResetOp, HLMemOp, HLMemReadOp,
+        HLMemWriteOp, MemoryType, ResetType, ToResetOp,
     },
     synth::AndInvOp,
 };
@@ -773,6 +773,10 @@ impl Elaborator<'_> {
                         active_low: polarity == "active_low",
                     };
                     self.reg(out, arg(0)?, arg(1)?, Some(reset))
+                } else if Operation::is_op::<FromResetOp>(op, ctx)
+                    || Operation::is_op::<ToResetOp>(op, ctx)
+                {
+                    Def::Alias(arg(0)?)
                 } else if Operation::is_op::<ClockGateOp>(op, ctx) {
                     Def::ClockGate {
                         clock: arg(0)?,
