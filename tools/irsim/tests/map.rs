@@ -7,6 +7,8 @@
 //!   of them a cell that must not be used;
 //! - a bit has an asynchronous reset in the netlist exactly if it has one in the
 //!   source, and to the same value;
+//! - constants have tie cells, no net but the clock has more than 16 readers, and
+//!   the module counts as fully mapped;
 //! - with each cell replaced by its function, ABC proves the module equal to
 //!   the one before mapping, and finds a cell that was exchanged.
 //!
@@ -41,12 +43,14 @@ use pliron::{
     value::Value,
 };
 use pliron_circt::{
+    comb::ExtractOp,
     hw::{ConstantOp, ModuleOp},
     netlist::{
         Abc, ActiveLevel, CellDefOp, CellOp, CellRefAttr, FlopAttr, LibraryOp, NetlistForm,
-        PinKind, TieOp, check_netlist, map_registers, map_with_abc, read_liberty,
+        PinKind, TieOp, buffer_fanout, check_netlist, map_registers, map_ties, map_with_abc,
+        read_liberty,
     },
-    seq::{CompRegOp, FirRegOp},
+    seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
     synth::{Aig, AndInvOp, InitialState, lower_sync_resets, lower_to_strict_aig, module_to_aig},
 };
 use v_parser::{driver::compile_sources, link::DesignConfig};
@@ -140,6 +144,45 @@ fn flop_bits(ctx: &Context, module: &ModuleOp, library: &LibraryOp) -> Bits {
         }
     }
     bits
+}
+
+/// The most readers of a net that is not a clock. A bit of a word is a net of its
+/// own, and a reset read as data is the same net.
+fn worst_fanout(ctx: &Context, module: &ModuleOp) -> usize {
+    let source = |mut v: Value| {
+        while let Some(op) = v.defining_op().filter(|op| {
+            Operation::is_op::<FromResetOp>(*op, ctx) || Operation::is_op::<ToResetOp>(*op, ctx)
+        }) {
+            v = op.deref(ctx).get_operand(0);
+        }
+        let extract = v.defining_op();
+        let extract = extract.and_then(|op| Operation::get_op::<ExtractOp>(op, ctx));
+        extract.map_or((v, None), |e| (e.val(ctx), e.low_bit(ctx).ok()))
+    };
+    let clock = ClockType::get(ctx).into();
+    let mut readers: Vec<((Value, Option<IntegerAttr>), usize)> = Vec::new();
+    let mut index = HashMap::new();
+    for op in module.get_body(ctx).deref(ctx).iter(ctx) {
+        if Operation::is_op::<ExtractOp>(op, ctx)
+            || Operation::is_op::<FromResetOp>(op, ctx)
+            || Operation::is_op::<ToResetOp>(op, ctx)
+        {
+            continue;
+        }
+        for v in op
+            .deref(ctx)
+            .operands()
+            .filter(|v| v.get_type(ctx) != clock)
+        {
+            let net = source(v);
+            let at = *index.entry(net.clone()).or_insert_with(|| {
+                readers.push((net, 0));
+                readers.len() - 1
+            });
+            readers[at].1 += 1;
+        }
+    }
+    readers.into_iter().map(|(_, n)| n).max().unwrap_or(0)
 }
 
 /// How often each cell is used.
@@ -274,14 +317,33 @@ fn expanded(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) -> Aig {
     graph(ctx, module)
 }
 
-/// Map logic and registers. Returns the number of cells for each.
-fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &Abc) -> (usize, usize) {
+/// How many cells each step makes.
+#[derive(Debug)]
+struct Counts {
+    logic: usize,
+    flops: usize,
+    ties: usize,
+    buffers: usize,
+}
+
+const MAX_FANOUT: usize = 16;
+
+/// Take a module from a strict AIG to a fully mapped netlist.
+fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &Abc) -> Counts {
     let body = module.get_body(ctx);
     lower_sync_resets(ctx, body).expect("synchronous resets");
     lower_to_strict_aig(ctx, body).expect("strict AIG");
-    let cells = map_with_abc(ctx, module, library, abc).expect("map the logic");
+    let logic = map_with_abc(ctx, module, library, abc).expect("map the logic");
     let flops = map_registers(ctx, module, library).expect("map the registers");
-    (cells, flops)
+    let ties = map_ties(ctx, module, library).expect("map the constants");
+    let buffer = format!("{LIBRARY}__buf_4");
+    let buffers = buffer_fanout(ctx, module, library, &buffer, MAX_FANOUT).expect("buffer");
+    Counts {
+        logic,
+        flops,
+        ties,
+        buffers,
+    }
 }
 
 fn check(design: &str) {
@@ -303,15 +365,21 @@ fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) 
         let module = import(&mut ctx);
         let source = graph(&ctx, &module);
         let bits = register_bits(&ctx, &module);
-        let (cells, flops) = map_all(&mut ctx, &module, &library, &abc);
+        let counts = map_all(&mut ctx, &module, &library, &abc);
 
-        check_netlist(&ctx, &module, &[library], NetlistForm::Partial).expect("a netlist");
+        check_netlist(&ctx, &module, &[library], NetlistForm::Mapped).expect("fully mapped");
+        assert!(worst_fanout(&ctx, &module) <= MAX_FANOUT, "{design}");
         assert!(all::<AndInvOp>(&ctx, &module).is_empty(), "{design}");
         assert!(all::<CompRegOp>(&ctx, &module).is_empty(), "{design}");
         assert!(all::<FirRegOp>(&ctx, &module).is_empty(), "{design}");
         assert_eq!(flop_bits(&ctx, &module, &library), bits, "{design}");
-        assert_eq!(bits.iter().sum::<usize>(), flops, "{design}");
+        assert_eq!(bits.iter().sum::<usize>(), counts.flops, "{design}");
         let used = histogram(&ctx, &module);
+        // An inverter on a reset is in no count.
+        let cells = used.values().sum::<usize>();
+        let counted = counts.logic + counts.flops + counts.buffers;
+        assert!(cells == counted || cells == counted + 1, "{design}");
+        assert_eq!(all::<TieOp>(&ctx, &module).len(), counts.ties, "{design}");
         for cell in used.keys() {
             let def = library.cell(&ctx, cell).expect("a cell of the library");
             assert!(!def.is_dont_use(&ctx), "{design}: {cell}");
@@ -319,13 +387,10 @@ fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) 
         if wrong {
             exchange(&ctx, &module);
         } else {
-            let ties = all::<TieOp>(&ctx, &module).len();
             println!(
-                "{design}: {} ANDs, {cells} cells for logic, {flops} flops \
-                 (async reset to 0: {}, to 1: {}), {} kinds, {ties} ties",
+                "{design}: {} ANDs, {counts:?}, async resets to 0 and 1: {:?}, {} kinds of cell",
                 source.ands.len(),
-                bits[1],
-                bits[2],
+                &bits[1..],
                 used.len()
             );
         }
@@ -386,13 +451,15 @@ fn r5() {
 
 /// A register whose reset is asynchronous and active high, with a value that has
 /// both bits. The flops of sky130 have pins that are active low, so this needs an
-/// inverter and both kinds of flop. None of R1–R5 does.
+/// inverter and both kinds of flop. The inverter drives 40 flops, which is too
+/// many, and one output is constant. None of R1–R5 needs all of this.
 #[test]
-fn a_reset_that_must_be_inverted() {
-    let source = "module mixed(input logic clk, input logic rst, input logic [3:0] d,
-                               output logic [3:0] q);
+fn an_inverted_reset_and_constants() {
+    let source = "module mixed(input logic clk, input logic rst, input logic [39:0] d,
+                               output logic [39:0] q, output logic [3:0] id);
+          assign id = 4'b1010;
           always_ff @(posedge clk or posedge rst)
-            if (rst) q <= 4'b0110; else q <= ~(d & q);
+            if (rst) q <= 40'h6; else q <= ~(d & q);
         endmodule";
     let config = DesignConfig {
         reset: Some("rst".into()),
@@ -405,7 +472,7 @@ fn a_reset_that_must_be_inverted() {
         let res = compile_sources(ctx, &[("mixed.sv", source)], &config);
         assert!(!res.has_errors, "{}", res.render_diagnostics());
         lower(ctx, &res.modules, SMALL);
-        assert_eq!(register_bits(ctx, &res.modules[0]), [0, 2, 2]);
+        assert_eq!(register_bits(ctx, &res.modules[0]), [0, 38, 2]);
         res.modules[0]
     });
 }

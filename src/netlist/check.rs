@@ -35,19 +35,20 @@ use crate::{
 };
 
 /// How far a module has been mapped to cells.
+///
+/// A net on a cell is a single bit. A word is only a bundle of nets: in both
+/// forms it may be at a port of the module or of an instance, where
+/// `comb.extract` takes a bit out of it and `comb.concat` puts it together, as in
+/// [`Form::BitBlasted`](crate::synth::Form::BitBlasted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetlistForm {
     /// Cells, next to `synth.and_inv`, constants and registers that are not
     /// mapped yet. Only for use between mapping passes.
-    ///
-    /// Nets on cells are single bits. Ports, registers and instances may still
-    /// have words, with `comb.extract` and `comb.concat` next to them, as in
-    /// [`Form::BitBlasted`](crate::synth::Form::BitBlasted).
     Partial,
     /// Only cells, ties that have a cell, and instances of other modules, next
     /// to `seq.from_reset` and `seq.to_reset`, which only name a net again. No
-    /// cell is one that the library says not to use. Every net is a single
-    /// bit. This is what place and route takes.
+    /// cell is one that the library says not to use. This is what place and
+    /// route takes.
     Mapped,
 }
 
@@ -98,6 +99,13 @@ pub fn is_fully_mapped(ctx: &Context, module: &ModuleOp, libraries: &[LibraryOp]
     check_netlist(ctx, module, libraries, NetlistForm::Mapped).is_ok()
 }
 
+/// Whether `op` is logic or a register that no cell implements yet.
+pub(super) fn is_unmapped_logic(ctx: &Context, op: Ptr<Operation>) -> bool {
+    Operation::is_op::<AndInvOp>(op, ctx)
+        || Operation::is_op::<CompRegOp>(op, ctx)
+        || Operation::is_op::<FirRegOp>(op, ctx)
+}
+
 struct Checker<'a> {
     ctx: &'a Context,
     definitions: HashMap<CellRefAttr, CellDefOp>,
@@ -126,15 +134,12 @@ impl Checker<'_> {
     }
 
     fn net(&self, ty: TypeHandle, loc: Location) -> Result<()> {
-        let kinds = [PinKind::Data, PinKind::Clock, PinKind::AsyncReset];
-        if kinds.iter().any(|k| k.net_type(self.ctx) == ty)
-            || (self.form == NetlistForm::Partial && is_allowed_type(self.ctx, ty))
-        {
+        if is_allowed_type(self.ctx, ty) {
             return Ok(());
         }
         verify_err!(
             loc,
-            "a net of a netlist must be an i1, a clock or a reset, found {}",
+            "a net of a netlist must be a bit, a word, a clock or a reset, found {}",
             ty.disp(self.ctx)
         )
     }
@@ -177,16 +182,11 @@ impl Checker<'_> {
         if let Some(instance) = Operation::get_op::<InstanceOp>(op, ctx) {
             return Ok(Some(instance.instance_name(ctx)?.into()));
         }
-        if self.form == NetlistForm::Partial {
-            check_bit_blasted(ctx, body, op)?;
-        }
-        let unmapped = Operation::is_op::<AndInvOp>(op, ctx)
+        check_bit_blasted(ctx, body, op)?;
+        let unmapped = is_unmapped_logic(ctx, op) || Operation::is_op::<ConstantOp>(op, ctx);
+        let allowed = Operation::is_op::<OutputOp>(op, ctx)
             || Operation::is_op::<ConcatOp>(op, ctx)
             || Operation::is_op::<ExtractOp>(op, ctx)
-            || Operation::is_op::<ConstantOp>(op, ctx)
-            || Operation::is_op::<CompRegOp>(op, ctx)
-            || Operation::is_op::<FirRegOp>(op, ctx);
-        let allowed = Operation::is_op::<OutputOp>(op, ctx)
             || Operation::is_op::<FromResetOp>(op, ctx)
             || Operation::is_op::<ToResetOp>(op, ctx)
             || (unmapped && self.form == NetlistForm::Partial);

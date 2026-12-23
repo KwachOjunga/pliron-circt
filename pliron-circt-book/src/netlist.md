@@ -106,8 +106,23 @@ There is one more trap. The clear pin of `dfrtp_1` is active-low. If the design'
 reset is active-high, an inverter must go in between. One that is forgotten gives
 a chip that is reset all the time, except when it should be.
 
-> **Not built yet.** Cells for constants, and buffers for wires with many readers. A
-> mapper of our own for the logic is planned for later.
+## Constants and buffers
+
+Two things are left before every part of the design is a real cell.
+
+**Constants.** A pin that is always 1 or 0 is not simply wired to the power supply, as
+a voltage spike could damage the thin transistor behind it. A **tie cell** provides the
+constant instead. In sky130 it is `conb_1`.
+
+**Buffers.** An output can only drive so many inputs before it becomes slow. The number
+of inputs on a wire is its **fanout**. A reset may go to a thousand flip-flops. So
+pliron-circt puts buffers in between, in a tree: with at most 16 readers for each, a
+thousand flip-flops need 63 buffers, those need 4 more, and the reset itself drives only
+those 4. The clock gets a tree too, but the place-and-route tool builds that one,
+because it knows where the cells are.
+
+> **Not built yet.** Writing the netlist as Verilog for the next tool. A mapper of our
+> own for the logic is planned for later.
 
 ## The netlist dialect
 

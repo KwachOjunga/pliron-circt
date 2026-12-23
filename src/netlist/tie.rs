@@ -117,7 +117,15 @@ impl TieOp {
 
     /// The name of the pin of `def` that drives the net, if there is one.
     pub fn pin(&self, ctx: &Context, def: &CellDefOp) -> Result<Option<String>> {
-        let value = self.value(ctx)?;
+        Self::output_with(ctx, def, self.value(ctx)?)
+    }
+
+    /// The name of the first output of `def` that is always `value`.
+    pub(super) fn output_with(
+        ctx: &Context,
+        def: &CellDefOp,
+        value: bool,
+    ) -> Result<Option<String>> {
         let outputs = def.outputs(ctx)?.into_iter().zip(def.yielded(ctx));
         let mut same = outputs
             .filter(|(_, v)| get_constant_value(ctx, *v).is_some_and(|c| c.is_zero() != value));

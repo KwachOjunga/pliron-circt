@@ -15,7 +15,8 @@ current plan.
 | Reading Liberty files | works, for all 428 cells of sky130 |
 | Mapping logic to cells with ABC | works, for all five reference designs |
 | Mapping registers to flip-flop cells | works, for all five reference designs |
-| Constants, buffers, the Verilog netlist, gate G3 | planned next |
+| Cells for constants, and buffers | work: all five reference designs are fully mapped |
+| The Verilog netlist, gate G3 | planned next |
 | Place and route, gate G4, GDSII | planned |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |
