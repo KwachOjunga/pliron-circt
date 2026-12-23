@@ -9,11 +9,42 @@ What checks exist, what each one catches, and how to run it locally.
 | Audit ratchet | Open soundness findings (`docs/soundness_audit.md`) | `cargo test -- --ignored` | When fixing a finding |
 | Reference designs | Behaviour of the corpus R1–R5 in Verilator | `make -C designs sim` | When touching `designs/` |
 | **Gate G1** | An import that changes behaviour: the emitted IR of R1–R5 against Verilator, cycle by cycle ([tools/irsim](../tools/irsim/README.md)) | `G1_REQUIRE_VERILATOR=1 G1_CYCLES=100000 cargo test -p irsim --test g1` | When touching `v-parser` or `comb`/`seq` semantics; in CI |
+| Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
 | **Fuzzing** (cargo-fuzz) | Panics and wrong results on inputs nobody wrote a test for | `scripts/fuzz.sh <target>` | Locally, before merging verifier or `eval` changes |
 | **Mutation testing** (cargo-mutants) | Code whose bugs the tests would not notice | `scripts/mutants.sh` | Locally, after adding rules or tests |
 
 Fuzzing and mutation testing run locally only. They are not part of CI or
 `pre-ci.sh`.
+
+## External tools
+
+Gates G2 and G3 need Yosys, ABC, `eqy` and the `sky130_fd_sc_hd` cells. They
+are pinned by checksum in [flow/versions.lock](../flow/versions.lock), and need
+no root access:
+
+```bash
+make tools
+```
+
+```bash
+make verify-tools
+```
+
+- **Size:** about 780 MiB to download, and 1.3 GB unpacked. The archives are
+  deleted afterwards. A download is only needed when the lock file changes.
+- **Place:** `~/.cache/pliron-circt`, or `$PLIRON_CIRCT_TOOLS`. To remove the
+  tools, or versions that are no longer pinned, delete that directory.
+- **Use in scripts:** source `flow/tools.sh`, which sets `YOSYS`, `ABC`, `EQY`
+  and `SKY130_HD`. The tools are not put on `PATH`, because the suite also
+  contains its own `verilator` and `python3`.
+- **What is left out:** FPGA place and route, VHDL, waveform viewers and Icarus
+  Verilog from the suite, and all but the Verilog models and three corners
+  (typical, slow and fast) of the cell library.
+- **What the check proves:** the versions match the lock file, each equivalence
+  checker accepts a correct circuit *and rejects a wrong one*, and every cell in
+  the Liberty files has a Verilog model.
+
+Linux on x86_64 only.
 
 ## Fuzzing
 

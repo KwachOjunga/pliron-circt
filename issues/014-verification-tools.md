@@ -11,14 +11,14 @@ AIGER round trips, gates G2 and G3, the Liberty reader and the ABC bridge need Y
 
 ## Scope
 
-- [ ] Pin Yosys, ABC and `eqy` (for example an OSS CAD Suite release by checksum, or distro packages by version) in a small lock file that `toolchain-pin` later reuses.
-- [ ] Fetch only the `sky130_fd_sc_hd` Liberty (`.lib`) and Verilog cell models into a cached directory, pinned to the same open_pdks commit as `toolchain-pin`.
-- [ ] Add a `make verify-tools` check, and install the tools in CI for the jobs that need them.
+- [x] Pin Yosys, ABC and `eqy` (for example an OSS CAD Suite release by checksum, or distro packages by version) in a small lock file that `toolchain-pin` later reuses.
+- [x] Fetch only the `sky130_fd_sc_hd` Liberty (`.lib`) and Verilog cell models into a cached directory, pinned to the same open_pdks commit as `toolchain-pin`. (The `toolchain-pin` branch no longer exists, so `flow/versions.lock` sets the commit and #024 must follow it.)
+- [x] Add a `make verify-tools` check, and install the tools in CI for the jobs that need them.
 
 ## Acceptance criteria
 
-- [ ] `make verify-tools` passes locally and in CI.
-- [ ] Total download stays under 1 GB.
+- [x] `make verify-tools` passes locally and in CI.
+- [x] Total download stays under 1 GB.
 
 ## What this unlocks
 
