@@ -5,6 +5,7 @@
 //! before it is mapped onto library cells. State stays in `seq` registers.
 //! See `docs/synth_dialect.md`.
 
+pub(crate) mod bit_blast;
 pub(crate) mod builder;
 pub(crate) mod canonicalization;
 pub(crate) mod forms;
@@ -15,11 +16,14 @@ pub(crate) mod ops;
 pub(crate) mod wires;
 
 #[cfg(test)]
+mod aig_tests;
+#[cfg(test)]
 mod lower_comb_tests;
 #[cfg(test)]
 mod tests;
 
 // Re-exports
+pub use bit_blast::bit_blast;
 pub use canonicalization::{Flatten, canonicalize_and_inv};
 pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};
 pub use lower_arith::{Adder, LowerOptions, Multiplier};
