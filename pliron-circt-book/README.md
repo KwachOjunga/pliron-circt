@@ -7,9 +7,27 @@ The text is in `src/`, and `src/SUMMARY.md` is the table of contents.
 |---|---|
 | `./build.sh` | Builds the book into `book/`, with a pinned mdBook, and checks its links |
 | `./listings.sh` | Writes `src/listings/` again from the real tools. Needs `make tools` |
-| `./deploy.py` | Builds the book and deploys it to Vercel |
+| `./vercel-build.sh` | The build on Vercel's own machines, called by `vercel.json` |
+| `./deploy.py` | Builds the book here and deploys it to Vercel by hand |
 
-## Deploying to Vercel
+## Automatic deployment
+
+Vercel watches the GitHub repository. It deploys the book to the public address when a
+change to it reaches `main`, and makes a preview for other branches. No token is needed.
+Set it up once:
+
+1. On <https://vercel.com/new>, import the GitHub repository.
+2. Set **Root Directory** to `pliron-circt-book`. `vercel.json` there sets everything
+   else.
+3. Press **Deploy**.
+
+A push that does not change the book is skipped. If the build or the check of the links
+fails, the old version stays online.
+
+The listings are not regenerated. After a change to the compiler, run `./listings.sh` and
+commit the result.
+
+## Deploying by hand
 
 1. Create a token at <https://vercel.com/account/tokens>.
 2. Look at what would be sent. This sends nothing:

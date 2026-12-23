@@ -1,0 +1,26 @@
+# Builds the book and checks its links when a change touches it. Vercel builds
+# and deploys it by itself (pliron-circt-book/README.md).
+name: Book
+
+on:
+  push:
+    branches: [ "main" ]
+    paths: &paths
+      - "pliron-circt-book/**"
+      # The book includes this file.
+      - "v-parser/examples/counter/counter.sv"
+      - ".github/workflows/book.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v4
+    - run: pliron-circt-book/build.sh
