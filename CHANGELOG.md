@@ -9,6 +9,8 @@
 
 ## Added
 
+  - `netlist::write_verilog` writes a fully mapped design as a structural Verilog
+    netlist, with every name escaped or refused.
   - `netlist::map_ties` gives constants tie cells, and `netlist::buffer_fanout` limits
     the readers of a net with trees of buffers. With them R1–R5 are fully mapped.
   - `NetlistForm::Mapped` allows words at ports, as wiring. They were an error.

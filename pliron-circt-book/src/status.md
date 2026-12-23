@@ -16,7 +16,8 @@ current plan.
 | Mapping logic to cells with ABC | works, for all five reference designs |
 | Mapping registers to flip-flop cells | works, for all five reference designs |
 | Cells for constants, and buffers | work: all five reference designs are fully mapped |
-| The Verilog netlist, gate G3 | planned next |
+| The Verilog netlist | works: all five reference designs pass Verilator's lint |
+| Gate G3 | planned next |
 | Place and route, gate G4, GDSII | planned |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |

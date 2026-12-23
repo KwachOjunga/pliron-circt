@@ -11,7 +11,8 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
-| The Verilog netlist, expansion to `synth` | not implemented |
+| Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
+| Expansion to `synth` | not implemented |
 | `placement`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
 The examples below use a short notation. The printed form is the generic one
@@ -340,11 +341,8 @@ reset style, polarity and enable). See
 
 ### Out of `netlist`
 
-- **Gate-level Verilog netlist** (the handoff format). This contains *only*
-  module headers, `wire` declarations and cell instances with named port
-  connections (`.A(n1)`). There are no expressions, so the printer cannot
-  introduce precedence or expression-blowup bugs (audit findings C3, H10).
-  Every identifier is escaped (audit finding C9).
+- **Gate-level Verilog netlist** (the handoff format), by `write_verilog`. See
+  [The Verilog netlist](#the-verilog-netlist).
 - **DEF / OpenDB** (later): instances, nets and placement constraints, written
   directly into OpenROAD's database.
 - **Back to `synth`**, for checking: replace each cell with its function region
@@ -366,11 +364,17 @@ hw.module @xor2(%a: i1, %b: i1) -> (y: i1) {
 
 **Emitted handoff (gate-level Verilog)**
 ```verilog
-module xor2 (input a, input b, output y);
-  wire n1, n2, n3;
-  nand2_1 u1 (.A(a),  .B(b),  .Y(n1));
-  nand2_1 u2 (.A(a),  .B(n1), .Y(n2));
-  nand2_1 u3 (.A(b),  .B(n1), .Y(n3));
+module xor2 (
+  input a,
+  input b,
+  output y
+);
+  wire n1;
+  wire n2;
+  wire n3;
+  nand2_1 u1 (.A(a), .B(b), .Y(n1));
+  nand2_1 u2 (.A(a), .B(n1), .Y(n2));
+  nand2_1 u3 (.A(b), .B(n1), .Y(n3));
   nand2_1 u4 (.A(n2), .B(n3), .Y(y));
 endmodule
 ```
@@ -514,6 +518,44 @@ Place and route sizes the buffers and may replace the trees.
 
 **Preserved** by both: the function of each output and register, since a buffer passes its
 input on and a tie is the constant. On an error the module stays as it was.
+
+## The Verilog netlist
+
+`write_verilog(ctx, modules, externs, libraries)` gives the text that place and route
+reads. Every module must be fully mapped, and every instance must be of a module or an
+external module that is given. The cells and external modules are used, not written.
+
+The text contains only:
+
+| | |
+|---|---|
+| module headers | words appear only here, as `input [7:0] d` |
+| `wire n0;` | always a single bit |
+| instances | with named connections. A word port of an instance gets its bits, `{n2, n1, n0}` |
+| `assign y = n0;` | only if an output port is one more name of a net |
+
+There is no expression with an operator, so precedence cannot go wrong and nothing can
+be duplicated (audit findings C3 and H10).
+
+- **`assign`** appears where an input goes straight to an output, and where one net is
+  at several outputs. The IR allows both, and a Verilog port cannot be left out. Tools that
+  accept no `assign` need a buffer there, which no pass adds yet.
+- **Open outputs** are written as `.CO()`, so that a reader sees that nothing was forgotten.
+- **Supply pins** are not written. Place and route connects the power.
+
+**Names.** Modules, ports and instances keep their names exactly, because constraints and
+reports refer to them. A net is named after the one output it drives, else after its name
+in the IR, else `n0`, `n1` and so on. Net names are only hints, so one that is taken gets a
+number. An instance with the name of a port is an error, and the mappers avoid it.
+
+**Escaping** (audit finding C9). A name that is not a plain identifier, or is a reserved
+word of SystemVerilog, is written as `\u[0] `. The space at the end is part of the syntax. A
+name with a space, a control character or a character outside of ASCII could end the
+identifier early, so it is an error.
+
+**Preserved:** each instance with its name and cell, and which net is on which pin.
+**Dropped:** source locations, `dont_touch`, and whether a net is a clock or a reset. Constraints
+have to carry the last two.
 
 ## Known limitations
 

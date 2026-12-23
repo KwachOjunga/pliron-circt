@@ -11,12 +11,12 @@ The handoff format contains instances and wires only.
 
 ## Scope
 
-- [ ] Named port connections; escaped identifiers; buses only on ports; no expressions.
+- [x] Named port connections; escaped identifiers; buses only on ports; no expressions.
 
 ## Acceptance criteria
 
-- [ ] The output passes `verilator --lint-only` with the sky130 cell models.
-- [ ] A name-injection test is rejected or escaped (closes the C9 class for this backend).
+- [x] The output passes `verilator --lint-only` with the sky130 cell models.
+- [x] A name-injection test is rejected or escaped (closes the C9 class for this backend).
 
 ## What this unlocks
 
