@@ -10,7 +10,7 @@ use pliron::{
     context::{Context, Ptr},
     linked_list::ContainsLinkedList,
     location::Located,
-    op::{Op, verify_op},
+    op::verify_op,
     operation::Operation,
     printable::Printable,
     result::Result,
@@ -45,7 +45,11 @@ pub enum Form {
 /// op that is not allowed.
 pub fn check_form(ctx: &Context, module: &ModuleOp, form: Form) -> Result<()> {
     verify_op(module, ctx)?;
-    let body = module.get_body(ctx);
+    check_block(ctx, module.get_body(ctx), form)
+}
+
+/// Fail unless `body`, which must verify, is in `form`.
+pub(super) fn check_block(ctx: &Context, body: Ptr<BasicBlock>, form: Form) -> Result<()> {
     for op in body.deref(ctx).iter(ctx) {
         check_synth(ctx, op)?;
         if form >= Form::BitBlasted {
@@ -58,7 +62,7 @@ pub fn check_form(ctx: &Context, module: &ModuleOp, form: Form) -> Result<()> {
     for arg in body.deref(ctx).arguments() {
         if !is_allowed_type(ctx, arg.get_type(ctx)) {
             return verify_err!(
-                module.loc(ctx),
+                body.deref(ctx).loc(),
                 "synth form allows only integer, clock and reset ports, found {}",
                 arg.get_type(ctx).disp(ctx)
             );
@@ -135,13 +139,13 @@ fn check_synth(ctx: &Context, op: Ptr<Operation>) -> Result<()> {
     Ok(())
 }
 
-fn is_register(ctx: &Context, op: Ptr<Operation>) -> bool {
+pub(super) fn is_register(ctx: &Context, op: Ptr<Operation>) -> bool {
     Operation::is_op::<CompRegOp>(op, ctx) || Operation::is_op::<FirRegOp>(op, ctx)
 }
 
 /// Whether `v` is where a word may come from: a port, a register or an
 /// instance.
-fn is_word_source(ctx: &Context, body: Ptr<BasicBlock>, v: Value) -> bool {
+pub(super) fn is_word_source(ctx: &Context, body: Ptr<BasicBlock>, v: Value) -> bool {
     match v.defining_op() {
         Some(def) => is_register(ctx, def) || Operation::is_op::<InstanceOp>(def, ctx),
         None => v.defining_block() == Some(body),

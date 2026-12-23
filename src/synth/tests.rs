@@ -29,24 +29,29 @@ use crate::{
     test_support::{apint, arg, constant, context, int_ty, module},
 };
 
-fn append(ctx: &Context, body: Ptr<BasicBlock>, op: &impl Op) {
+pub(super) fn append(ctx: &Context, body: Ptr<BasicBlock>, op: &impl Op) {
     op.get_operation().insert_at_back(body, ctx);
 }
 
-fn and(ctx: &mut Context, body: Ptr<BasicBlock>, literals: &[Literal], ty: TypeHandle) -> Value {
+pub(super) fn and(
+    ctx: &mut Context,
+    body: Ptr<BasicBlock>,
+    literals: &[Literal],
+    ty: TypeHandle,
+) -> Value {
     let op = AndInvOp::new(ctx, literals, ty);
     append(ctx, body, &op);
     op.result(ctx)
 }
 
-fn finish(ctx: &mut Context, m: &ModuleOp, body: Ptr<BasicBlock>, outs: &[Value]) {
+pub(super) fn finish(ctx: &mut Context, m: &ModuleOp, body: Ptr<BasicBlock>, outs: &[Value]) {
     let out = OutputOp::new(ctx, outs.to_vec());
     append(ctx, body, &out);
     m.declare_numbered_outputs(ctx).unwrap();
 }
 
 /// The operands of the block's `hw.output`.
-fn outputs(ctx: &Context, body: Ptr<BasicBlock>) -> Vec<Value> {
+pub(super) fn outputs(ctx: &Context, body: Ptr<BasicBlock>) -> Vec<Value> {
     let last = body.deref(ctx).iter(ctx).last().unwrap();
     last.deref(ctx).operands().collect()
 }
@@ -55,7 +60,7 @@ fn node(ctx: &Context, v: Value) -> AndInvOp {
     Operation::get_op::<AndInvOp>(v.defining_op().unwrap(), ctx).unwrap()
 }
 
-fn count_nodes(ctx: &Context, body: Ptr<BasicBlock>) -> usize {
+pub(super) fn count_nodes(ctx: &Context, body: Ptr<BasicBlock>) -> usize {
     body.deref(ctx)
         .iter(ctx)
         .filter(|op| Operation::is_op::<AndInvOp>(*op, ctx))
@@ -520,7 +525,7 @@ fn check_forms(
     }
 }
 
-fn low_bit(ctx: &mut Context, body: Ptr<BasicBlock>, v: Value) -> Value {
+pub(super) fn low_bit(ctx: &mut Context, body: Ptr<BasicBlock>, v: Value) -> Value {
     let ty = pliron::builtin::types::IntegerType::get(
         ctx,
         32,

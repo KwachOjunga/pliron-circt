@@ -4,8 +4,8 @@
 //! The lowering is local: each op becomes a few nodes that compute the same
 //! function, inserted in its place with its location. Nodes stay as wide and
 //! as n-ary as the op they come from. Splitting them into bits and into
-//! two-operand nodes is a later pass (issue 013), so that it can choose the
-//! tree shapes.
+//! two-operand nodes is a later pass (`lower_to_strict_aig`), so that it can
+//! choose the tree shapes.
 
 use pliron::{
     basic_block::BasicBlock,

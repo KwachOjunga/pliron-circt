@@ -144,6 +144,31 @@ impl Word {
     /// Apply `synth.and_inv` to operands and their inversion flags. The
     /// inverse of an unknown bit is unknown.
     pub fn and_inv(literals: &[(&Word, bool)]) -> Result<Word, EvalError> {
+        // A strict AIG is made of these, thousands for each cycle.
+        if !literals.is_empty() && literals.iter().all(|(w, _)| w.width() == 1) {
+            return Ok(Word::and_inv_bits(literals));
+        }
+        Word::and_inv_words(literals)
+    }
+
+    /// [`Word::and_inv`] on 1-bit operands.
+    fn and_inv_bits(literals: &[(&Word, bool)]) -> Word {
+        let (mut value, mut unknown, mut decided) = (true, false, false);
+        for (w, inverted) in literals {
+            let bit = w.bits.is_zero() == *inverted;
+            value &= bit;
+            unknown |= !w.is_known();
+            decided |= w.is_known() && !bit;
+        }
+        let bits = APInt::from_u8(u8::from(value), nz(1));
+        if unknown && !decided {
+            Word::dont_care(bits)
+        } else {
+            Word::known(bits)
+        }
+    }
+
+    fn and_inv_words(literals: &[(&Word, bool)]) -> Result<Word, EvalError> {
         let values: Vec<Word> = literals
             .iter()
             .map(|(w, inverted)| match inverted {
@@ -305,6 +330,26 @@ mod tests {
         let one = Word::known(APInt::from_u64(3, nz(2)));
         let out = Word::and_inv(&[(&one, true), (&Word::undefined(2), false)]).unwrap();
         assert!(out.is_known());
+    }
+
+    /// The shortcut for single bits gives what the general rule gives.
+    #[test]
+    fn and_inv_is_the_same_on_single_bits() {
+        let literals: Vec<(Word, bool)> = all_words(1)
+            .into_iter()
+            .flat_map(|w| [(w.clone(), false), (w, true)])
+            .collect();
+        for a in &literals {
+            for b in &literals {
+                for c in &literals {
+                    for n in 1..=3 {
+                        let l: Vec<(&Word, bool)> =
+                            [a, b, c].iter().take(n).map(|(w, i)| (w, *i)).collect();
+                        assert_eq!(Word::and_inv_bits(&l), Word::and_inv_words(&l).unwrap());
+                    }
+                }
+            }
+        }
     }
 
     #[test]
