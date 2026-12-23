@@ -1,6 +1,17 @@
-# `netlist` Dialect Specification (draft)
+# `netlist` Dialect Specification
 
-Status: **proposed**. Nothing in this document is implemented yet.
+Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
+
+| Part | Status |
+|---|---|
+| `netlist.library`, `cell_def`, `yield` and their verifiers | implemented (`library.rs`, `attributes.rs`) |
+| `netlist.cell`, `netlist.tie` and their verifiers | implemented (`cell.rs`, `tie.rs`) |
+| Checks of a module: partially and fully mapped | implemented (`check_netlist`, `is_fully_mapped`) |
+| Reading Liberty, mapping, the Verilog netlist, expansion to `synth` | not implemented |
+| `placement`, `port_bus`, the `model` of a macro | not implemented: nothing produces or reads them yet |
+
+The examples below use a short notation. The printed form is the generic one
+of `pliron`; `fuzz/seeds/parse_verify/netlist_ops.pliron` is a complete design.
 
 Related documents: [synth_dialect.md](synth_dialect.md) (the layer above),
 [plans/technology_mapping_workplan.md](plans/technology_mapping_workplan.md),
@@ -116,27 +127,57 @@ its class.
 | Name | Type | Category | Meaning |
 |---|---|---|---|
 | `sym_name` | symbol | identity | cell name, for example `sky130_fd_sc_hd__nand2_1` |
-| `pins` | array of `{name, direction, kind}` | semantic | `direction ∈ {input, output, inout}`; `kind ∈ {data, clock, async_reset, async_set, scan_in, scan_enable, power, ground, tie}` |
+| `pins` | array of `{name, direction, kind}` | semantic | `direction ∈ {input, output, inout}`; `kind ∈ {data, clock, async_reset, async_set, scan_in, scan_enable, power, ground}` |
 | `class` | enum | semantic | `combinational`, `flop`, `latch`, `tie`, `buffer`, `clock_gate`, `macro`, `physical_only` (fill, tap, decap) |
+| `flop` | struct | semantic | for a flop: how its state behaves (see below) |
 | `area` | float | optimization (target-specific) | area from Liberty, in µm² |
 | `dont_use` | bool | optimization | the mapper must not choose this cell |
 
 **Regions.**
 - `combinational` cells have one region whose block arguments are the input
-  pins. It computes each output pin with `synth` and bit-routing ops and ends
-  with a `netlist.yield` of the outputs, in pin order. This is the cell's
-  **function**, derived from the Liberty `function` attribute.
-- `flop` cells have a region giving `next_state`, plus attributes
-  `clocked_on_edge ∈ {posedge, negedge}`, the `clear` / `preset` pin and its
-  polarity, and the output-to-state relationship (`Q`, `QN`).
-- `macro` cells have no function region. They are black boxes with pins (see
-  "Black boxes").
+  pins. It computes each output pin with `synth.and_inv` and `hw.constant`, and
+  ends with a `netlist.yield` of the outputs, in pin order. This is the cell's
+  **function**, derived from the Liberty `function` attribute. Every value is a
+  single bit, so no routing op is needed.
+- `buffer` cells yield their input, and `tie` cells yield constants.
+- `flop` cells have a region giving the next state. Its arguments are the data
+  and scan inputs in pin order, then the current state, which a flop with an
+  enable needs. The clock and the asynchronous pins are not arguments, because
+  they act on the state directly.
+- `latch`, `clock_gate`, `macro` and `physical_only` cells have no function
+  region. They are black boxes with pins (see "Black boxes").
+
+**The `flop` attribute** holds the clock `edge` (`Rising` or `Falling`), the
+`clear` and `preset` pins with the level at which each is active, and for each
+output pin whether it shows the state (Q) or its inverse (QN):
+
+```text
+if clear is active:        state := 0        (at once)
+else if preset is active:  state := 1        (at once)
+at the clock edge:         state := next_state(inputs, state)
+```
+
+While both are active the state is **undefined**. Liberty can say more
+(`clear_preset_var1`); a reader has to reject or drop such a cell when it
+matters.
+
+Supply pins (`power`, `ground`) are listed, but have no argument and no net.
 
 **Verification.**
 - Pin names are unique.
 - The function region's arguments and yields match the input and output pins.
-- `class = flop` requires exactly one `clock` pin.
-- `class = combinational` requires that the function region contains no state.
+- An `inout` pin is a supply, or belongs to a macro. Scan pins are inputs.
+- `combinational`: inputs and outputs, all for data.
+- `buffer`: one input and one output of the same kind. A buffer between two
+  clock pins keeps the net a clock.
+- `tie`: only outputs, all for data.
+- `flop` and `latch`: exactly one `clock` pin, and outputs for data.
+- `clock_gate`: exactly one clock input, and one output, a clock.
+- `physical_only`: no output.
+- `flop` is present exactly on flops. Its `clear` and `preset` are the only
+  pins of kind `async_reset` and `async_set`, and it describes every output.
+- A function region holds only `synth.and_inv` and `hw.constant`, so it has no
+  state, and it has no cycle.
 
 ### `netlist.cell`
 
@@ -157,15 +198,24 @@ cell's `flop` description, clocked by the net on its clock pin.
 | `cell` | symbol ref (`@lib::@cell`) | semantic | the cell definition |
 | `instance` | symbol | identity | instance name, unique in the module |
 | `dont_touch` | bool | optimization | sizing and buffering may not change it |
-| `placement` | optional `{x, y, orient, fixed}` | physical | a placement constraint, passed through to DEF |
-| `origin` | location | debug | the source construct the cell came from |
+| `placement` | optional `{x, y, orient, fixed}` | physical | a placement constraint, passed through to DEF (not implemented) |
+
+The source construct a cell came from is the location of the op, not an
+attribute.
 
 **Verification.**
 - `cell` resolves to a `cell_def` in a loaded library.
 - The operand and result counts and kinds match the pins: a clock pin operand
   must be `!seq.clock`, an async reset pin `!seq.reset`, other pins `i1`.
 - `instance` is unique in the enclosing module.
-- The cell is not `dont_use` (an error after mapping, a warning before).
+- The cell is not `dont_use` in a fully mapped netlist. A partially mapped one
+  may hold such a cell.
+- A cell with an `inout` signal pin cannot be instantiated yet.
+
+The op alone does not know its definition. Its nets are checked against the
+pins when a symbol table that holds the library is verified, and by
+`check_netlist`, which is given the libraries. Unique instance names, `dont_use`
+and cycles are properties of the module, so only `check_netlist` checks them.
 
 **Canonicalization.** None by default. Instance identity must be preserved.
 Cleanup passes are explicit: removing cells with no fanout that are not
@@ -191,13 +241,21 @@ Cleanup passes are explicit: removing cells with no fanout that are not
 **Purpose.** Constant 0 or 1. It is mapped to the library's tie-high or
 tie-low cell, or to a direct connection to a supply when the flow allows it.
 
-**Attributes.** `value: bool`; optionally `cell` (the tie cell to use).
+**Attributes.** `tie_value: bool`; optionally `tie_cell` (the tie cell to use)
+together with `tie_instance` (the name of the instance that this makes). The
+names have a prefix because attribute names are global in `pliron`.
 
-**Verification.** In *fully mapped* form, every `netlist.tie` has a `cell`.
+The net is on the first output of the cell that has the value, so one
+`netlist.tie` makes one instance, and the other outputs of its cell stay open.
+
+**Verification.** `tie_cell` and `tie_instance` come together. The cell is of
+class `tie` and has an output with the value. In *fully mapped* form, every
+`netlist.tie` has a `tie_cell`.
 
 ### `netlist.yield`
 
-The terminator of `cell_def` function regions.
+The terminator of `cell_def` function regions. Its operands are the outputs, or
+for a flop the next state.
 
 ## Hierarchy
 
@@ -230,16 +288,22 @@ its library plus the SDC is a complete input for static timing analysis.
 |---|---|
 | Structural | every cell resolves; pins match; instance names are unique; nets are single-bit |
 | Structural | one driver per net (guaranteed by SSA) |
-| Semantic | no combinational loop through `combinational` cells (classified by `class`, not by name) |
+| Semantic | no combinational loop through `combinational`, `buffer` and `clock_gate` cells (classified by `class`, not by name) |
 | Semantic | clock pins are driven only by clock nets (from ports, clock buffers or clock gates) |
+| Semantic | no combinational loop through a flop's asynchronous pins, which reach its outputs without a clock edge |
 | Target legality | no `dont_use` cells; every tie mapped; every macro has a LEF (checked before handoff) |
 
 ## Canonical forms
 
-1. **Partially mapped**: `netlist.cell` mixed with leftover `synth` ops. This is
-   legal only between mapping passes.
-2. **Fully mapped**: only `netlist.cell`, `netlist.tie` with a cell,
-   `hw.instance` and ports. This is the handoff contract.
+1. **Partially mapped** (`NetlistForm::Partial`): `netlist.cell` mixed with
+   leftover `synth.and_inv`, `hw.constant`, `seq.compreg` and `seq.firreg`. This
+   is legal only between mapping passes.
+2. **Fully mapped** (`NetlistForm::Mapped`): only `netlist.cell`, `netlist.tie`
+   with a cell, `hw.instance` and ports, and no `dont_use` cells. This is the
+   handoff contract.
+
+`check_netlist` checks either form. The names of cells, ties and `hw.instance`s
+are different from each other in both.
 
 ## Lowering
 
@@ -304,6 +368,14 @@ endmodule
 ## Known limitations
 
 - Single-bit nets only. Buses are recovered at emission.
+- No path is followed through latches and macros, so a loop through a
+  transparent latch, or through combinational paths of a macro, is not found.
+- The verifier of `hw.module` follows no path through a `netlist.cell`, because
+  it does not know the library. Only `check_netlist` finds such loops.
+- A net cannot change from `i1` to `!seq.reset`. So a reset that a flop or a gate
+  drives, as in a reset synchronizer, cannot be written yet, nor an unused
+  reset pin on a tie cell.
+- That each macro has a LEF is not checked.
 - No `inout` pins on internal cells in v1 (IO pads are macros).
 - No power pins in the logical netlist. Power is connected by place-and-route
   (PDN). Power-aware flows (UPF) need explicit supply nets later.
@@ -318,5 +390,8 @@ endmodule
   values forces clock-tree synthesis and timing analysis to guess clocks from
   connectivity. Keeping the `seq` types to the last layer preserves the
   information (AGENTS.md §8, §28).
+- **Why is there no pin kind `tie`?** An earlier draft had one. The class says
+  that a cell is a tie, and its function gives the value of each output, so the
+  kind would only repeat it.
 - **Why no canonicalization on cells?** At this level structure *is* the
   design. Merging two identical cells changes fanout, timing and placement.

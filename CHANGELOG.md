@@ -9,6 +9,10 @@
 
 ## Added
 
+  - The `netlist` dialect (feature `netlist`, on by default): cell libraries
+    (`netlist.library`, `netlist.cell_def`), instances of their cells
+    (`netlist.cell`, `netlist.tie`), and the checks `check_netlist` and
+    `is_fully_mapped` of a whole module. See `docs/netlist_dialect.md`.
   - Gate G2: ABC proves the strict AIGs of R1–R5 equal to their source, as read
     by Yosys. `synth::lower_memories` now names the registers of a memory after
     it, and the importer names memories.

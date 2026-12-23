@@ -11,12 +11,12 @@ The spec is written. The dialect is not.
 
 ## Scope
 
-- [ ] Add `netlist.library`, `cell_def`, `cell`, `tie` and `yield`, with their verifiers.
-- [ ] Add the 'fully mapped' check.
+- [x] Add `netlist.library`, `cell_def`, `cell`, `tie` and `yield`, with their verifiers.
+- [x] Add the 'fully mapped' check.
 
 ## Acceptance criteria
 
-- [ ] Unit tests for every verifier rule.
+- [x] Unit tests for every verifier rule.
 
 ## What this unlocks
 
