@@ -18,6 +18,9 @@ A list of currently supported dialects and their equivalent in the upstream CIRC
 New to hardware or to this project? Start with the book in
 [pliron-circt-book](pliron-circt-book/README.md).
 
+To take a reference design from Verilog to a checked GDSII file with one command, see
+[docs/gdsii_flow.md](docs/gdsii_flow.md).
+
 ---
 
 Use `hw` for structural identity and hierarchy, `comb` for pure zero-cycle

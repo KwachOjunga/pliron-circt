@@ -11,8 +11,8 @@ Close the first milestone.
 
 ## Scope
 
-- [ ] `make -C designs/R<n> gds` produces the GDSII, netlist, SDC, reports and the equivalence proofs in `out/`.
-- [ ] Document the known limitations.
+- [x] `make -C designs/R<n> gds` produces the GDSII, netlist, SDC, reports and the equivalence proofs in `out/`.
+- [x] Document the known limitations.
 
 ## Acceptance criteria
 

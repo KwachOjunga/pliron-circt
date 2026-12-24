@@ -162,9 +162,9 @@ A design only advances to the next stage once it has passed the previous gate.
 ## 6. Definition of done
 
 - [ ] R1–R5 pass G0–G4 in CI from a clean checkout, with one command per design.
-- [ ] Every equivalence proof is stored as an artifact next to its GDSII.
-- [ ] `docs/frontend_subset.md` lists the supported and rejected constructs.
-- [ ] Every audit finding on the downward path (C-1 … C-7) has its test passing,
+- [x] Every equivalence proof is stored as an artifact next to its GDSII.
+- [x] `docs/frontend_subset.md` lists the supported and rejected constructs.
+- [x] Every audit finding on the downward path (C-1 … C-7) has its test passing,
       not ignored.
-- [ ] The known limitations are written up: flat hierarchy, one clock, no
-      latches, flop memories, ABC mapping.
+- [x] The known limitations are written up: flat hierarchy, one clock, no
+      latches, flop memories, ABC mapping. See [gdsii_flow.md](../gdsii_flow.md).

@@ -11,3 +11,6 @@ fuzz/corpus/
 fuzz/artifacts/
 fuzz/coverage/
 mutants.out.old/
+
+# What `make -C designs/R1 gds` writes
+/out/
