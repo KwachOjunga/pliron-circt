@@ -40,6 +40,7 @@
 # Part VI: From electrons to switches
 
 - [Charge, voltage and current](electronics.md)
+- [Why some solids conduct](solids.md)
 
 # Reference
 

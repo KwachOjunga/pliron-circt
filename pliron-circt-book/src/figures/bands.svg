@@ -1,0 +1,12 @@
+<svg viewBox="0 0 680 235" role="img" aria-label="Energy bands of a metal, a semiconductor and an insulator" font-family="sans-serif" font-size="14">
+<g stroke="currentColor" stroke-width="1.5" fill="none">
+<path d="M40 205V25m-4 6l4-6l4 6"/>
+<rect x="80" y="110" width="130" height="80"/><rect x="80" y="55" width="130" height="80"/>
+<rect x="290" y="150" width="130" height="50"/><rect x="290" y="50" width="130" height="50"/>
+<rect x="500" y="165" width="130" height="35"/><rect x="500" y="30" width="130" height="35"/>
+<path d="M435 100v50m-4-44l4-6l4 6m-8 38l4 6l4-6M645 65v100m-4-94l4-6l4 6m-8 88l4 6l4-6"/></g>
+<g fill="currentColor" fill-opacity=".3"><rect x="80" y="110" width="130" height="80"/><rect x="290" y="150" width="130" height="50"/><rect x="500" y="165" width="130" height="35"/></g>
+<g fill="currentColor"><circle cx="330" cy="92" r="4"/><circle cx="375" cy="92" r="4"/></g>
+<g stroke="currentColor" fill="none" stroke-width="1.5"><circle cx="330" cy="159" r="4"/><circle cx="375" cy="159" r="4"/></g>
+<g fill="currentColor" text-anchor="middle"><text x="40" y="17" font-size="12">energy</text><text x="145" y="225">metal: bands overlap</text><text x="355" y="225">semiconductor: small gap</text><text x="565" y="225">insulator: large gap</text>
+<g font-size="12"><text x="355" y="70">conduction band</text><text x="355" y="187">valence band</text><text x="465" y="129">gap</text><text x="565" y="118">gap</text></g></g></svg>
