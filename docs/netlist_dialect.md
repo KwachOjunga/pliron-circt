@@ -439,12 +439,14 @@ functions that become equal by reordering the inputs, and by inverting inputs or
 
 ```text
 cell function ──► TruthTable ──► NpnClass::of ──► class ──► gates, the cheapest first
-function of a cut ──► TruthTable ──► NpnClass::of ──┘   └──► Connection: which input drives which pin,
+function of a cut ──► TruthTable ──► table of functions ──┘   └──► Connection: which input drives which pin,
                                                               and where an inverter is needed
 ```
 
 - `synth::TruthTable` holds a function of up to 16 inputs. `NpnClass::of` is exact, and takes up to 6: it
   tries every order and inversion, 46,080 steps for 6 inputs.
+- **A lookup does not search.** The set lists every function that its gates can compute with inverters: 11,438 for
+  the 19 classes of `sky130_fd_sc_hd`. This takes less than a second, once, and a mapper looks up millions.
 - Each output of a cell is a gate. A half adder is both an AND and an XOR.
 - `GateSet::skipped` lists the cells that are not there, with the reason: `dont_use`, state, or a function
   that is constant or too wide. `dont_use` is read when the set is made.
@@ -638,6 +640,29 @@ before others. The design outside has to release it in step with the clock.
 
 **Not written:** the strength of what drives the inputs, the load at the outputs, clock
 uncertainty and latency. They belong to a target, and come with place and route.
+
+## Matching cuts
+
+`GateSet::match_cut(cut)` says what can take the place of the logic between a [cut](synth_dialect.md#cuts) and
+its node:
+
+| `CutMatch` | Meaning |
+|---|---|
+| `Constant(value)` | the node always has this value |
+| `Leaf(literal)` | the node is one of the leaves, or its inverse |
+| `Gates(gates)` | one of these cells, the cheapest first. `connect` gives the literal for each input of the cell, and says whether its output is the inverse of the node |
+| `None` | no cell of the library, not even with inverters |
+
+- **Leaves that make no difference are left out** before the lookup, so redundant logic does not hide a cell.
+- **Inverters are not chosen here.** An inverted literal needs one, unless another cell computes that inverse
+  anyway. This is up to the choice of the cover.
+- **A node can lose its only match** if the cuts are limited, and those that stay have no cell. So the `rank` of a
+  mapper must put a cut with a cell before one without. The cut with just the two operands always has one, if the
+  library has a NAND or NOR of two inputs.
+
+`tools/irsim/tests/matching.rs` takes the 120,417 different functions of the cuts in the EPFL and ISCAS'85
+circuits. It lists in a way of its own what the cells can compute, and a function must be matched exactly if it is
+in that list. Each connection is evaluated for every input.
 
 ## Expansion
 

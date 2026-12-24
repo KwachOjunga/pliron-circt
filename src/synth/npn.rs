@@ -63,6 +63,23 @@ impl NpnTransform {
         }
     }
 
+    /// The way back, from the function that stands for the class.
+    fn inverse(&self) -> Self {
+        let mut back = NpnTransform {
+            inverted: 0,
+            ..*self
+        };
+        for (i, to) in self.order.iter().enumerate() {
+            if let Some(from) = back.order.get_mut(*to) {
+                *from = i;
+            }
+            if self.inverted & bit(i) != 0 {
+                back.inverted |= bit(*to);
+            }
+        }
+        back
+    }
+
     /// How to connect the function `gate` belongs to, so that it computes the
     /// one `self` belongs to. Both must be of the same class.
     pub fn connect(&self, gate: &NpnTransform) -> Connection {
@@ -92,30 +109,13 @@ impl NpnClass {
     /// other. For six inputs that is 46080 steps.
     pub fn of(function: &TruthTable) -> Option<(Self, NpnTransform)> {
         let inputs = function.inputs();
-        let mut word = function.as_word()?;
-        let mut now = NpnTransform::identity(inputs);
-        let (mut least, mut best) = (word, now);
-        let flips = inversions(inputs);
-        let swaps = orders(inputs);
-        let steps = swaps.iter().map(|s| Some(*s)).chain([None]);
-        for swap in steps {
-            for flip in core::iter::once(None).chain(flips.iter().map(|f| Some(*f))) {
-                if let Some(input) = flip {
-                    word = flip_in_word(word, input);
-                    now.flip(input);
-                }
-                let smaller = word.min(!word);
-                if smaller < least {
-                    least = smaller;
-                    best = now;
-                    best.output_inverted = smaller != word;
-                }
+        let word = function.as_word()?;
+        let (mut least, mut best) = (word, NpnTransform::identity(inputs));
+        walk(inputs, word, |word, transform| {
+            if word < least {
+                (least, best) = (word, transform);
             }
-            if let Some(input) = swap {
-                word = swap_in_word(word, input, input.saturating_add(1));
-                now.swap_next(input);
-            }
-        }
+        });
         let class = NpnClass {
             inputs,
             word: least,
@@ -123,9 +123,51 @@ impl NpnClass {
         Some((class, best))
     }
 
+    /// Call `visit` with every function of the class, as the word of a
+    /// [`TruthTable`], and with how that function becomes the one that stands for the
+    /// class. A symmetrical function comes more than once.
+    pub fn members(&self, mut visit: impl FnMut(u64, NpnTransform)) {
+        walk(self.inputs, self.word, |word, transform| {
+            visit(word, transform.inverse());
+        });
+    }
+
+    /// The number of inputs of the functions.
+    pub fn inputs(&self) -> usize {
+        self.inputs
+    }
+
     /// The function that stands for the class.
     pub fn function(&self) -> Option<TruthTable> {
         TruthTable::from_bits(self.inputs, self.word)
+    }
+}
+
+/// Call `visit` with each function that `word` can become, and how.
+fn walk(inputs: usize, mut word: u64, mut visit: impl FnMut(u64, NpnTransform)) {
+    let mut now = NpnTransform::identity(inputs);
+    let flips = inversions(inputs);
+    let swaps = orders(inputs);
+    for swap in swaps.iter().map(|s| Some(*s)).chain([None]) {
+        for flip in core::iter::once(None).chain(flips.iter().map(|f| Some(*f))) {
+            if let Some(input) = flip {
+                word = flip_in_word(word, input);
+                now.flip(input);
+            }
+            visit(word, now);
+            let output_inverted = true;
+            visit(
+                !word,
+                NpnTransform {
+                    output_inverted,
+                    ..now
+                },
+            );
+        }
+        if let Some(input) = swap {
+            word = swap_in_word(word, input, input.saturating_add(1));
+            now.swap_next(input);
+        }
     }
 }
 

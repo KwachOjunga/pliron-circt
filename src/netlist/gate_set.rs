@@ -1,6 +1,6 @@
 //! The cells of a library by the functions that they can compute.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use pliron::{
     builtin::op_interfaces::SymbolOpInterface, context::Context, linked_list::ContainsLinkedList,
@@ -31,6 +31,13 @@ pub struct LibraryGate {
     transform: NpnTransform,
 }
 
+impl LibraryGate {
+    /// How to connect the gate to compute a function of its class.
+    pub(super) fn connect(&self, function: &NpnTransform) -> Connection {
+        function.connect(&self.transform)
+    }
+}
+
 /// A gate that can compute a function.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Match<'a> {
@@ -42,7 +49,11 @@ pub struct Match<'a> {
 /// The gates of a library, by NPN class. The cheapest comes first.
 #[derive(Clone, Debug, Default)]
 pub struct GateSet {
-    classes: HashMap<NpnClass, Vec<LibraryGate>>,
+    classes: Vec<Vec<LibraryGate>>,
+    /// Every function that a gate can compute with inverters, by its number of
+    /// inputs and its word: the class, and how it becomes the one that stands for it.
+    /// A mapper looks up millions of functions, so this must not search.
+    functions: HashMap<(usize, u64), (usize, NpnTransform)>,
     /// The cells that a mapper cannot choose by their function, and why.
     pub skipped: Vec<(String, Skipped)>,
 }
@@ -62,22 +73,29 @@ impl GateSet {
     /// Find the class of each output of each combinational cell and buffer.
     pub fn new(ctx: &Context, library: &LibraryOp) -> Self {
         let mut set = GateSet::default();
+        let mut classes: BTreeMap<NpnClass, Vec<LibraryGate>> = BTreeMap::new();
         for def in library.cells(ctx) {
             let cell = def.get_symbol_name(ctx).to_string();
             match gates(ctx, &def, &cell) {
                 Ok(gates) => {
                     for (class, gate) in gates {
-                        set.classes.entry(class).or_default().push(gate);
+                        classes.entry(class).or_default().push(gate);
                     }
                 }
                 Err(reason) => set.skipped.push((cell, reason)),
             }
         }
-        for gates in set.classes.values_mut() {
+        for (class, mut gates) in classes {
             gates.sort_by(|a, b| {
                 let key = |g: &LibraryGate| (g.outputs, g.cell.clone(), g.output);
                 a.area.total_cmp(&b.area).then_with(|| key(a).cmp(&key(b)))
             });
+            let (inputs, index) = (class.inputs(), set.classes.len());
+            class.members(|word, transform| {
+                let function = set.functions.entry((inputs, word));
+                function.or_insert((index, transform));
+            });
+            set.classes.push(gates);
         }
         set
     }
@@ -89,15 +107,22 @@ impl GateSet {
     /// Each gate comes once, with one way to connect it. If the function is
     /// symmetrical there are others, which can be faster.
     pub fn matches(&self, function: &TruthTable) -> Vec<Match<'_>> {
-        let Some((class, transform)) = NpnClass::of(function) else {
+        let Some((gates, transform)) = self.find(function) else {
             return vec![];
         };
-        let gates = self.classes.get(&class).into_iter().flatten();
-        let found = gates.map(|gate| Match {
+        let found = gates.iter().map(|gate| Match {
             gate,
-            connection: transform.connect(&gate.transform),
+            connection: gate.connect(&transform),
         });
         found.collect()
+    }
+
+    /// The gates that can compute `function`, and how it becomes the one that stands
+    /// for its class.
+    pub(super) fn find(&self, function: &TruthTable) -> Option<(&[LibraryGate], NpnTransform)> {
+        let key = (function.inputs(), function.as_word()?);
+        let (class, transform) = self.functions.get(&key)?;
+        Some((self.classes.get(*class)?, *transform))
     }
 
     /// The number of classes that have a gate.
@@ -107,7 +132,7 @@ impl GateSet {
 
     /// All gates, in no particular order.
     pub fn gates(&self) -> impl Iterator<Item = &LibraryGate> {
-        self.classes.values().flatten()
+        self.classes.iter().flatten()
     }
 }
 

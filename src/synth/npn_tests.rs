@@ -56,3 +56,25 @@ fn functions_of_a_class_find_each_other() {
     }
     assert!(NpnClass::of(&TruthTable::constant(7, true).unwrap()).is_none());
 }
+
+/// Every function of a class is a member, with the right way to connect it.
+#[test]
+fn a_class_knows_its_members() {
+    for inputs in 1..=3 {
+        let all: Vec<TruthTable> = (0..1_u64 << (1 << inputs))
+            .map(|bits| TruthTable::from_bits(inputs, bits).unwrap())
+            .collect();
+        for f in &all {
+            let (class, of_f) = NpnClass::of(f).unwrap();
+            let mut members = HashSet::new();
+            class.members(|word, transform| {
+                let g = TruthTable::from_bits(inputs, word).unwrap();
+                assert_eq!(connected(f, inputs, &transform.connect(&of_f)), g);
+                members.insert(word);
+            });
+            let expected = all.iter().filter(|g| NpnClass::of(g).unwrap().0 == class);
+            let expected: HashSet<u64> = expected.map(|g| g.as_word().unwrap()).collect();
+            assert_eq!(members, expected);
+        }
+    }
+}
