@@ -45,6 +45,10 @@
 - [Junctions and transistors](transistors.md)
 - [How to judge a material](figures-of-merit.md)
 
+# Part VII: What to build it from
+
+- [Silicon](silicon.md)
+
 # Reference
 
 - [hw types and operations](reference/hw.md)
