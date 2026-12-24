@@ -1,16 +1,18 @@
 # Logic in memory
 
-A memory row holds thousands of bits, side by side, and can bring out all of them at
-once. What if we could compute on whole rows, *without taking them out*? This chapter
-shows that three common kinds of memory can do so. Each has its own natural gate. For
-each we look at addition, and so arrive at a new kind of synthesis, in which the result
-is not a netlist but a **program**.
+We have seen that a memory row holds thousands of bits, side by side, that [every read
+opens all of them](memory-arrays.md#the-parts-of-an-array), and that [almost none leave
+the chip](dram-system.md#the-full-warehouse). What if we could compute on whole rows,
+*without taking them out*? This chapter shows that three common kinds of memory can do
+so. Each has its own natural gate. For each we look at addition, and so arrive at a new
+kind of synthesis, in which the result is not a netlist but a **program**.
 
 ## SRAM: two rows at once
 
-In normal use, one word line is on, and the cell pulls down one of its two bit lines, BL
-if it holds a 0 and BLB if it holds a 1. Now switch *two* word lines on. Each bit line
-is precharged high, and stays high only if *neither* of the two cells pulls it down:
+In a [normal read](sram.md#the-cell), one word line is on, and the cell pulls down one
+of its two bit lines, BL if it holds a 0 and BLB if it holds a 1. Now switch *two* word
+lines on. Each bit line is precharged high, and stays high only if *neither* of the two
+cells pulls it down:
 
 - BL stays high only if both cells hold 1: that is **a AND b**.
 - BLB stays high only if both hold 0: that is **a NOR b**.
@@ -40,9 +42,9 @@ networks [[Eck18]](bibliography.md#eck18).
 ## DRAM: three rows at once
 
 Recall that a DRAM cell is read by [mixing its
-charge](memory.md#memories-that-hold-charge) with that of the bit line, at half the
-supply. Open *three* rows together. If two or three of the cells are full, the line ends
-above one half. If none or one is full, it ends below:
+charge](dram-cell.md#reading-a-cup-poured-into-a-bathtub) with that of the bit line, at
+half the supply. Open *three* rows together. If two or three of the cells are full, the
+line ends above one half. If none or one is full, it ends below:
 
 | Cells that hold 1 | The bit line moves by |
 |---|---:|

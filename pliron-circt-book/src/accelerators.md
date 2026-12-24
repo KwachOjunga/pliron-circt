@@ -106,7 +106,7 @@ both are 1, and no one needs to know the cycle in advance.
 Look at the array once more. Its multipliers hold weights in registers, and most of the
 energy still goes into *moving* numbers: from main memory to the buffer, from the buffer
 to the edge. What if the memory that holds the weights did the multiplication itself?
-This is where the last chapters go.
+The [next part](memory-arrays.md) opens the memory, and then lets it compute.
 
 ## Check yourself
 

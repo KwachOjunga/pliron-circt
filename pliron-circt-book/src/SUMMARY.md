@@ -76,7 +76,7 @@
 - [From the cell to the module](dram-system.md)
 - [Memory forgets](dram-refresh.md)
 - [RowHammer: harm by reading](rowhammer.md)
-- [How a bit is kept](memory.md)
+- [Other ways to keep a bit](memory.md)
 - [Logic in memory](logic-in-memory.md)
   - [Computing with DRAM: the work of SAFARI](processing-in-dram.md)
   - [From papers to real chips](pim-in-practice.md)
