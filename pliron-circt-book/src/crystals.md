@@ -144,7 +144,7 @@ yield = exp( −D × A )
 With D = 0.1, a chip of 1 cm² survives 90% of the time, and one of 8 cm² only 45%. The
 exponent punishes large chips and defective materials. It explains
 why a new material starts with small devices, and why the industry has begun to build large systems
-from several small **chiplets**.
+from several small [**chiplets**](packaging.md).
 
 ## Check yourself
 

@@ -75,7 +75,7 @@ What gate is natural here? Let three currents meet in one wire. The direction of
 maj(a, b, 0) = a & b          maj(a, b, 1) = a | b
 ```
 
-An inverter is a transformer wound the other way, and costs almost nothing. So a tool that thinks in ANDs wastes a third of each gate. The right graph has majority nodes. This is the **majority-inverter graph** of Amarù, Gaillardon and De Micheli [[AGM16]](bibliography.md#agm16).
+An inverter is a transformer wound the other way, and costs almost nothing. So a tool that thinks in ANDs wastes a third of each gate. The right graph has majority nodes. This is the **majority-inverter graph** of Amarù, Gaillardon and De Micheli [[AGM16]](bibliography.md#agm16), explained [in the next part](cost.md#majority-has-its-own-algebra).
 
 ## Is it real?
 

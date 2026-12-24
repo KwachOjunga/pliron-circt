@@ -20,7 +20,7 @@ We know the [AIG](synth.md#and-inverter-graphs), with ANDs and free inversions. 
 |---|---|---|---|
 | AIG | AND | control logic | CMOS, and proofs |
 | XAG | AND, XOR | adders, checksums, cryptography | LUTs, quantum circuits, encrypted computing |
-| MIG | majority of three | carries | adders in CMOS, [AQFP, spin](new-switches.md#the-common-thread), [memory arrays](choosing.md) |
+| MIG | majority of three | carries | adders in CMOS, [AQFP, spin](new-switches.md#the-common-thread), [memory arrays](logic-in-memory.md) |
 
 Compare them on the **full adder**, the most common circuit of all:
 

@@ -17,7 +17,7 @@ Silicon and germanium have the same crystal, and mix in any proportion. The atom
 2. **A channel** for holes. A thin SiGe layer on silicon is squeezed itself. Modern p-channel fins often contain some germanium.
 3. **A bipolar transistor with a sloping base.** The more germanium, the smaller the gap. Let its share rise through the base of the transistor, and the slope of the band acts as a field that carries electrons across. Such **heterojunction bipolar transistors** reach cut-off frequencies of several hundred gigahertz, on an ordinary silicon wafer, next to CMOS. Car radar and fast optical links use them.
 
-And it has a fourth use. Germanium absorbs infrared light of 1550 nm, for which silicon is transparent. The light detector of a silicon [photonic chip](#light-in-a-moment) is a patch of germanium.
+And it has a fourth use. Germanium absorbs infrared light of 1550 nm, for which silicon is transparent. The light detector of a silicon [photonic chip](photonics.md#photonics-in-silicon) is a patch of germanium.
 
 SiGe also serves as a *sacrifice*. A nanosheet transistor begins as a stack of silicon and SiGe layers. Then an acid that attacks only SiGe removes those, and sheets of silicon hang free, ready to be wrapped by the gate.
 
@@ -25,7 +25,7 @@ SiGe also serves as a *sacrifice*. A nanosheet transistor begins as a stack of s
 
 For the p-channel, it is the best candidate of all: no common semiconductor has faster holes. A thin layer of hafnium or aluminium oxide has solved much of the insulator problem. Leakage due to the small gap remains, and it gets worse at the drain, where a strong field lets electrons tunnel through the gap. Pillarisetty's review weighs this up [[Pil11]](bibliography.md#pil11). At a supply of about 0.5 V it could pay.
 
-The natural partner for germanium holes would be the fast electrons of a [III–V material](figures-of-merit.md). Two foreign crystals on one silicon wafer, though, is twice the trouble.
+The natural partner for germanium holes would be the fast electrons of a [III–V material](iii-v.md). Two foreign crystals on one silicon wafer, though, is twice the trouble.
 
 > **For synthesis:** nothing changes in the algebra. In the library, the p-channel gets stronger. If it became stronger than the n-channel, NOR would overtake NAND.
 

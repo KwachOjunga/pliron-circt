@@ -51,7 +51,7 @@ much smaller coil. **That** is why a GaN phone charger is small. The transistor 
 - **Heat.** The current flows in a layer of nanometres, below the gate, on a buffer that conducts heat badly. GaN on silicon carbide solves this, and GaN on
   diamond is being studied.
 - **Voltage.** Lateral devices grow longer with the voltage. The market for lateral GaN lies between some tens of volts and about 650 V, with a few devices beyond. Above it,
-  [silicon carbide](figures-of-merit.md) rules.
+  [silicon carbide](sic.md) rules.
 
 **Vertical GaN** conducts straight down through the wafer. The voltage is then a matter of thickness and not of area. The field peaks inside the crystal, away from the
 surface, and avalanche is possible. It needs wafers of GaN, which are small and expensive. It is being developed.

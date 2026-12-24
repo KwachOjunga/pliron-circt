@@ -45,7 +45,7 @@ Why does expansion matter so much? Take a package of 80 mm that warms by 80 °C.
 40 mm × 80 × (15 − 2.6) × 10⁻⁶ ≈ 0.04 mm = 40 µm
 ```
 
-as much as a whole solder ball in a fine package. The balls shear and crack. So the floor for a large package needs to be stiff and to grow at the same rate as silicon. **Glass** can be mixed to do so. It is also flat enough for fine lithography, and loses little at high frequencies. But it cracks, and in mid-2026 it was [still being qualified](https://www.tomshardware.com/tech-industry/manufacturing/glass-substrate-roadmap-examined), after several delays.
+as much as a whole solder ball in a fine package. The balls shear and crack. So the floor for a large package needs to be stiff and to grow at the same rate as silicon. **Glass** can be mixed to do so. It is also flat enough for fine lithography, and loses little at high frequencies. But it cracks, and in August 2026 it was [still being qualified](https://www.tomshardware.com/tech-industry/manufacturing/glass-substrate-roadmap-examined), after several delays.
 
 ## Upwards
 

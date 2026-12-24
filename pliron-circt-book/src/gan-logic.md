@@ -75,7 +75,7 @@ What pliron-circt has *not* is a GaN library, or a cost other than what ABC offe
 |---|---|
 | A processor for a phone or a server | no: the holes, the standby power, and the defects |
 | A few hundred gates beside a power switch | yes, it is done today |
-| Electronics at 300 °C or more: wells, engines, Venus | yes, together with [silicon carbide](figures-of-merit.md) |
+| Electronics at 300 °C or more: wells, engines, Venus | yes, together with [silicon carbide](sic.md) |
 | Strong radiation | yes, it is a candidate |
 
 GaN is a splendid partner for a silicon processor, and a poor replacement.

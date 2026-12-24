@@ -116,7 +116,7 @@ the wires, the rules are few, and everything is public.
 
 A sheet of silicon thinner than about 3 to 4 nm loses its mobility, because its electrons scatter on every unevenness of the two
 surfaces. By the rule that length is a multiple of thickness, that puts the end of the gate's shrinking near 10
-nanometres. After that, there are three ways on: stack (more layers), specialize (accelerators of all kinds), or
+nanometres. After that, there are three ways on: stack (more layers), specialize ([accelerators](accelerators.md) of all kinds), or
 change the material. The next chapters are about the third.
 
 ## Check yourself

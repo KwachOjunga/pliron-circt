@@ -141,8 +141,8 @@ at higher speed for the same heat. Then two walls came at once:
 
 Since then the count of transistors still grows, but the power per area does not stay constant by
 itself. So clock rates stopped near 4 to 5 GHz, and part of a chip has to be dark at any
-moment [[Esm11]](bibliography.md#esm11). This is the reason for multicore processors, GPUs and
-accelerators, which fill the last part of this book.
+moment [[Esm11]](bibliography.md#esm11). This is the reason for multicore processors, [GPUs](gpu.md) and
+[accelerators](accelerators.md), which fill the last part of this book.
 
 ## Short channels, and new shapes
 
@@ -157,8 +157,8 @@ the channel thin.
 | Gate-all-around: a stack of sheets [[Lou17]](bibliography.md#lou17) | four sides | 2022 |
 
 A simple rule says how short a channel may be: some multiple of its thickness. The thinnest
-possible channel is a crystal one molecule thick. That is the case for two-dimensional
-materials.
+possible channel is a crystal one molecule thick. That is the case for [two-dimensional
+materials](thin-materials.md).
 
 A fin or a sheet brings a new kind of arithmetic. You cannot order 1.37 fins. Drive strength
 now comes in whole steps, and cell libraries show it.

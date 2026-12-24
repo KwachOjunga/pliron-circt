@@ -12,7 +12,7 @@ Swings below 60 mV have been measured. But tunnelling is a rare event, so the *o
 
 A **ferroelectric** contains dipoles that can be flipped by a field and stay flipped. Salahuddin and Datta proposed in 2008 to use such a layer in the gate, in the unstable region where its capacitance is effectively *negative*, so that the channel would see a larger voltage step than the gate [[SD08]](bibliography.md#sd08). Whether this can be done at speed without losses is still argued about.
 
-In the meantime the material took off for another reason. In 2011 it was found that thin **hafnium oxide**, which every factory already uses, becomes ferroelectric when it is doped and annealed in the right way [[Bos11]](bibliography.md#bos11). A transistor with such a gate remembers which way its dipoles point, so it is a *switch and a memory in one*. We will meet it again in the chapters on memory.
+In the meantime the material took off for another reason. In 2011 it was found that thin **hafnium oxide**, which every factory already uses, becomes ferroelectric when it is doped and annealed in the right way [[Bos11]](bibliography.md#bos11). A transistor with such a gate remembers which way its dipoles point, so it is a *switch and a memory in one*. We will meet it again in the chapter on [memory](memory.md).
 
 ## Move something: relays
 
@@ -24,7 +24,7 @@ A tiny mechanical switch, bent by an electric field, has an ideal off state, as 
 
 An electron is also a small magnet, which points up or down. A magnet with many aligned spins keeps its direction without power. Two ideas follow:
 
-- **A magnet as a memory** beside the logic. This one is in production, as **MRAM**.
+- **A magnet as a memory** beside the logic. This one is in production, as [**MRAM**](memory.md#memories-that-change-a-resistance).
 - **A magnet as the bit in the logic itself.** Proposals such as Intel's magnetoelectric spin-orbit device would switch a magnet with a voltage of about 0.1 V [[Man19]](bibliography.md#man19). A magnet that sums up the influence of its inputs computes the *majority*, just as [currents in AQFP](superconducting.md#majority) do. Waves of spin that meet do so too.
 
 Magnets are slower to turn than a transistor is to switch, by ten times or more. In return, a gate that keeps its state can be switched off at any time, without saving anything first.
@@ -40,7 +40,7 @@ Magnets are slower to turn than a transistor is to switch, by ten times or more.
 | Ferroelectric transistor, memristor | logic with a stored operand | the line between logic and memory |
 | Two-gate transistors (ambipolar) | XOR | XOR is expensive |
 
-Read the middle column again. **The best "primitive" of logic synthesis is a property of the device.** AND and NOT are a convention that suits CMOS. The survey by Testa and others is about this question [[Tes19]](bibliography.md#tes19), and we take it up in the next part.
+Read the middle column again. **The best "primitive" of logic synthesis is a property of the device.** AND and NOT are a convention that suits CMOS. The survey by Testa and others is about this question [[Tes19]](bibliography.md#tes19), and we take it up [in the next part](cost.md).
 
 ## Check yourself
 

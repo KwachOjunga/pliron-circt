@@ -17,7 +17,7 @@ Hence the rule of thumb: **light for moving, electrons for deciding**. The quest
 
 An electrical wire costs C × V² for each bit, and C grows with its length. Off the chip, one drives a line with losses that rise with frequency. A beam of light costs a fixed amount, for the lamp, the modulator and the detector, *whatever the distance*. So there is a break-even length. For decades it was kilometres. Then it was between buildings, then between racks. Now it is arriving at the edge of the package.
 
-This is **co-packaged optics**: the light starts next to the chip instead of at the front of the box, so that the fast electrical signal has only millimetres to go. Switches for data centres of this kind are [being sold](https://nvidia.com/en-us/networking/products/silicon-photonics).
+This is **co-packaged optics**: the light starts next to the chip instead of at the front of the box, so that the fast electrical signal has only millimetres to go. Switches for data centres of this kind are [offered by several makers](https://nvidia.com/en-us/networking/products/silicon-photonics).
 
 ## Photonics in silicon
 
@@ -51,7 +51,7 @@ Before you order one, do the full account:
 - Between two matrix steps a neural network needs a non-linear function. That means going back to electrons.
 - A matrix of 64 × 64 takes thousands of parts of tens of micrometres each.
 
-It is the same trade as in analog computing within a memory, where we will do the calculation properly.
+It is the same trade as in [analog computing within a memory](analog-memory.md), where we do the calculation properly.
 
 > **For synthesis:** a mesh of couplers has its own compiler. It splits a matrix into rotations of two rows each, one for each coupler. This is a decomposition in linear algebra, not Boolean. But the flow has a familiar shape: a description, a normal form, a mapping to parts, and a check that the result equals the original. For ordinary digital designs, light matters to synthesis in another way. It makes *far away* cheap, and so changes how a large system is best cut into chips.
 

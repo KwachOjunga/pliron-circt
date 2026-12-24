@@ -104,7 +104,7 @@ Do not believe anyone who quotes only the internal bandwidth.
 
 What suits it: searching, comparing and filtering large tables, bitmaps, encryption, the matching of DNA sequences, networks with weights of one or two bits. What does not: everything with many branches or few data.
 
-In products, the more modest *near-memory* form comes first: small arithmetic units beside the DRAM banks. Samsung and SK hynix have shown such chips for years. Samsung's version for low-power memory was reported in August 2026 to be [nearing mass production](https://www.trendforce.com/news/2026/08/26/news-samsungs-4nm-gaia-could-mark-first-pim-commercialization-in-ai-pcs-mass-production-as-early-as-2027/). Computing with the cells themselves is still research.
+In products, the more modest *near-memory* form comes first: small arithmetic units beside the DRAM banks. Samsung and SK hynix have shown such chips for years. Samsung's version for low-power memory was reported in August 2026 to be planned for [mass production as early as 2027](https://www.trendforce.com/news/2026/08/26/news-samsungs-4nm-gaia-could-mark-first-pim-commercialization-in-ai-pcs-mass-production-as-early-as-2027/). Computing with the cells themselves is still research.
 
 ## Where a compiler like pliron-circt could go
 
