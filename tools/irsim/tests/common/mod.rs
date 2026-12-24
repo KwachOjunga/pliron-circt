@@ -7,6 +7,7 @@ pub mod equations;
 pub mod flow;
 pub mod mapping;
 pub mod proof;
+pub mod signoff;
 pub mod tools;
 
 use pliron::{context::Context, op::verify_op};

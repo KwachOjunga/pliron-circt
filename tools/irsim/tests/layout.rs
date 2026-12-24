@@ -26,8 +26,10 @@ use common::config;
 use common::flow::Flow;
 use common::mapping::{constraints, mapped};
 use common::proof::{Proof, Verdict};
+use common::signoff::Signoff;
 use common::tools::Tools;
 use pliron::context::Context;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 /// The number with this name in a file of metrics, which has one on each line.
@@ -85,6 +87,40 @@ puts "== part"
     // No path can meet a clock that is wrong by 100 ns.
     assert!(late < 0.0 && early < 0.0, "{top} at {corner}: {slacks:?}");
     [setup, hold]
+}
+
+/// Gate G4 for the layout in `results`.
+fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str) {
+    let dir = dir.join("signoff");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).expect("remove the last run");
+    }
+    std::fs::create_dir(&dir).expect("make the directory");
+    let gds = "6_final.gds";
+    std::fs::copy(results.join(gds), dir.join(gds)).expect("copy the layout");
+    let layout = Signoff {
+        flow,
+        dir: &dir,
+        top,
+    };
+
+    assert_eq!(layout.klayout_drc(gds), 0, "{top}: KLayout DRC");
+    assert_eq!(layout.magic_drc(gds, ""), 0, "{top}: Magic DRC");
+}
+
+/// Each check of G4 must find a fault. R1 is enough for that, and fast.
+fn faults(flow: &Flow, dir: &Path) {
+    let layout = Signoff {
+        flow,
+        dir: &dir.join("signoff"),
+        top: "counter",
+    };
+    // Metal 1 has to be 0.14 um wide.
+    let thin = "box 0um 0um 5um 0.10um\npaint metal1\ngds write thin.gds";
+    assert!(layout.magic_drc("6_final.gds", thin) > 0);
+    assert!(layout.klayout_drc("thin.gds") > 0);
+    let missing = AssertUnwindSafe(|| layout.magic_drc("missing.gds", ""));
+    assert!(catch_unwind(missing).is_err(), "no layout has no errors");
 }
 
 fn check(design: &str) {
@@ -154,6 +190,11 @@ fn check(design: &str) {
     assert_ne!(wrong, last, "{design}");
     assert_eq!(proof.prove(&wrong), Verdict::Differs, "{design}");
     assert_eq!(proof.prove(&last), Verdict::Equal, "{design}");
+
+    signoff(&flow, &tools.dir, &results, &top);
+    if design == "R1" {
+        faults(&flow, &tools.dir);
+    }
 
     let end = logs.join("6_report.json");
     let of = |name: &str| metric(&end, &format!("finish__{name}"));
