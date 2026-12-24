@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `make -C designs/R1 gds` takes a reference design from Verilog to `out/R1`: the GDSII,
+    netlists, constraints, reports and proofs, after every gate. Two runs give the same
+    files. See `docs/gdsii_flow.md`, also for the known limitations.
   - Gate-level simulation: the layouts of R1–R4, with the delays of their cells and wires,
     repeat a trace of the source at the slow and the fast corner. `make tools` now also
     installs Icarus Verilog, and downloads the suite again if it is missing.

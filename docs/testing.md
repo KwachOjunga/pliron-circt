@@ -93,7 +93,8 @@ and `<design>/config.mk` for the rest.
 - **Our netlist, not that of Yosys.** `SYNTH_NETLIST_FILES` makes the synthesis step of ORFS
   only copy the file. The test compares the copy byte for byte.
 - **The result** is in `target/tmp/layout-<design>/work`, for R1 `results/sky130hd/counter/base/6_final.gds`, with
-  logs and reports next to `results`. CI keeps them as the artifacts `layouts-*`.
+  logs and reports next to `results`. With `GDS_OUT` set, the test also makes the package of
+  [gdsii_flow.md](gdsii_flow.md), which CI keeps as the artifacts `gds-*`.
 - **Always from nothing.** ORFS takes the log of a step that failed as a sign that the step is
   done, so a second run can end well with the report missing. The test deletes `work` first.
 - **Timing at three corners:** slow (100 °C, 1.60 V), typical (25 °C, 1.80 V) and fast (-40 °C, 1.95 V).
@@ -114,7 +115,7 @@ and `<design>/config.mk` for the rest.
 - **The power grid** is that of the platform. The test needs a voltage drop for both nets, of less
   than 5%. OpenROAD computes it with its own estimate of the switching.
 - **The pins** go where the wires are shortest. A chip that has to fit a package needs a fixed order.
-- **R5** is an ignored test, because it is slow. In CI it has a job of its own.
+- **R5** is an ignored test, because it is slow. In CI each design has a job of its own.
 - **Without the image,** `FLOW_RUN` can name a program that runs its arguments with the same tools
   and variables.
 
