@@ -31,17 +31,18 @@ fetch() {
 staging="$(mktemp -d "$TOOLS_DIR/unpack.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 
-if [ ! -d "$SUITE_DIR" ]; then
+# Not only the directory: an older copy of this script left out Icarus Verilog.
+if [ ! -x "$SUITE_DIR/bin/iverilog" ]; then
     archive="$TOOLS_DIR/downloads/oss-cad-suite-$OSS_CAD_SUITE.tgz"
     fetch "$OSS_CAD_SUITE_URL" "$OSS_CAD_SUITE_SHA256" "$archive"
     echo "unpacking the OSS CAD Suite into $SUITE_DIR"
-    # Without FPGA place and route, waveform viewers, VHDL and Icarus
-    # Verilog. This saves 40% of the space.
+    # Without FPGA place and route, waveform viewers and VHDL. This saves
+    # almost 40% of the space.
     tar -xzf "$archive" -C "$staging" \
         --exclude='*nextpnr*' --exclude='*/icebox' --exclude='*/trellis' \
         --exclude='*prjoxide*' --exclude='*/surfer' --exclude='*ghdl*' \
-        --exclude='*/ivl' --exclude='*iverilog*' --exclude='*/vvp' \
         --exclude='*gtkwave*' --exclude='*/examples'
+    rm -rf "$SUITE_DIR"
     mv "$staging/oss-cad-suite" "$SUITE_DIR"
     rm "$archive"
 fi

@@ -10,9 +10,11 @@
 //! - at the slow, the typical and the fast corner, each path must meet setup and hold,
 //!   and no pin may have a slope or a load above its limit;
 //! - the netlist at the end, with the buffers and the clock tree that ORFS added, must
-//!   be equal to the source, by the proof of gate G3. A wrong cell in it must be found.
+//!   be equal to the source, by the proof of gate G3. A wrong cell in it must be found;
+//! - for R1–R4, that netlist with the delays of its cells and wires must repeat what
+//!   the source does in simulation (`gate_sim.rs`).
 //!
-//! This is not signoff (gate G4): the DRC and LVS of the GDSII come later.
+//! Then comes signoff (gate G4): the DRC and LVS of the GDSII, antennas, and density.
 //!
 //! The result stays in `target/tmp/layout-<design>/work`. Each run starts from
 //! nothing, because ORFS takes the log of a step that failed as done.
@@ -24,6 +26,7 @@ mod common;
 
 use common::config;
 use common::flow::Flow;
+use common::gate_sim::{GateSim, source_trace};
 use common::mapping::{constraints, mapped};
 use common::proof::{Proof, Verdict};
 use common::signoff::{MOST, Signoff, instances};
@@ -153,6 +156,48 @@ fn faults(flow: &Flow, dir: &Path) {
     assert_eq!(dense.len(), 1, "{dense:?}");
 }
 
+/// How many cycles of the source the layout must repeat. The testbench of R4 runs for
+/// longer, until it has sent all its bytes.
+const CYCLES: usize = 2000;
+
+/// The layout must do what the source does, with the delays of the slow and of the fast
+/// corner. `setup` is the worst slack at the slow corner.
+fn gate_simulation(flow: &Flow, tools: &Tools, design: &str, top: &str, setup: f64) {
+    let config = config(design);
+    let period = config.clock_period_ps.expect("a period in config.toml") as f64 / 1000.0;
+    let sim = GateSim {
+        flow,
+        tools,
+        design,
+        top,
+        clock: config.clock.as_deref().expect("clock in config.toml"),
+        trace: source_trace(tools, design, CYCLES),
+    };
+    let [slow, _, fast] = CORNERS;
+    std::thread::scope(|s| {
+        for corner in [slow, fast] {
+            let sim = &sim;
+            s.spawn(move || {
+                sim.delays(corner);
+                let run = sim.replay(corner, period);
+                assert_eq!(
+                    (run.wrong, run.never_known, run.violations),
+                    (0, 0, 0),
+                    "{design} at {corner}:\n{}",
+                    run.first
+                );
+                println!(
+                    "{design} at {corner}: {} cycles as in the source",
+                    sim.trace.lines().count()
+                );
+            });
+        }
+    });
+    // Twice as fast as the slowest path allows, so the delays must be in use.
+    let run = sim.replay(slow, (period - setup) / 2.0);
+    assert!(run.wrong > 0 && run.violations > 0, "{design}: {run:?}");
+}
+
 fn check(design: &str) {
     let Some(flow) = Flow::find() else { return };
     let Some(tools) = Tools::find("layout", design) else {
@@ -242,6 +287,10 @@ fn check(design: &str) {
         let [setup, hold] = slack(&flow, &tools, &top, corner);
         println!("{design} at {corner}: slack {setup:.2} ns for setup, {hold:.2} ns for hold");
         assert!(setup >= 0.0 && hold >= 0.0, "{design} at {corner}");
+    }
+    if design != "R5" {
+        let [setup, _] = slack(&flow, &tools, &top, CORNERS[0]);
+        gate_simulation(&flow, &tools, design, &top, setup);
     }
     println!(
         "{design}: {} cells on {} um2, {:.0}% full, {} bytes of GDSII",

@@ -15,7 +15,9 @@ SEED ?= 1
 CYCLES ?=
 VERILATOR ?= verilator
 BUILD := build
-VFLAGS := --timing --timescale 1ns/1ps -Wall -j 0
+# How many compilers may run at once. 0: one for each CPU.
+JOBS ?= 0
+VFLAGS := --timing --timescale 1ns/1ps -Wall -j $(JOBS)
 # The RTL must be clean under -Wall (see `lint`). Testbench-only style
 # warnings vary between Verilator versions, so they are reported but do not
 # fail the simulation build.
