@@ -279,6 +279,10 @@ for Domain Specific Computation." *Code Generation and Optimization (CGO)*, 2021
 *Nature* 642, 2025, pages 327–335.
 [doi:10.1038/s41586-025-08963-7](https://doi.org/10.1038/s41586-025-08963-7).
 
+<a id="yu26"></a>**[Yu26]** Jingjing Yu and others. "Monolithically Integrating Polarization-Doped InGaN p-FET
+and GaN n-FET for Complementary Logic Circuits." *Science Advances* 12(32), 2026, article eaec4563.
+[doi:10.1126/sciadv.aec4563](https://doi.org/10.1126/sciadv.aec4563).
+
 ## Papers on machines and their synthesis
 
 <a id="kun82"></a>**[Kun82]** H. T. Kung. "Why Systolic Architectures?."

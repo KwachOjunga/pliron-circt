@@ -48,6 +48,7 @@
 # Part VII: What to build it from
 
 - [Silicon](silicon.md)
+- [Gallium nitride: the material](gan.md)
 
 # Reference
 
