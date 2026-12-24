@@ -12,6 +12,7 @@ use super::{
 const ALL: CutLimits = CutLimits {
     leaves: 6,
     cuts: usize::MAX,
+    redundant: false,
 };
 
 /// A random graph, in which nodes often share operands.
@@ -122,7 +123,15 @@ fn a_cut_has_the_function_of_its_node() {
     for round in 0..30 {
         let aig = graph(&mut random, 3 + round % 4, 25);
         let view = AigView::new(&aig).unwrap();
-        for limits in [CutLimits::default(), CutLimits { cuts: 100, ..ALL }] {
+        let redundant = CutLimits {
+            redundant: true,
+            ..CutLimits::default()
+        };
+        for limits in [
+            CutLimits::default(),
+            CutLimits { cuts: 100, ..ALL },
+            redundant,
+        ] {
             let sets = CutSets::new(&view, limits, deepest_first(&view));
             check_functions(&aig, &view, &sets);
         }
@@ -134,7 +143,11 @@ fn a_limit_keeps_the_cuts_that_come_first() {
     let mut random = Random(77);
     let aig = graph(&mut random, 6, 40);
     let view = AigView::new(&aig).unwrap();
-    let limits = CutLimits { leaves: 5, cuts: 3 };
+    let limits = CutLimits {
+        leaves: 5,
+        cuts: 3,
+        redundant: false,
+    };
     let mut offered: Vec<Vec<Cut>> = vec![];
     let mut order = deepest_first(&view);
     let sets = CutSets::new(&view, limits, |var, cuts| {
@@ -190,4 +203,32 @@ fn the_number_of_cuts_grows_with_the_graph() {
     let ands = |total: usize| total - 9;
     assert_eq!(ands(count(&two)), 2 * ands(count(&one)));
     assert!(ands(count(&one)) <= 60 * (CutLimits::default().cuts + 1));
+}
+
+#[test]
+fn a_cut_with_the_leaves_of_another_can_stay() {
+    let lit = |var| AigLit::new(var).unwrap();
+    // 5 = 1 ^ 2, and 3 = 1 & 2.
+    let aig = Aig {
+        inputs: vec![None, None],
+        ands: vec![[lit(2), lit(1)], [!lit(2), !lit(1)], [!lit(4), !lit(3)]],
+        ..Aig::default()
+    };
+    let view = AigView::new(&aig).unwrap();
+    let find = |redundant| {
+        let sets = CutSets::new(&view, CutLimits { redundant, ..ALL }, |_, _| {});
+        check_functions(&aig, &view, &sets);
+        let mut cuts: Vec<Vec<u32>> = sets.of(5).iter().map(|c| c.leaves().to_vec()).collect();
+        cuts.sort();
+        cuts
+    };
+    assert_eq!(find(false), [vec![1, 2], vec![3, 4], vec![5]]);
+    let all = [
+        vec![1, 2],
+        vec![1, 2, 3],
+        vec![1, 2, 4],
+        vec![3, 4],
+        vec![5],
+    ];
+    assert_eq!(find(true), all);
 }
