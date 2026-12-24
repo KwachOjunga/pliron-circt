@@ -15,6 +15,7 @@ pub(crate) mod fanout;
 pub(crate) mod gate_set;
 pub(crate) mod liberty;
 pub(crate) mod library;
+pub(crate) mod matching;
 pub(crate) mod names;
 pub(crate) mod nets;
 pub(crate) mod registers;
@@ -29,6 +30,8 @@ mod expand_tests;
 mod finish_tests;
 #[cfg(test)]
 mod gate_set_tests;
+#[cfg(test)]
+mod matching_tests;
 #[cfg(test)]
 mod register_tests;
 #[cfg(test)]
@@ -52,6 +55,7 @@ pub use liberty::{
     PinTiming, Sense, Table, TimingArc, read_liberty, read_timing,
 };
 pub use library::{CellDefOp, LibraryOp, YieldOp};
+pub use matching::{CutGates, CutMatch};
 pub use registers::map_registers;
 pub use sdc::{ClockPeriod, Timing, write_sdc};
 pub use tie::TieOp;
