@@ -1,6 +1,7 @@
 # Choosing a substrate
 
-This chapter puts the part together. It is a reference to come back to, and a method for the next material that you read about in the news.
+This chapter puts the part together. It is a reference to come back to, and a method for
+the next material that you read about in the news.
 
 ## One table
 
@@ -24,8 +25,10 @@ This chapter puts the part together. It is a reference to come back to, and a me
 
 For any proposal, ask in this order. Stop at the first bad answer.
 
-1. **What is the job?** Power, radio, light, logic or memory. Take the [figure of merit](figures-of-merit.md) for *that* job.
-2. **Which number is claimed, and is it for the material or for a device?** The mobility of a perfect flake is not the current of a transistor with contacts.
+1. **What is the job?** Power, radio, light, logic or memory. Take the [figure of
+   merit](figures-of-merit.md) for *that* job.
+2. **Which number is claimed, and is it for the material or for a device?** The mobility
+   of a perfect flake is not the current of a transistor with contacts.
 3. **What about the boundaries:** the insulator, the contacts?
 4. **Are there both electrons and holes?** If not, what is the static power of a gate?
 5. **Does it have gain?** Can one gate drive four others, and restore the level?
@@ -33,11 +36,13 @@ For any proposal, ask in this order. Stop at the first bad answer.
 7. **Can it go through a silicon factory?** Temperature, contamination.
 8. **What will silicon be, when this is ready?**
 
-Try it on a headline such as "new transistor a hundred times faster than silicon". Question 2 usually answers it.
+Try it on a headline such as "new transistor a hundred times faster than silicon".
+Question 2 usually answers it.
 
 ## What the substrate tells synthesis
 
-Turn the table round. For somebody who writes compilers, what counts is not the material but the *rules it imposes*. There are only a few:
+Turn the table round. For somebody who writes compilers, what counts is not the material
+but the *rules it imposes*. There are only a few:
 
 | Rule | Who imposes it | What changes in the tool |
 |---|---|---|
@@ -51,20 +56,27 @@ Turn the table round. For somebody who writes compilers, what counts is not the 
 | Crossing a boundary is expensive | chiplets, stacks | partition first |
 | Corners are far apart | IGZO, 500 °C, 4 K | libraries and margins |
 
-**The function never changes.** What the design computes, and the [proof](equivalence.md) that the netlist still computes it, are the same on every substrate. That is why it pays to keep the function (`hw`, `comb`, `seq`, `synth`) apart from the realization (`netlist`), as pliron-circt does. A new substrate should need a new library, a new cost, and perhaps a new pass, and not a new compiler.
+**The function never changes.** What the design computes, and the
+[proof](equivalence.md) that the netlist still computes it, are the same on every
+substrate. That is why it pays to keep the function (`hw`, `comb`, `seq`, `synth`) apart
+from the realization (`netlist`), as pliron-circt does. A new substrate should need a
+new library, a new cost, and perhaps a new pass, and not a new compiler.
 
 ## Check yourself
 
 <details>
 <summary>You need 5000 gates that work at 400 °C. Which material, and what do you minimize?</summary>
 
-SiC (or GaN). With normally-on or n-only transistors, minimize the number of gates, for static power and for yield. First ask whether the function can be made bit-serial, since 5000 gates is far above what has been shown.
+SiC (or GaN). With normally-on or n-only transistors, minimize the number of gates, for
+static power and for yield. First ask whether the function can be made bit-serial, since
+5000 gates is far above what has been shown.
 
 </details>
 
 <details>
 <summary>Is a processor in superconducting logic a good idea for a phone?</summary>
 
-No. The cooler has a fixed cost of kilowatts and a great weight. The gain grows with the size of the machine. It suits a building.
+No. The cooler has a fixed cost of kilowatts and a great weight. The gain grows with the
+size of the machine. It suits a building.
 
 </details>
