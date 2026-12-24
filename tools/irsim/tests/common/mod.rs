@@ -5,6 +5,7 @@
 
 pub mod equations;
 pub mod mapping;
+pub mod proof;
 pub mod tools;
 
 use pliron::{context::Context, op::verify_op};
