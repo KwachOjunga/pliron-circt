@@ -5,7 +5,10 @@ use super::{SMALL, config, lower, sources};
 use pliron::{context::Context, linked_list::ContainsLinkedList, op::Op, operation::Operation};
 use pliron_circt::{
     hw::ModuleOp,
-    netlist::{Abc, LibraryOp, buffer_fanout, map_registers, map_ties, map_with_abc, read_liberty},
+    netlist::{
+        Abc, ClockPeriod, LibraryOp, Timing, buffer_fanout, map_registers, map_ties, map_with_abc,
+        read_liberty, write_sdc,
+    },
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
 use v_parser::driver::compile_sources;
@@ -78,4 +81,17 @@ pub fn mapped(ctx: &mut Context, tools: &Tools, design: &str) -> (ModuleOp, Libr
     };
     map_all(ctx, module, &library, &abc);
     (*module, library)
+}
+
+/// The timing constraints of `design`, with the period of its `config.toml`.
+pub fn constraints(ctx: &Context, module: &ModuleOp, library: &LibraryOp, design: &str) -> String {
+    let config = config(design);
+    let timing = Timing {
+        clocks: vec![ClockPeriod {
+            port: config.clock.expect("clock in config.toml"),
+            period_ps: config.clock_period_ps.expect("clock_period_ns"),
+        }],
+        io_delay_percent: 20,
+    };
+    write_sdc(ctx, module, &[*library], &timing).expect("constraints")
 }

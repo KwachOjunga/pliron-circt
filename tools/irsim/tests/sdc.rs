@@ -13,39 +13,18 @@
 //! Whether the design is fast enough is only printed. That is decided with the
 //! real wires, after place and route.
 //!
-//! Needs `make tools`, and OpenROAD, which contains OpenSTA: the image of `make
-//! flow-pull`, or a command in `OPENROAD` with the PDK in `PDK_ROOT`. With
-//! `REQUIRE_OPENROAD=1` the test fails without them. By default it is skipped, with a
-//! message.
+//! Needs `make tools`, and `make flow-pull` for OpenROAD, which contains OpenSTA.
+//! With `REQUIRE_TOOLS=1` and `REQUIRE_FLOW=1` the test fails without them. By
+//! default it is skipped, with a message.
 
 mod common;
 
 use common::config;
-use common::mapping::{CORNER, mapped};
+use common::flow::Flow;
+use common::mapping::{CORNER, constraints, mapped};
 use common::tools::Tools;
 use pliron::context::Context;
-use pliron_circt::netlist::{ClockPeriod, Timing, write_sdc, write_verilog};
-use std::path::Path;
-use std::process::Command;
-
-/// The command that runs OpenROAD, or `None` if there is none.
-fn openroad() -> Option<String> {
-    let given = common::env("OPENROAD", "");
-    if !given.is_empty() {
-        return Some(given);
-    }
-    let image = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/image.sh");
-    let exists = Command::new(&image).arg("exists").output();
-    if exists.is_ok_and(|o| o.status.success()) {
-        return Some(format!("'{}' run openroad", image.display()));
-    }
-    assert!(
-        common::env("REQUIRE_OPENROAD", "0") != "1",
-        "OpenROAD is not installed: run 'make flow-pull'"
-    );
-    eprintln!("OpenROAD is not installed: skipping");
-    None
-}
+use pliron_circt::netlist::write_verilog;
 
 /// What OpenSTA says about `<top>.v` with these constraints.
 struct Report {
@@ -59,7 +38,7 @@ struct Report {
     slack: String,
 }
 
-fn report(tools: &Tools, openroad: &str, top: &str, sdc: &str) -> Report {
+fn report(tools: &Tools, flow: &Flow, top: &str, sdc: &str) -> Report {
     std::fs::write(tools.dir.join("top.sdc"), sdc).expect("write the constraints");
     let script = format!(
         r#"set hd $::env(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd
@@ -83,8 +62,7 @@ puts "== part"
 "#
     );
     std::fs::write(tools.dir.join("sta.tcl"), script).expect("write the script");
-    let command = format!("{openroad} -no_splash -exit sta.tcl");
-    let text = tools.run("bash", &["-c"], &command);
+    let text = flow.run(&tools.dir, "openroad -no_splash -exit sta.tcl");
     let parts: Vec<&str> = text.split("== part\n").map(str::trim).collect();
     let [_, reading, setup, clocks, reset, slack, _] = parts.as_slice() else {
         panic!("OpenSTA stopped early:\n{text}");
@@ -99,7 +77,7 @@ puts "== part"
 }
 
 fn check(design: &str) {
-    let Some(openroad) = openroad() else { return };
+    let Some(flow) = Flow::find() else { return };
     let Some(tools) = Tools::find("sdc", design) else {
         return;
     };
@@ -111,18 +89,11 @@ fn check(design: &str) {
     let (module, library) = mapped(&mut ctx, &tools, design);
     let netlist = write_verilog(&ctx, &[module], &[], &[library]).expect("a netlist");
     std::fs::write(tools.dir.join(format!("{top}.v")), netlist).expect("write the netlist");
-    let timing = Timing {
-        clocks: vec![ClockPeriod {
-            port: config.clock.expect("clock in config.toml"),
-            period_ps,
-        }],
-        io_delay_percent: 20,
-    };
-    let sdc = write_sdc(&ctx, &module, &[library], &timing).expect("constraints");
+    let sdc = constraints(&ctx, &module, &library, design);
 
     let wrong = sdc.replace("get_ports {clk}", "get_ports {clock}");
     assert_ne!(wrong, sdc, "{design}");
-    let r = report(&tools, &openroad, &top, &wrong);
+    let r = report(&tools, &flow, &top, &wrong);
     assert!(
         r.reading.contains("port 'clock' not found"),
         "{}",
@@ -134,11 +105,11 @@ fn check(design: &str) {
     assert_eq!(sdc.contains("set_false_path"), is_async, "{design}:\n{sdc}");
     if is_async {
         let kept: Vec<&str> = sdc.lines().filter(|l| !l.contains("false_path")).collect();
-        let r = report(&tools, &openroad, &top, &kept.join("\n"));
+        let r = report(&tools, &flow, &top, &kept.join("\n"));
         assert!(r.reset.contains("recovery check"), "{}", r.reset);
     }
 
-    let r = report(&tools, &openroad, &top, &sdc);
+    let r = report(&tools, &flow, &top, &sdc);
     assert_eq!(r.reading, "", "{design}");
     assert_eq!(r.setup, "", "{design}");
     let period = format!("{}.{:02}", period_ps / 1000, period_ps % 1000 / 10);
