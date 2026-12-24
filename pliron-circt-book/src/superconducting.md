@@ -57,7 +57,9 @@ Everything that you learned about synthesis now changes:
 
 The third line creates a whole branch of synthesis. All paths from the inputs to a gate must have *the same number of gates*. Where one is shorter, D flip-flops are put in to pad it.
 
-Take `y = (a & b) & c`. The inputs a and b pass the first gate in cycle 1. The input c must wait, so it needs one flip-flop. Now take a chain of 32 ANDs. The last input needs 31 flip-flops, the one before it 30, and so on: 31 × 32 / 2 = 496 flip-flops for 32 gates. The same function as a balanced tree, with 32 inputs, needs none.
+Take `y = (a & b) & c`. The inputs a and b pass the first gate in cycle 1. The input c must wait, so it needs one flip-flop. Now join 32 inputs by a chain of 31 ANDs. The last
+input needs 30 flip-flops, the one before it 29, and so on: 30 × 31 / 2 = 465 flip-flops for 31 gates. A balanced
+tree computes the same function, also with 31 gates, and needs none.
 
 So in this technology a balanced tree is not only faster, but *much smaller*, and a mapper must count padding as area. Pasandi and Pedram's mapper does, with dynamic programming, and reports 21% less overhead on average [[PP19]](bibliography.md#pp19). Compare that with pliron-circt's [strict AIG](synth.md#the-strict-aig), which builds wide ANDs as trees. That was done for speed. Here it would save most of the chip.
 
@@ -77,7 +79,7 @@ An inverter is a transformer wound the other way, and costs almost nothing. So a
 
 ## Is it real?
 
-RSFQ circuits are in use in small numbers, as very fast converters and in voltage standards. Bit-serial processors have run at 50 GHz, and a 4-bit AQFP processor [has been shown](https://arxiv.org/pdf/2107.12020). A growing use is control and readout next to **quantum computers**, which sit in the cold anyway.
+RSFQ circuits are in use in small numbers, as very fast converters and in voltage standards. Bit-serial processors have run at 50 GHz, and a 4-bit AQFP processor [has been shown](https://doi.org/10.1109/JSSC.2020.3041338). A growing use is control and readout next to **quantum computers**, which sit in the cold anyway.
 
 A **quantum bit** of the superconducting kind is made with the same Josephson junction. But quantum computing is not logic in this book's sense. Its gates must be reversible and act on superpositions. Classical synthesis does appear there as a helper: to run a Boolean function on a quantum computer, the function is first written with few ANDs, as XOR is cheap and AND is very expensive.
 
