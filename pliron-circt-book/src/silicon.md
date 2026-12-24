@@ -90,7 +90,7 @@ recent generations the transistors improved faster than the wires, and so:
 ## Cold silicon
 
 At 77 K, the temperature of liquid nitrogen, the swing falls towards 15 mV, the mobility rises, and copper conducts
-several times better. The same work can be done at a much lower voltage. The cooler takes several watts for each watt
+several times better. The same work can be done at a much lower voltage. In practice the cooler takes some ten watts for each watt
 that it removes at that temperature, so the gain must be larger than that. The energy goes with V². It is a serious candidate for data centres.
 
 ## One chip, many libraries

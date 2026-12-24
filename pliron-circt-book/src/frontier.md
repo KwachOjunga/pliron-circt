@@ -57,7 +57,7 @@ Take the last one. Write a small Liberty file for [n-only GaN logic](gan-logic.m
 <details>
 <summary>Before you try it: how many cells of which kinds would you expect for <code>wrap</code>, the AND of <code>en</code> and four bits?</summary>
 
-By De Morgan it is a NOR of five inverted inputs. With at most four inputs per NOR: five inverters, a NOR4, a NOR2 and something in between. If the flip-flops also provide inverted outputs, as flip-flops made of NORs do, four of the inverters go away. That is the *phase assignment* problem, in the small.
+By De Morgan it is a NOR of five inverted inputs. With at most four inputs per NOR: five inverters, a NOR4, one more inverter and a NOR2. If the flip-flops also provide inverted outputs, as flip-flops made of NORs do, four of the inverters go away. That is the *phase assignment* problem, in the small.
 
 </details>
 
