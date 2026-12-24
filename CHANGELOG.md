@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `netlist::GateSet` finds the cells of a library that can compute a function, with
+    `synth::TruthTable` and exact NPN classes (`synth::NpnClass`).
+  - `netlist::read_timing` reads pin capacitances and NLDM delay tables from a Liberty file.
   - `make -C designs/R1 gds` takes a reference design from Verilog to `out/R1`: the GDSII,
     netlists, constraints, reports and proofs, after every gate. Two runs give the same
     files. See `docs/gdsii_flow.md`, also for the known limitations.

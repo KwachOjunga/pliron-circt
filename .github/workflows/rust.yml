@@ -179,6 +179,13 @@ jobs:
     # A change to the image is not published before it is on main.
     - name: The physical-design image
       run: make flow-pull || make flow-build
+    # Once is enough: this does not depend on the design.
+    - name: Delays of the cells, against OpenSTA
+      if: matrix.design == 'R1'
+      run: cargo test -p irsim --test delays -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
+        REQUIRE_FLOW: "1"
     - name: make gds
       run: make -C designs/${{ matrix.design }} gds
     - name: Check the package again

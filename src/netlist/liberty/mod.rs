@@ -1,13 +1,15 @@
 //! Reads the cells of a Liberty file into a `netlist.library`.
 //!
 //! Only what says what a cell is: its pins, its function or state, `area` and
-//! `dont_use`. Delay and power tables stay in the file, which timing analysis
-//! reads itself.
+//! `dont_use`. [`read_timing`] reads the delays, which are not part of the IR.
 
 mod function;
 mod syntax;
 #[cfg(test)]
 mod tests;
+mod timing;
+#[cfg(test)]
+mod timing_tests;
 
 use pliron::{
     basic_block::BasicBlock,
@@ -20,6 +22,10 @@ use pliron::{
 };
 use thiserror::Error;
 
+pub use self::timing::{
+    ArcKind, ArcTables, CellTiming, Delay, Edge, LibraryTiming, PinTiming, Sense, Table, TimingArc,
+    read_timing,
+};
 use self::{
     function::{Builder, Expr, Signal},
     syntax::Group,

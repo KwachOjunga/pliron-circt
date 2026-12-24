@@ -13,17 +13,23 @@ pub(super) struct Group<'a> {
     pub arguments: Vec<&'a str>,
     pub line: usize,
     pub attributes: Vec<Attribute<'a>>,
+    pub lists: Vec<List<'a>>,
     pub groups: Vec<Group<'a>>,
 }
 
 /// `name : value ;`. Quotes are removed.
-///
-/// A complex attribute, `name (values) ;`, is only checked for its syntax: none
-/// says what a cell computes.
 #[derive(Debug)]
 pub(super) struct Attribute<'a> {
     pub name: &'a str,
     pub value: &'a str,
+    pub line: usize,
+}
+
+/// `name (values) ;`, which Liberty calls a complex attribute.
+#[derive(Debug)]
+pub(super) struct List<'a> {
+    pub name: &'a str,
+    pub values: Vec<&'a str>,
     pub line: usize,
 }
 
@@ -36,6 +42,11 @@ impl<'a> Group<'a> {
 
     pub fn value(&self, name: &str) -> Option<&'a str> {
         self.attribute(name).map(|a| a.value)
+    }
+
+    /// The list with this name. The last one counts.
+    pub fn list(&self, name: &str) -> Option<&List<'a>> {
+        self.lists.iter().rev().find(|l| l.name == name)
     }
 
     /// Whether the attribute is there and true.
@@ -100,7 +111,10 @@ pub(super) fn parse(text: &str) -> Result<Group<'_>, LibertyError> {
                     line,
                     ..Group::default()
                 });
-            } else if open.is_empty() {
+            } else if let Some(group) = open.last_mut() {
+                let values = arguments;
+                group.lists.push(List { name, values, line });
+            } else {
                 return Err(p.error("the file must start with a group"));
             }
         } else {

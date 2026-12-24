@@ -9,6 +9,8 @@ The text is in `src/`, and `src/SUMMARY.md` is the table of contents.
 | `./listings.sh` | Writes `src/listings/` again from the real tools. Needs `make tools` |
 | `./vercel-build.sh` | The build on Vercel's own machines, called by `vercel.json` |
 | `./deploy.py` | Builds the book here and deploys it to Vercel by hand |
+| `./examples/numbers.py` | Works out the numbers in Parts VI to VIII. Needs only Python |
+| `./examples/pum.py` | Compiles an AIG to commands for a DRAM that computes, and checks them. See the chapter "What pliron-circt can do for it" |
 
 ## Automatic deployment
 
