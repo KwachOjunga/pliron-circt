@@ -4,6 +4,7 @@
 //! Magic, Netgen and the KLayout deck run on it with the files of the PDK.
 
 use super::flow::Flow;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 const MAGIC: &str = "magic -dnull -noconsole \
@@ -80,6 +81,116 @@ impl Signoff<'_> {
         assert_eq!(self.read("drc.lyrdb").matches("<value>").count(), count);
         count
     }
+
+    /// Write `lvs.v`, the netlist of the layout with its power, and `layout.spice`, the
+    /// transistors and wires that are drawn in `gds`. Return what Magic says about
+    /// antennas: gates with too much metal for their size.
+    pub fn extract(&self, gds: &str, odb: &str) -> String {
+        self.write(
+            "netlist.tcl",
+            &format!("read_db {odb}\nwrite_verilog -include_pwr_gnd lvs.v\n"),
+        );
+        self.flow
+            .run(self.dir, "openroad -no_splash -exit netlist.tcl 2>&1");
+        let load = self.load(gds);
+        // Without `no all` it also computes the capacitance of each wire.
+        self.magic(
+            "extract",
+            &format!(
+                "{load}extract do local\nextract no all\nextract all\n\
+                 ext2spice lvs\next2spice -o layout.spice\n{ANTENNAS}"
+            ),
+        )
+        .antennas()
+    }
+
+    /// The same check of a gate of 0.15 by 0.42 um with a plate of metal 1 of 59 um.
+    pub fn antenna_of_a_plate(&self) -> String {
+        let shapes = [
+            ("0um 0um 2um 0.42um", "ndiffusion"),
+            ("0.8um -0.3um 0.95um 0.9um", "poly"),
+            ("0.7um 0.7um 1.05um 1.05um", "polycont"),
+            ("0.6um 0.6um 1.15um 1.15um", "locali"),
+            ("0.75um 0.75um 0.98um 0.98um", "viali"),
+            ("0.6um 0.6um 60um 60um", "metal1"),
+        ];
+        let shapes: String = shapes
+            .iter()
+            .map(|(area, layer)| format!("box {area}\npaint {layer}\n"))
+            .collect();
+        self.magic(
+            "plate",
+            &format!(
+                "drc off\nload plate\n{shapes}save plate\nselect top cell\n\
+                 extract do local\nextract no all\nextract all\n{ANTENNAS}"
+            ),
+        )
+        .antennas()
+    }
+
+    /// Whether `layout.spice` has the circuit of `netlist`, down to the transistors.
+    pub fn lvs(&self, netlist: &str) -> bool {
+        let top = self.top;
+        self.write(
+            "lvs.tcl",
+            &format!(
+                "set pdk $::env(PDK_ROOT)/sky130A
+set layout [readnet spice layout.spice]
+set cells [readnet spice $pdk/libs.ref/sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice]
+readnet verilog {netlist} $cells
+lvs \"$layout {top}\" \"$cells {top}\" $pdk/libs.tech/netgen/sky130A_setup.tcl lvs.out
+quit
+"
+            ),
+        );
+        self.flow
+            .run(self.dir, "netgen -batch source lvs.tcl < /dev/null 2>&1");
+        let text = self.read("lvs.out");
+        let result = text.split("Final result:").nth(1).expect("a result").trim();
+        let pins = format!("Device classes {top} and {top} are equivalent.");
+        result.starts_with("Circuits match uniquely.") && text.contains(&pins)
+    }
+}
+
+/// Magic finds violations, but only prints them with `debug`.
+const ANTENNAS: &str = "antennacheck debug\nantennacheck";
+
+trait Antennas {
+    fn antennas(&self) -> String;
+}
+
+impl Antennas for String {
+    /// The lines of the check that report a violation.
+    fn antennas(&self) -> String {
+        let (_, check) = self.split_once("Running antenna checks.").expect("a check");
+        let (found, _) = check.split_once("antennacheck finished.").expect("an end");
+        let lines = found.lines().filter(|l| !l.contains("gates analyzed"));
+        lines.collect::<Vec<_>>().join("\n").trim().to_string()
+    }
+}
+
+/// The instances of a netlist of OpenROAD, as cell, name and connected pins, without the
+/// pins of the power, and without the cells that have no other pin.
+pub fn instances(netlist: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for statement in netlist.split(';') {
+        let words: Vec<&str> = statement.split_whitespace().collect();
+        if !words.first().is_some_and(|w| w.starts_with("sky130_")) {
+            continue;
+        }
+        let text = words.concat();
+        let (_, pins) = text.split_once("(.").expect("pins");
+        let power = ["VPWR(", "VGND(", "VPB(", "VNB("];
+        let pins: Vec<&str> = pins
+            .trim_end_matches(')')
+            .split("),.")
+            .filter(|pin| !power.iter().any(|p| pin.starts_with(p)))
+            .collect();
+        if !pins.is_empty() && !words[0].contains("__diode_") {
+            found.insert(format!("{} {} {}", words[0], words[1], pins.join(" ")));
+        }
+    }
+    found
 }
 
 /// The number that follows `label` in `text`.

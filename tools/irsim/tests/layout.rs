@@ -26,7 +26,7 @@ use common::config;
 use common::flow::Flow;
 use common::mapping::{constraints, mapped};
 use common::proof::{Proof, Verdict};
-use common::signoff::Signoff;
+use common::signoff::{Signoff, instances};
 use common::tools::Tools;
 use pliron::context::Context;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -89,23 +89,38 @@ puts "== part"
     [setup, hold]
 }
 
-/// Gate G4 for the layout in `results`.
-fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str) {
+/// Gate G4 for the layout in `results`. `last` is its netlist, which is proved equal to
+/// the source.
+fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str, last: &str) {
     let dir = dir.join("signoff");
     if dir.exists() {
         std::fs::remove_dir_all(&dir).expect("remove the last run");
     }
     std::fs::create_dir(&dir).expect("make the directory");
-    let gds = "6_final.gds";
-    std::fs::copy(results.join(gds), dir.join(gds)).expect("copy the layout");
+    for file in ["6_final.gds", "6_final.odb"] {
+        std::fs::copy(results.join(file), dir.join(file)).expect("copy the layout");
+    }
     let layout = Signoff {
         flow,
         dir: &dir,
         top,
     };
+    let gds = "6_final.gds";
 
     assert_eq!(layout.klayout_drc(gds), 0, "{top}: KLayout DRC");
     assert_eq!(layout.magic_drc(gds, ""), 0, "{top}: Magic DRC");
+    assert_eq!(layout.extract(gds, "6_final.odb"), "", "{top}: antennas");
+
+    let netlist = std::fs::read_to_string(dir.join("lvs.v")).expect("lvs.v");
+    assert!(
+        instances(&netlist) == instances(last),
+        "{top}: other netlist"
+    );
+    assert!(layout.lvs("lvs.v"), "{top}: LVS");
+    let wrong = netlist.replacen("nand2_1", "nor2_1", 1);
+    assert!(instances(&wrong) != instances(last), "{top}: same netlist");
+    std::fs::write(dir.join("wrong.v"), wrong).expect("write the netlist");
+    assert!(!layout.lvs("wrong.v"), "{top}: LVS of a wrong cell");
 }
 
 /// Each check of G4 must find a fault. R1 is enough for that, and fast.
@@ -121,6 +136,8 @@ fn faults(flow: &Flow, dir: &Path) {
     assert!(layout.klayout_drc("thin.gds") > 0);
     let missing = AssertUnwindSafe(|| layout.magic_drc("missing.gds", ""));
     assert!(catch_unwind(missing).is_err(), "no layout has no errors");
+    let plate = layout.antenna_of_a_plate();
+    assert!(plate.contains("Antenna violation detected at plane metal1"));
 }
 
 fn check(design: &str) {
@@ -191,7 +208,7 @@ fn check(design: &str) {
     assert_eq!(proof.prove(&wrong), Verdict::Differs, "{design}");
     assert_eq!(proof.prove(&last), Verdict::Equal, "{design}");
 
-    signoff(&flow, &tools.dir, &results, &top);
+    signoff(&flow, &tools.dir, &results, &top, &last);
     if design == "R1" {
         faults(&flow, &tools.dir);
     }
