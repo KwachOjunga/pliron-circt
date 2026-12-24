@@ -23,6 +23,7 @@ pub(crate) mod nets;
 pub(crate) mod registers;
 pub(crate) mod sdc;
 pub(crate) mod tie;
+pub(crate) mod timer;
 pub(crate) mod verilog;
 pub(crate) mod verilog_names;
 
@@ -65,6 +66,7 @@ pub use matching::{CutGates, CutMatch};
 pub use registers::map_registers;
 pub use sdc::{ClockPeriod, Timing, write_sdc};
 pub use tie::TieOp;
+pub use timer::{Sizing, Timer, TimerOptions, Violation, size_cells};
 pub use verilog::write_verilog;
 
 use pliron::{context::Context, op::Op};
