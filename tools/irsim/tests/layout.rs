@@ -200,3 +200,9 @@ fn layout_r3() {
 fn layout_r4() {
     check("R4");
 }
+
+#[test]
+#[ignore = "slow: ten times the cells of the others"]
+fn layout_r5() {
+    check("R5");
+}
