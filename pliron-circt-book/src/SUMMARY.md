@@ -61,6 +61,7 @@
 - [Light](photonics.md)
 - [Switches that are not transistors as we know them](new-switches.md)
 - [The other substrate: packages and stacks](packaging.md)
+- [Choosing a substrate](choosing.md)
 
 # Reference
 
