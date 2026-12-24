@@ -59,10 +59,10 @@ pub(super) fn build<K: Copy + Eq + Hash + Debug>(
     // is not known, so it is where the module is.
     let mut locations: HashMap<K, Location> = HashMap::new();
     for (root, source) in &cones.roots {
-        if let Source::Output(index) = source {
-            if let Some(net) = nets.outputs.get(*index) {
-                locations.entry(*net).or_insert_with(|| root.loc(ctx));
-            }
+        if let Source::Output(index) = source
+            && let Some(net) = nets.outputs.get(*index)
+        {
+            locations.entry(*net).or_insert_with(|| root.loc(ctx));
         }
     }
     let location = |nets: &[K]| {
