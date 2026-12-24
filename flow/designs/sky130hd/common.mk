@@ -21,6 +21,9 @@ export FAST_LIB_FILES    = $(LIB)__ff_n40C_1v95.lib
 export DONT_USE_CELLS += sky130_fd_sc_hd__a2111oi_0 sky130_fd_sc_hd__buf_16 \
     sky130_fd_sc_hd__clkdlybuf4s15_1 sky130_fd_sc_hd__clkdlybuf4s18_1
 
+# Diodes for long wires, with a margin.
+export POST_DETAIL_ROUTE_TCL = $(HERE)antennas.tcl
+
 # A square whose cells fill 45% of the rows, before the buffers and the clock tree. A
 # design with a DIE_AREA of its own does not use this.
 ifndef DIE_AREA
