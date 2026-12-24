@@ -9,7 +9,7 @@ set -euo pipefail
 source "$(dirname "$0")/tools.sh"
 source "$FLOW_DIR/checks.sh"
 
-for f in "$YOSYS" "$ABC" "$EQY" "$SKY130_HD"; do
+for f in "$YOSYS" "$ABC" "$EQY" "$SUITE_DIR"/bin/{iverilog,vvp} "$SKY130_HD"; do
     if [ ! -e "$f" ]; then
         echo "FAIL  $f is missing: run 'make tools'"
         exit 1
@@ -18,6 +18,31 @@ done
 
 expect "yosys $YOSYS_VERSION" "Yosys $YOSYS_VERSION " "$YOSYS" -V
 expect "eqy $EQY_VERSION" "EQY $EQY_VERSION" "$EQY" --version
+
+# A simulation of the layout is worth nothing if the delays in its SDF are not used.
+cat > "$work/delay.sdf" << 'S'
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ns)
+ (CELL (CELLTYPE "sky130_fd_sc_hd__inv_1") (INSTANCE dut)
+  (DELAY (ABSOLUTE (IOPATH A Y (3.0::3.0) (3.0::3.0))))))
+S
+cat > "$work/delay.v" << V
+\`timescale 1ns/1ps
+module bench;
+  reg a = 0;
+  wire y;
+  sky130_fd_sc_hd__inv_1 dut(.A(a), .Y(y));
+  initial begin
+    \$sdf_annotate("$work/delay.sdf", bench);
+    #10 a = 1;
+    #2 \$write("after 2 ns %b, ", y);
+    #2 \$display("after 4 ns %b", y);
+  end
+endmodule
+V
+check "iverilog reads the models of the cells" "$SUITE_DIR/bin/iverilog" -g2012 -gspecify -Tmax \
+    -s bench -o "$work/delay.vvp" "$work/delay.v" \
+    "$SKY130_HD/verilog/primitives.v" "$SKY130_HD/verilog/sky130_fd_sc_hd.v"
+expect "iverilog uses the delays of SDF" "after 2 ns 1, after 4 ns 0" "$SUITE_DIR/bin/vvp" -n "$work/delay.vvp"
 
 # One full adder written in three ways, the last of them wrong.
 cat > "$work/gold.v" << 'V'
