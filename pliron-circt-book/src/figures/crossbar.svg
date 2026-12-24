@@ -1,0 +1,9 @@
+<svg viewBox="0 0 620 270" role="img" aria-label="A crossbar that multiplies a vector by a matrix" font-family="sans-serif" font-size="13">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M110 60H420M110 120H420M110 180H420M180 35V215M280 35V215M380 35V215"/>
+<path d="M176 219l4 6l4-6M276 219l4 6l4-6M376 219l4 6l4-6M180 215v10M280 215v10M380 215v10"/></g>
+<g fill="currentColor" stroke="none"><rect x="186" y="66" width="22" height="12"/><rect x="286" y="66" width="22" height="12"/><rect x="386" y="66" width="22" height="12"/><rect x="186" y="126" width="22" height="12"/><rect x="286" y="126" width="22" height="12"/><rect x="386" y="126" width="22" height="12"/><rect x="186" y="186" width="22" height="12"/><rect x="286" y="186" width="22" height="12"/><rect x="386" y="186" width="22" height="12"/>
+<text x="75" y="65">V₁</text><text x="75" y="125">V₂</text><text x="75" y="185">V₃</text>
+<g font-size="12"><text x="213" y="78">G₁₁</text><text x="313" y="78">G₁₂</text><text x="413" y="78">G₁₃</text><text x="213" y="138">G₂₁</text><text x="313" y="138">G₂₂</text><text x="413" y="138">G₂₃</text><text x="213" y="198">G₃₁</text><text x="313" y="198">G₃₂</text><text x="413" y="198">G₃₃</text></g>
+<g text-anchor="middle"><text x="180" y="243">I₁</text><text x="280" y="243">I₂</text><text x="380" y="243">I₃</text><text x="280" y="263">I₁ = V₁G₁₁ + V₂G₂₁ + V₃G₃₁</text></g>
+<text x="455" y="70" font-size="12">current through a cell:</text><text x="455" y="87" font-size="12">V × G (Ohm)</text><text x="455" y="130" font-size="12">currents on a wire add</text><text x="455" y="147" font-size="12">up (Kirchhoff)</text></g></svg>

@@ -72,6 +72,7 @@
 - [Accelerators: no instructions at all](accelerators.md)
 - [How a bit is kept](memory.md)
 - [Logic in memory](logic-in-memory.md)
+- [Computing with currents](analog-memory.md)
 
 # Reference
 
