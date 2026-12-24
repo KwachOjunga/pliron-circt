@@ -5,6 +5,9 @@
 //! independent of the reader, this test finds the strings itself, by the layout
 //! of these files, and evaluates them on numbers with a stack of operators.
 //!
+//! The typical corner is also used to find every combinational cell by its own
+//! function, and the three corners to read all delays.
+//!
 //! With `REQUIRE_TOOLS=1` the test fails when the library is missing. By
 //! default it is skipped, with a message.
 
@@ -19,7 +22,9 @@ use pliron::{
 };
 use pliron_circt::{
     hw::ConstantOp,
-    netlist::{CellClass, CellDefOp, FlopOutput, read_liberty},
+    netlist::{
+        ArcTables, CellClass, CellDefOp, FlopOutput, GateSet, Skipped, read_liberty, read_timing,
+    },
     synth::AndInvOp,
 };
 
@@ -173,6 +178,7 @@ fn compare(ctx: &Context, name: &str, def: &CellDefOp, source: &Source) -> usize
         names.push("IQ");
     }
     let rows = 1_usize << names.len();
+    let tables = def.truth_tables(ctx).unwrap();
     for row in 0..rows {
         let bits: Vec<bool> = (0..names.len()).map(|i| row >> i & 1 != 0).collect();
         let values: HashMap<&str, bool> = names.iter().copied().zip(bits.clone()).collect();
@@ -184,6 +190,8 @@ fn compare(ctx: &Context, name: &str, def: &CellDefOp, source: &Source) -> usize
             }
         };
         assert_eq!(run(ctx, def, &bits), expected, "{name}, inputs {values:?}");
+        let shown: Vec<bool> = tables.iter().map(|t| t.row(row)).collect();
+        assert_eq!(shown, expected, "{name}, table, inputs {values:?}");
     }
     if let Some(flop) = flop {
         for ((_, function), shown) in source.outputs.iter().zip(flop.outputs) {
@@ -250,6 +258,90 @@ fn check_corner(corner: &str) {
         liberty.black_boxes.len(),
         classes[&format!("{:?}", CellClass::Macro)]
     );
+}
+
+/// Every cell with a function of its inputs is found by that function, and the
+/// connection says how it computes it.
+#[test]
+fn every_cell_is_found_by_its_function() {
+    let Some(dir) = liberty_files() else { return };
+    let path = dir.join("sky130_fd_sc_hd__tt_025C_1v80.lib");
+    let text = std::fs::read_to_string(path).unwrap();
+    let ctx = &mut Context::new();
+    pliron_circt::register_all(ctx);
+    let liberty = read_liberty(ctx, "sky130_fd_sc_hd".try_into().unwrap(), &text).unwrap();
+    let start = std::time::Instant::now();
+    let set = GateSet::new(ctx, &liberty.library);
+    let time = start.elapsed();
+
+    let mut cells = 0;
+    for def in liberty.library.cells(ctx) {
+        let name = def.get_symbol_name(ctx).to_string();
+        let class = def.class(ctx).unwrap();
+        if !matches!(class, CellClass::Combinational | CellClass::Buffer) {
+            assert!(set.skipped.contains(&(name, Skipped::Class(class))));
+            continue;
+        }
+        cells += 1;
+        for (output, table) in def.truth_tables(ctx).unwrap().iter().enumerate() {
+            let (function, support) = table.without_unused();
+            let matches = set.matches(&function);
+            let own = matches
+                .iter()
+                .any(|m| m.gate.cell == name && m.gate.output == output);
+            assert!(own, "{name} is not found by its output {output}");
+            for m in matches {
+                for row in 0..1_usize << support.len() {
+                    let pins = m.connection.inputs.iter().enumerate();
+                    let pins = pins.fold(0, |pins, (pin, (from, inverted))| {
+                        pins | ((row >> from & 1) ^ usize::from(*inverted)) << pin
+                    });
+                    let result = m.gate.function.row(pins) != m.connection.output_inverted;
+                    assert_eq!(result, function.row(row), "{name} as {}", m.gate.cell);
+                }
+            }
+        }
+    }
+    let gates = set.gates().count();
+    let classes = set.class_count();
+    eprintln!("{cells} cells, {gates} outputs, {classes} NPN classes, in {time:?}");
+    assert_eq!(cells + set.skipped.len(), 428);
+}
+
+/// Every table of the three corners is read. The counts come from the text.
+#[test]
+fn the_timing_of_three_corners_loads() {
+    let Some(dir) = liberty_files() else { return };
+    for corner in ["tt_025C_1v80", "ss_100C_1v60", "ff_n40C_1v95"] {
+        let path = dir.join(format!("sky130_fd_sc_hd__{corner}.lib"));
+        let text = std::fs::read_to_string(path).unwrap();
+        let timing = read_timing(&text).unwrap();
+        let count = |word: &str| text.lines().filter(|l| l.trim().starts_with(word)).count();
+        let pins = || timing.cells.values().flat_map(|c| c.pins.values());
+        let arcs = || pins().flat_map(|p| &p.arcs);
+        let (mut delays, mut checks) = (0, 0);
+        for arc in arcs() {
+            match &arc.tables {
+                ArcTables::Delay { rise, fall } => {
+                    delays += usize::from(rise.is_some()) + usize::from(fall.is_some());
+                }
+                ArcTables::Check { rise, fall } => {
+                    checks += usize::from(rise.is_some()) + usize::from(fall.is_some());
+                }
+            }
+        }
+        assert_eq!(timing.cells.len(), 428);
+        assert_eq!(arcs().count(), count("timing ("), "{corner}");
+        assert_eq!(
+            delays,
+            count("cell_rise (") + count("cell_fall ("),
+            "{corner}"
+        );
+        let constraints = count("rise_constraint (") + count("fall_constraint (");
+        assert_eq!(checks, constraints, "{corner}");
+        assert!(pins().any(|p| p.capacitance > 0.0));
+        eprintln!("{corner}: {delays} delays and {checks} checks");
+    }
 }
 
 #[test]

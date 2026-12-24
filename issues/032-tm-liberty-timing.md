@@ -11,14 +11,14 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] NLDM tables and pin capacitance.
-- [ ] A `TruthTable` type for k ≤ 16, and exact NPN canonical form for k ≤ 6.
-- [ ] Gate-set preprocessing (`npn_class` → matches).
+- [x] NLDM tables and pin capacitance.
+- [x] A `TruthTable` type for k ≤ 16, and exact NPN canonical form for k ≤ 6.
+- [x] Gate-set preprocessing (`npn_class` → matches).
 
 ## Acceptance criteria
 
-- [ ] The NPN class count for k = 4 is 222.
-- [ ] Every library cell is reachable through its own NPN class.
+- [x] The NPN class count for k = 4 is 222.
+- [x] Every library cell is reachable through its own NPN class.
 
 ## What this unlocks
 

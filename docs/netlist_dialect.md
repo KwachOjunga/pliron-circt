@@ -289,7 +289,7 @@ SRAMs, PLLs, IO pads and analog IP are `class = macro` cells. Their
 ## Timing model
 
 `netlist` carries **no** timing numbers. Timing comes from the Liberty files
-named by the library, plus constraints (SDC) that are generated from `seq`
+named by the library ([`read_timing`](#timing-tables)), plus constraints (SDC) that are generated from `seq`
 clock information (see the GDSII work plan, task P-1). A `netlist` module plus
 its library plus the SDC is a complete input for static timing analysis.
 
@@ -384,7 +384,7 @@ endmodule
 
 `read_liberty(ctx, name, text)` turns a Liberty file into a `netlist.library`. It
 reads what a cell *is*: its pins, `function`, `ff` group, `area` and `dont_use`.
-Delay and power tables stay in the file.
+Delays are not part of the IR: see [Timing tables](#timing-tables).
 
 | Liberty | `netlist.cell_def` |
 |---|---|
@@ -399,14 +399,57 @@ Delay and power tables stay in the file.
   `sky130_fd_sc_hd` these are the 13 tri-state cells (`ebuf*`, `einv*`).
 - **Wrong pins are an error**, with the line. A cell whose pins are not known
   cannot even be a black box.
-- **Dropped:** `clear_preset_var1` and `clear_preset_var2`, all timing, power and
-  noise data, and pin capacitances.
+- **Dropped:** `clear_preset_var1` and `clear_preset_var2`, all power and noise
+  data.
 - The caller sets `liberty_files`, as the reader sees only the text.
 
 The test `tools/irsim/tests/liberty.rs` loads all 428 cells of
 `sky130_fd_sc_hd` in three corners, and compares each function with an
 independent evaluation of its string, for every input.
 These files never use `^`, so the unit tests of the reader cover it.
+
+### Timing tables
+
+`read_timing(text)` reads the timing of the same file into a `LibraryTiming`, which is plain data
+beside the library. A library has one description of what its cells do, but other delays in each corner.
+
+| Data | Meaning |
+|---|---|
+| `PinTiming::capacitance` | the load of the pin on its driver, in pF; also apart for a rising and a falling edge |
+| `max_capacitance`, `max_transition` | the limits of the pin, in pF and ns |
+| `TimingArc` | from which pin, `ArcKind` (`timing_type`), `Sense`, and the `when` condition |
+| `ArcTables::Delay` | delay and output slew, by input slew and output load, for each edge of the output |
+| `ArcTables::Check` | setup, hold and so on, by the slew of the clock and that of the data |
+
+- **Between the points of a table** a value is interpolated linearly in both directions. Outside, the
+  nearest part of the table is continued in a straight line, as OpenSTA does.
+- **Units are converted** to ns and pF. An unknown unit, or a table by other variables than slew and load,
+  is an error: its values would be misunderstood.
+- **Conditions are kept as text.** Without knowledge of the other inputs, use the largest delay of the arcs.
+- **Not read:** power, noise, wire loads, current-source models (CCS), and the minimum pulse width given as
+  an attribute.
+
+`tools/irsim/tests/delays.rs` compares the delay and slew of every combinational cell with OpenSTA, in
+three corners.
+
+## Gates by function
+
+A mapper asks which cells can compute a function. `GateSet::new(ctx, library)` answers by *NPN class*: the
+functions that become equal by reordering the inputs, and by inverting inputs or the output.
+
+```text
+cell function ──► TruthTable ──► NpnClass::of ──► class ──► gates, the cheapest first
+function of a cut ──► TruthTable ──► NpnClass::of ──┘   └──► Connection: which input drives which pin,
+                                                              and where an inverter is needed
+```
+
+- `synth::TruthTable` holds a function of up to 16 inputs. `NpnClass::of` is exact, and takes up to 6: it
+  tries every order and inversion, 46,080 steps for 6 inputs.
+- Each output of a cell is a gate. A half adder is both an AND and an XOR.
+- `GateSet::skipped` lists the cells that are not there, with the reason: `dont_use`, state, or a function
+  that is constant or too wide. `dont_use` is read when the set is made.
+- `GateSet::matches` gives **one** connection for each gate. A symmetrical function has others that compute the
+  same, and that may be faster, as the pins of a cell have different delays.
 
 ## Mapping with ABC
 

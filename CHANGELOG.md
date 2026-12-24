@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `netlist::GateSet` finds the cells of a library that can compute a function, with
+    `synth::TruthTable` and exact NPN classes (`synth::NpnClass`).
+  - `netlist::read_timing` reads pin capacitances and NLDM delay tables from a Liberty file.
   - Gate-level simulation: the layouts of R1–R4, with the delays of their cells and wires,
     repeat a trace of the source at the slow and the fast corner. `make tools` now also
     installs Icarus Verilog, and downloads the suite again if it is missing.
