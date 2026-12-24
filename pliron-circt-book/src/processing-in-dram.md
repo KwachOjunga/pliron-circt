@@ -16,7 +16,7 @@ They divide the field in two:
 
 "Processing in memory" (PIM) means both. This chapter is about the first kind, in the
 order in which the ideas arose. Each solves a problem that the one before it left open.
-The next chapter has the second kind, and the experiments on real
+[The next chapter](pim-in-practice.md) has the second kind, and the experiments on real
 chips.
 
 ## Step 1: copy a row without reading it
