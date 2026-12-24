@@ -128,6 +128,7 @@ The code is `tools/irsim/tests/common/signoff.rs`.
 | DRC | Magic, `drc(full)`: all layers | no error | the same wire |
 | LVS | Magic extracts the transistors from the GDSII, Netgen compares | the circuits and the pins match | a NAND in the netlist becomes a NOR |
 | Antenna | Magic | no gate with too much metal | a small gate with a plate of 59 um |
+| Antenna of vias | OpenROAD | no gate with too much via | a limit of 0.001 |
 | Density | Magic, with the layers of the PDK | no layer covers more than its maximum | a maximum of 1% |
 
 - **LVS closes the chain.** The netlist of LVS comes from the database of the layout and has the
@@ -138,6 +139,11 @@ The code is `tools/irsim/tests/common/signoff.rs`.
   and in `common.mk`, for the buffers of OpenROAD.
 - **Magic finds no error in an empty cell.** So each script stops if there is no layout to check.
 - **Magic's antenna check is silent.** It prints violations only after `antennacheck debug`.
+- **Two tools check the antennas.** Magic takes met3 and met4 as 0.845 um thick, and the LEF, which
+  OpenROAD uses, as 0.80 um. So OpenROAD repairs with a margin of 10% (`antennas.tcl`). R5 needs it: a
+  wire of 48 um had a ratio of 390 for one tool and 417 for the other, with a limit of 400.
+- **Vias are checked by OpenROAD only.** Magic divides a via into tiles where wires meet it, and adds
+  the whole cut for each tile, so it reports up to four times the area.
 - **Density has a minimum too, which is not checked.** The PDK measures it in windows of 700 by
   700 um, and the largest design has 351 um. Fill can add metal but not remove it, so a block can only
   break the maximum for good. Filling is for the chip that contains the block.

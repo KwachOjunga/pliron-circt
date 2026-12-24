@@ -117,7 +117,19 @@ impl Signoff<'_> {
         .antennas()
     }
 
-    /// The same check of a gate of 0.15 by 0.42 um with a plate of metal 1 of 59 um.
+    /// The number of nets in `odb` with too much via or metal for their gates, as OpenROAD
+    /// counts it from the rules in the LEF, after `change`.
+    pub fn via_antennas(&self, odb: &str, change: &str) -> usize {
+        let script = format!("read_db {odb}\n{change}\ncheck_antennas\n");
+        self.write("vias.tcl", &script);
+        let command = "openroad -no_splash -exit vias.tcl 2>&1";
+        let text = self.flow.run(self.dir, command);
+        let (_, found) = text.split_once("[INFO ANT-0002] Found ").expect("a count");
+        let count = found.split(' ').next().expect("a count");
+        count.parse().expect("a number")
+    }
+
+    /// The check of `extract` for a gate of 0.15 by 0.42 um with a plate of metal 1 of 59 um.
     pub fn antenna_of_a_plate(&self) -> String {
         let shapes = [
             ("0um 0um 2um 0.42um", "ndiffusion"),
@@ -197,6 +209,10 @@ quit
 }
 
 /// Magic finds violations, but only prints them with `debug`.
+///
+/// Those of a via, on the plane of a `contact`, are left out, because Magic counts them
+/// wrongly: it divides a via into tiles where wires meet it, and adds the area of the whole
+/// cut for each tile. (`antennaAccumFunc` in its source says so.) OpenROAD checks the vias.
 const ANTENNAS: &str = "antennacheck debug\nantennacheck";
 
 trait Antennas {
@@ -204,12 +220,15 @@ trait Antennas {
 }
 
 impl Antennas for String {
-    /// The lines of the check that report a violation.
+    /// The violations of the wires.
     fn antennas(&self) -> String {
         let (_, check) = self.split_once("Running antenna checks.").expect("a check");
         let (found, _) = check.split_once("antennacheck finished.").expect("an end");
         let lines = found.lines().filter(|l| !l.contains("gates analyzed"));
-        lines.collect::<Vec<_>>().join("\n").trim().to_string()
+        let lines = lines.collect::<Vec<_>>().join("\n");
+        let all = lines.split("Cell: ").map(str::trim);
+        let of_a_wire = |v: &&str| !v.is_empty() && !v.contains(" contact\n");
+        all.filter(of_a_wire).collect::<Vec<_>>().join("\n")
     }
 }
 

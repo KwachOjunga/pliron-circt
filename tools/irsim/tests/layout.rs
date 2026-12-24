@@ -110,6 +110,7 @@ fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str, last: &str) {
     assert_eq!(layout.klayout_drc(gds), 0, "{top}: KLayout DRC");
     assert_eq!(layout.magic_drc(gds, ""), 0, "{top}: Magic DRC");
     assert_eq!(layout.extract(gds, "6_final.odb"), "", "{top}: antennas");
+    assert_eq!(layout.via_antennas("6_final.odb", ""), 0, "{top}: vias");
     assert_eq!(layout.too_dense(gds, &MOST), [""; 0], "{top}: density");
 
     let netlist = std::fs::read_to_string(dir.join("lvs.v")).expect("lvs.v");
@@ -127,10 +128,11 @@ fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str, last: &str) {
 /// Each check of G4 must find a fault. R1 is enough for that, and fast. It has a directory
 /// of its own, so that the reports in `signoff` stay those of the layout.
 fn faults(flow: &Flow, dir: &Path) {
-    let gds = dir.join("signoff/6_final.gds");
-    let dir = dir.join("faults");
+    let (from, dir) = (dir.join("signoff"), dir.join("faults"));
     std::fs::create_dir_all(&dir).expect("make the directory");
-    std::fs::copy(gds, dir.join("6_final.gds")).expect("copy the layout");
+    for file in ["6_final.gds", "6_final.odb"] {
+        std::fs::copy(from.join(file), dir.join(file)).expect("copy the layout");
+    }
     let layout = Signoff {
         flow,
         dir: &dir,
@@ -144,6 +146,9 @@ fn faults(flow: &Flow, dir: &Path) {
     assert!(catch_unwind(missing).is_err(), "no layout has no errors");
     let plate = layout.antenna_of_a_plate();
     assert!(plate.contains("Antenna violation detected at plane metal1"));
+    // A limit that no via can keep.
+    let strict = "[[[ord::get_db_tech] findLayer via] getDefaultAntennaRule] setPAR 0.001";
+    assert!(layout.via_antennas("6_final.odb", strict) > 0);
     let dense = layout.too_dense("6_final.gds", &[("m1_all", 1.0)]);
     assert_eq!(dense.len(), 1, "{dense:?}");
 }
@@ -169,7 +174,7 @@ fn check(design: &str) {
     };
     write(&format!("{top}.v"), &proof.text);
     write(&format!("{top}.sdc"), &sdc);
-    for file in [&format!("{design}/config.mk"), "common.mk"] {
+    for file in [&format!("{design}/config.mk"), "common.mk", "antennas.tcl"] {
         let text = std::fs::read_to_string(settings.join(file)).expect("the settings");
         write(file.rsplit('/').next().expect("a name"), &text);
     }
