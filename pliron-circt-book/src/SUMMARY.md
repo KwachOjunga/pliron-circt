@@ -69,6 +69,7 @@
 - [General-purpose processors](cpu.md)
 - [FPGAs: hardware you can rewrite](fpga.md)
 - [GPUs: one instruction, many numbers](gpu.md)
+- [Accelerators: no instructions at all](accelerators.md)
 
 # Reference
 
