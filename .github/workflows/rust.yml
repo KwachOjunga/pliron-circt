@@ -188,6 +188,12 @@ jobs:
       env:
         REQUIRE_TOOLS: "1"
         REQUIRE_FLOW: "1"
+    - name: Delays of the cells, against OpenSTA
+      if: matrix.designs == 'R1-R4'
+      run: cargo test -p irsim --test delays -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
+        REQUIRE_FLOW: "1"
     - name: Layout of ${{ matrix.designs }}
       run: cargo test -p irsim --test layout -- --nocapture ${{ matrix.args }}
       env:
