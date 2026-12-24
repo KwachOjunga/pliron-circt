@@ -3,6 +3,7 @@
 // Each test uses only some of this.
 #![allow(dead_code)]
 
+pub mod circuits;
 pub mod equations;
 pub mod flow;
 pub mod gate_sim;

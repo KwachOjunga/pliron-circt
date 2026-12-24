@@ -137,6 +137,10 @@ jobs:
       run: make tools
     - name: make benchmarks
       run: make benchmarks
+    - name: Cuts of every benchmark
+      run: cargo test -p irsim --test cuts -- --nocapture --test-threads 1
+      env:
+        REQUIRE_TOOLS: "1"
     # One suite after the other, so that the runtimes can be compared.
     - name: Map every benchmark
       run: cargo test -p irsim --test qor -- --nocapture --test-threads 1
