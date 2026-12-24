@@ -1,4 +1,4 @@
-//! Choosing cells for a graph, for the least area
+//! Choosing cells for a graph, for the least area or the least delay
 //! (`docs/netlist_dialect.md`, "The cover").
 //!
 //! See Mishchenko, Chatterjee, Brayton, "Improvements to technology mapping for
@@ -8,6 +8,7 @@ mod map;
 mod patterns;
 #[cfg(test)]
 mod tests;
+mod timing;
 
 use std::collections::HashMap;
 
@@ -15,8 +16,10 @@ use thiserror::Error;
 
 use super::gate_set::{GateSet, LibraryGate};
 use crate::synth::{Aig, AigLit, AigView, AigerError, Cut, CutLimits, CutSets, MAX_CUT_LEAVES};
-pub use map::map_for_area;
+pub use map::{DelayGoal, RegisterDelays, map_for_area, map_for_delay};
 use patterns::{Pattern, Patterns};
+use timing::{ALWAYS, Edges, NEVER, PinDelay, back, latest, through};
+pub use timing::{CoverTiming, GateDelays};
 
 /// Why a graph could not be mapped.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -25,6 +28,8 @@ pub enum CoverError {
     NoInverter,
     #[error("the library has no cell for variable {0}, not even for the AND of two inputs")]
     NoCell(u32),
+    #[error("there are no delays for cell {0}")]
+    NoTiming(String),
     #[error(transparent)]
     Graph(#[from] AigerError),
 }
@@ -70,6 +75,8 @@ pub struct Cover<'a> {
     pub cells: Vec<CoverCell<'a>>,
     /// The net of each output. It can also be an input or a constant.
     pub outputs: Vec<AigLit>,
+    /// With a [`CoverTiming`]: when the last output has its value, in ns, by its delays.
+    pub delay: Option<f64>,
 }
 
 impl<'a> Cover<'a> {
@@ -78,17 +85,40 @@ impl<'a> Cover<'a> {
     /// Delay and drive strength have no influence. The cost is the area of the cells,
     /// with inverters. A constant costs nothing.
     pub fn new(aig: &Aig, set: &'a GateSet, effort: CoverEffort) -> Result<Self, CoverError> {
+        Self::find(aig, set, effort, None)
+    }
+
+    /// Cover `aig` with the gates of `set`, for the least delay, or for a target. Where
+    /// there is time left, cells with a smaller area are taken.
+    pub fn with_timing(
+        aig: &Aig,
+        set: &'a GateSet,
+        effort: CoverEffort,
+        timing: &CoverTiming<'_>,
+    ) -> Result<Self, CoverError> {
+        Self::find(aig, set, effort, Some(timing))
+    }
+
+    fn find(
+        aig: &Aig,
+        set: &'a GateSet,
+        effort: CoverEffort,
+        timing: Option<&CoverTiming<'_>>,
+    ) -> Result<Self, CoverError> {
         let view = AigView::new(aig)?;
         let patterns = Patterns::new(set).ok_or(CoverError::NoInverter)?;
-        let mut mapper = Mapper::new(&view, &patterns);
+        let mut mapper = Mapper::new(&view, &patterns, timing);
         mapper.find_sites(effort.cuts)?;
         mapper.count_readers();
+        mapper.set_target();
         for _ in 0..effort.flow_rounds {
             mapper.update_shares();
+            mapper.require();
             mapper.flow_round();
             mapper.count_readers();
         }
         for _ in 0..effort.exact_rounds {
+            mapper.require();
             mapper.exact_round();
         }
         Ok(mapper.cover())
@@ -139,6 +169,31 @@ enum Known {
     },
 }
 
+/// Cuts that are good for delay and cuts that are good for area, in turn, so that some of
+/// both stay. The input has the cost for each.
+fn both_kinds(cuts: &mut Vec<(f64, f64, Cut, Option<Use>)>) -> Vec<(f64, Cut, Option<Use>)> {
+    cuts.sort_by(|a, b| {
+        let size = a.2.leaves().len().cmp(&b.2.leaves().len());
+        let same = size.then_with(|| a.2.leaves().cmp(b.2.leaves()));
+        a.0.total_cmp(&b.0)
+            .then_with(|| a.1.total_cmp(&b.1))
+            .then(same)
+    });
+    let mut by_area: Vec<usize> = (0..cuts.len()).collect();
+    let area = |i: &usize| cuts.get(*i).map_or(f64::INFINITY, |c| c.1);
+    by_area.sort_by(|a, b| area(a).total_cmp(&area(b)));
+    let mut waiting: Vec<_> = cuts.drain(..).map(Some).collect();
+    let mut ranked = Vec::with_capacity(waiting.len());
+    for (i, j) in by_area.into_iter().enumerate() {
+        for place in [i, j] {
+            if let Some((_, cost, cut, found)) = waiting.get_mut(place).and_then(Option::take) {
+                ranked.push((cost, cut, found));
+            }
+        }
+    }
+    ranked
+}
+
 struct Mapper<'v, 'p, 'a> {
     view: &'v AigView,
     patterns: &'p Patterns<'a>,
@@ -155,6 +210,68 @@ struct Mapper<'v, 'p, 'a> {
     shares: Vec<f64>,
     /// The area of a net and all that is behind it, for each reader.
     flow: Vec<f64>,
+    /// When a net has its value. All 0 if delay does not count.
+    arrivals: Vec<Edges>,
+    /// When a net must have its value. Any time is right for one that is not needed.
+    required: Vec<Edges>,
+    timing: Option<Times>,
+}
+
+/// The delays, by the numbers of the gates in [`Patterns`].
+struct Times {
+    gates: Vec<Vec<PinDelay>>,
+    inverter: PinDelay,
+    /// For each output of the graph.
+    margins: Vec<f64>,
+    target: Option<f64>,
+}
+
+/// One way to drive a net.
+#[derive(Clone, Copy, Debug)]
+struct Driver {
+    /// An area.
+    cost: f64,
+    arrival: Edges,
+    choice: Choice,
+}
+
+/// No way to drive a net.
+const NONE: Driver = Driver {
+    cost: f64::INFINITY,
+    arrival: ALWAYS,
+    choice: Choice::Invert,
+};
+
+/// What makes an option the best one, if both are in time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Aim {
+    Delay,
+    Area,
+}
+
+fn in_time(arrival: Edges, required: Edges) -> bool {
+    let mut both = arrival.iter().zip(&required);
+    both.all(|(a, r)| *a <= *r + 1e-9)
+}
+
+/// Whether `new` is a better driver than `old` for a net with this required time.
+fn better(aim: Aim, new: &Driver, old: &Driver, required: Edges) -> bool {
+    let earlier = less(latest(new.arrival), latest(old.arrival));
+    match (
+        in_time(new.arrival, required),
+        in_time(old.arrival, required),
+    ) {
+        (true, false) => true,
+        (false, true) => false,
+        (false, false) => earlier,
+        (true, true) if aim == Aim::Area => {
+            less(new.cost, old.cost) || (earlier && !less(old.cost, new.cost))
+        }
+        (true, true) => {
+            let later = less(latest(old.arrival), latest(new.arrival));
+            earlier || (!later && less(new.cost, old.cost))
+        }
+    }
 }
 
 /// The first of two costs must be lower by more than a rounding error.
@@ -178,7 +295,11 @@ fn net(var: u32) -> AigLit {
 }
 
 impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
-    fn new(view: &'v AigView, patterns: &'p Patterns<'a>) -> Self {
+    fn new(
+        view: &'v AigView,
+        patterns: &'p Patterns<'a>,
+        timing: Option<&CoverTiming<'_>>,
+    ) -> Self {
         let vars = view.first_and().saturating_add(view.ands().count() as u32);
         let nets = (vars as usize).saturating_mul(2);
         let mut mapper = Mapper {
@@ -191,6 +312,23 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
             readers: vec![0; nets],
             shares: vec![1.0; nets],
             flow: vec![0.0; nets],
+            arrivals: vec![[0.0; 2]; nets],
+            required: vec![ALWAYS; nets],
+            timing: timing.map(|t| Times {
+                gates: patterns
+                    .gates()
+                    .iter()
+                    .map(|g| t.delays.of(g).to_vec())
+                    .collect(),
+                inverter: t
+                    .delays
+                    .of(patterns.inverter)
+                    .first()
+                    .copied()
+                    .unwrap_or([NEVER; 2]),
+                margins: t.margins.clone(),
+                target: t.target,
+            }),
         };
         for var in 0..vars {
             let share = f64::from(view.fanout(var).max(1));
@@ -199,6 +337,12 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         }
         for var in 1..view.first_and() {
             set(&mut mapper.choices, !net(var), Choice::Invert);
+            let index = (var as usize).saturating_sub(1);
+            let arrival = timing.and_then(|t| t.arrivals.get(index)).copied();
+            let arrival = [arrival.unwrap_or_default(); 2];
+            set(&mut mapper.arrivals, net(var), arrival);
+            let inverse = mapper.inverted(arrival);
+            set(&mut mapper.arrivals, !net(var), inverse);
             mapper.set_input_flow(var);
         }
         mapper
@@ -215,24 +359,91 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         choice.copied().unwrap_or(Choice::Given)
     }
 
-    /// Find the cuts, and make the first choice by area flow.
+    /// The edges after an inverter.
+    fn inverted(&self, arrival: Edges) -> Edges {
+        let timing = self.timing.as_ref();
+        timing.map_or([0.0; 2], |t| through(&t.inverter, arrival))
+    }
+
+    fn required(&self, lit: AigLit) -> Edges {
+        self.required
+            .get(lit.code() as usize)
+            .copied()
+            .unwrap_or(ALWAYS)
+    }
+
+    /// When the output of a gate has its value. Of the inputs that can be exchanged, the
+    /// latest net gets the fastest one, so the pattern may change.
+    fn arrive(&self, site: &Site, pattern: &Pattern) -> (Edges, Pattern) {
+        let mut pattern = *pattern;
+        let Some(times) = &self.timing else {
+            return ([0.0; 2], pattern);
+        };
+        let delays = times.gates.get(pattern.gate as usize);
+        let delays = delays.map_or(&[][..], Vec::as_slice);
+        let delay_of = |pin: usize| delays.get(pin).copied().unwrap_or([NEVER; 2]);
+        let arrival = |(leaf, inverted): (u8, bool)| {
+            let leaf = site.leaves.get(usize::from(leaf)).copied();
+            get(
+                &self.arrivals,
+                net(leaf.unwrap_or_default()).invert_if(inverted),
+            )
+        };
+        for group in self.patterns.groups(&pattern) {
+            let mut pins = group.clone();
+            let slowest = |pin: &usize| latest(delay_of(*pin).map(latest));
+            pins.sort_by(|a, b| slowest(b).total_cmp(&slowest(a)));
+            let nets = group.iter().filter_map(|pin| pattern.pins.get(*pin));
+            let mut nets: Vec<(u8, bool)> = nets.copied().collect();
+            nets.sort_by(|a, b| latest(arrival(*a)).total_cmp(&latest(arrival(*b))));
+            for (pin, net) in pins.into_iter().zip(nets) {
+                if let Some(place) = pattern.pins.get_mut(pin) {
+                    *place = net;
+                }
+            }
+        }
+        let mut output = NEVER;
+        for (delay, input) in delays.iter().zip(pattern.pins) {
+            let [rise, fall] = through(delay, arrival(input));
+            output = [output[0].max(rise), output[1].max(fall)];
+        }
+        (output, pattern)
+    }
+
+    /// Find the cuts, and make the first choice.
     fn find_sites(&mut self, limits: CutLimits) -> Result<(), CoverError> {
         let mut missing = None;
+        let first = if self.timing.is_some() {
+            Aim::Delay
+        } else {
+            Aim::Area
+        };
         let mut ranked: Vec<(f64, Cut, Option<Use>)> = vec![];
+        let mut by_delay: Vec<(f64, f64, Cut, Option<Use>)> = vec![];
         CutSets::new(self.view, limits, |var, cuts| {
             ranked.clear();
+            by_delay.clear();
             for cut in cuts.iter() {
                 let found = self.usage(cut);
-                let cost = match &found {
-                    Some(Use::Same(lit)) => get(&self.flow, *lit),
+                let cost = |aim: Aim| match &found {
+                    Some(Use::Same(lit)) if aim == Aim::Area => get(&self.flow, *lit),
+                    Some(Use::Same(lit)) => latest(get(&self.arrivals, *lit)),
                     Some(Use::Site(site)) => {
-                        let cost = |inverted| self.best_by_flow(site, 0, inverted);
-                        let costs = [cost(false), cost(true)].into_iter().flatten();
-                        costs.map(|(c, _)| c).fold(f64::INFINITY, f64::min)
+                        let best = [false, true].map(|i| self.best_by_flow(aim, site, 0, i));
+                        let costs = best.into_iter().flatten().map(|d| match aim {
+                            Aim::Area => d.cost,
+                            Aim::Delay => latest(d.arrival),
+                        });
+                        costs.fold(f64::INFINITY, f64::min)
                     }
                     // It may still be a part of a good cut.
                     None => f64::INFINITY,
                 };
+                if self.timing.is_some() {
+                    by_delay.push((cost(Aim::Delay), cost(Aim::Area), *cut, found));
+                    continue;
+                }
+                let cost = cost(Aim::Area);
                 ranked.push((cost, *cut, found));
             }
             ranked.sort_by(|a, b| {
@@ -241,6 +452,9 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
                     .then_with(|| size(&a.1).cmp(&size(&b.1)))
                     .then_with(|| a.1.leaves().cmp(b.1.leaves()))
             });
+            if self.timing.is_some() {
+                ranked = both_kinds(&mut by_delay);
+            }
             for (place, (_, cut, _)) in cuts.iter_mut().zip(&ranked) {
                 *place = *cut;
             }
@@ -257,7 +471,7 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
                 set(&mut self.choices, net(var), Choice::Same(lit));
                 set(&mut self.choices, !net(var), Choice::Same(!lit));
             }
-            if !self.choose_by_flow(var) {
+            if !self.choose_by_flow(var, first) {
                 missing = missing.or(Some(var));
             }
         });
@@ -311,15 +525,37 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         })
     }
 
-    /// The best gate at one site by area flow, with its cost.
-    fn best_by_flow(&self, site: &Site, number: u32, inverted: bool) -> Option<(f64, Choice)> {
-        let costs = self.patterns_of(site, inverted).iter().map(|pattern| {
+    /// The best gate at one site, with the cost by area flow. It need not be in time.
+    fn best_by_flow(&self, aim: Aim, site: &Site, number: u32, inverted: bool) -> Option<Driver> {
+        self.best_in_time(aim, site, number, inverted, ALWAYS)
+    }
+
+    fn best_in_time(
+        &self,
+        aim: Aim,
+        site: &Site,
+        number: u32,
+        inverted: bool,
+        required: Edges,
+    ) -> Option<Driver> {
+        let options = self.patterns_of(site, inverted).iter().map(|pattern| {
             let inputs = self.inputs(site, pattern).map(|lit| get(&self.flow, lit));
             let cost = self.patterns.gate(pattern).area + inputs.sum::<f64>();
-            let (site, pattern) = (number, *pattern);
-            (cost, Choice::Gate { site, pattern })
+            let (arrival, pattern) = self.arrive(site, pattern);
+            let site = number;
+            Driver {
+                cost,
+                arrival,
+                choice: Choice::Gate { site, pattern },
+            }
         });
-        costs.reduce(|best, new| if less(new.0, best.0) { new } else { best })
+        options.reduce(|best, new| {
+            if better(aim, &new, &best, required) {
+                new
+            } else {
+                best
+            }
+        })
     }
 
     /// The numbers of the sites of a variable.
@@ -330,20 +566,22 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         start.copied().unwrap_or_default()..end
     }
 
-    /// The best gate at all sites of a variable, by a cost for each site.
+    /// The best gate at all sites of a variable for one net, from the best of each site.
     fn best(
         &mut self,
-        var: u32,
-        mut cost: impl FnMut(&mut Self, &Site, u32) -> Option<(f64, Choice)>,
-    ) -> (f64, Choice) {
-        let mut best = (f64::INFINITY, Choice::Invert);
-        for number in self.sites_of(var) {
+        aim: Aim,
+        lit: AigLit,
+        mut of_site: impl FnMut(&mut Self, &Site, u32) -> Option<Driver>,
+    ) -> Driver {
+        let mut best = NONE;
+        let required = self.required(lit);
+        for number in self.sites_of(lit.var()) {
             let Some(site) = self.sites.get(number).copied() else {
                 continue;
             };
-            let found = cost(self, &site, u32::try_from(number).unwrap_or_default());
+            let found = of_site(self, &site, u32::try_from(number).unwrap_or_default());
             if let Some(new) = found
-                && less(new.0, best.0)
+                && (matches!(best.choice, Choice::Invert) || better(aim, &new, &best, required))
             {
                 best = new;
             }
@@ -351,37 +589,134 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         best
     }
 
-    /// Choose the driver of both polarities by area flow. Returns whether there is one.
-    fn choose_by_flow(&mut self, var: u32) -> bool {
+    /// Take the drivers of both polarities of a node.
+    fn choose(&mut self, var: u32, drivers: [Driver; 2]) {
+        for (lit, driver) in [net(var), !net(var)].into_iter().zip(drivers) {
+            set(&mut self.choices, lit, driver.choice);
+            set(&mut self.arrivals, lit, driver.arrival);
+        }
+    }
+
+    /// The arrivals of a node that is the same as another one.
+    fn copy_arrivals(&mut self, var: u32, of: AigLit) {
+        for (lit, of) in [(net(var), of), (!net(var), !of)] {
+            let arrival = get(&self.arrivals, of);
+            set(&mut self.arrivals, lit, arrival);
+        }
+    }
+
+    /// Choose the driver of both polarities, with the cost by area flow. Returns whether
+    /// there is one.
+    fn choose_by_flow(&mut self, var: u32, aim: Aim) -> bool {
         let lits = [net(var), !net(var)];
         if let Choice::Same(of) = self.choice(net(var)) {
             for (lit, of) in lits.into_iter().zip([of, !of]) {
                 let flow = get(&self.flow, of);
                 set(&mut self.flow, lit, flow);
             }
+            self.copy_arrivals(var, of);
             return true;
         }
-        let mut found = [false, true].map(|inverted| {
-            self.best(var, |m, site, number| {
-                m.best_by_flow(site, number, inverted)
+        let required = lits.map(|lit| self.required(lit));
+        let [plain, inverse] = lits.map(|lit| {
+            let required = self.required(lit);
+            self.best(aim, lit, |m, site, number| {
+                m.best_in_time(aim, site, number, lit.is_inverted(), required)
             })
         });
         let area = self.patterns.inverter.area;
         // An inverter shares the cost of the other polarity.
-        let [plain, inverse] = &mut found;
-        let through = |cost: f64, lit| cost / get(&self.shares, lit) + area;
-        if less(through(inverse.0, !net(var)), plain.0) {
-            *plain = (through(inverse.0, !net(var)), Choice::Invert);
-        } else if less(through(plain.0, net(var)), inverse.0) {
-            *inverse = (through(plain.0, net(var)), Choice::Invert);
+        let invert = |m: &Self, from: &Driver, lit| Driver {
+            cost: from.cost / get(&m.shares, lit) + area,
+            arrival: m.inverted(from.arrival),
+            choice: Choice::Invert,
+        };
+        let to_plain = invert(self, &inverse, !net(var));
+        let to_inverse = invert(self, &plain, net(var));
+        // The one that stays a gate must be in time itself.
+        let mut found = [plain, inverse];
+        if in_time(inverse.arrival, required[1]) && better(aim, &to_plain, &plain, required[0]) {
+            found[0] = to_plain;
+        } else if better(aim, &to_inverse, &inverse, required[1]) {
+            found[1] = to_inverse;
         }
-        let known = plain.0.is_finite() && inverse.0.is_finite();
-        for (lit, (cost, choice)) in lits.into_iter().zip(found) {
-            set(&mut self.choices, lit, choice);
-            let flow = cost / get(&self.shares, lit);
+        self.choose(var, found);
+        for (lit, driver) in lits.into_iter().zip(found) {
+            let flow = driver.cost / get(&self.shares, lit);
             set(&mut self.flow, lit, flow);
         }
-        known
+        found.iter().all(|driver| driver.cost.is_finite())
+    }
+
+    /// The fastest cover sets the target, if it is not later.
+    fn set_target(&mut self) {
+        let fastest = self.delay();
+        if let Some(times) = &mut self.timing {
+            let target = times.target.unwrap_or(fastest);
+            times.target = Some(target.max(fastest));
+        }
+    }
+
+    /// When the last output has its value, with the time that is needed after it.
+    fn delay(&self) -> f64 {
+        let Some(times) = &self.timing else {
+            return 0.0;
+        };
+        let margins = times.margins.iter().copied().chain(std::iter::repeat(0.0));
+        let outputs = self.view.roots().iter().zip(margins);
+        let ends = outputs.map(|(lit, margin)| latest(get(&self.arrivals, *lit)) + margin);
+        ends.fold(0.0, f64::max)
+    }
+
+    /// Find when each net of the cover must have its value, from the outputs back.
+    fn require(&mut self) {
+        let Some(times) = self.timing.take() else {
+            return;
+        };
+        self.required.fill(ALWAYS);
+        let demand = |required: &mut Vec<Edges>, lit: AigLit, edges: Edges| {
+            if let Some(old) = required.get_mut(lit.code() as usize) {
+                *old = [old[0].min(edges[0]), old[1].min(edges[1])];
+            }
+        };
+        let target = times.target.unwrap_or(f64::INFINITY);
+        let margins = times.margins.iter().copied().chain(std::iter::repeat(0.0));
+        for (lit, margin) in self.view.roots().iter().zip(margins) {
+            demand(&mut self.required, *lit, [target - margin; 2]);
+        }
+        for var in self.view.ands().rev() {
+            let lits = [net(var), !net(var)];
+            // An inverter reads the other net, so it comes first.
+            let is_inverter = |m: &Self, lit: &AigLit| matches!(m.choice(*lit), Choice::Invert);
+            let (first, second): (Vec<_>, Vec<_>) =
+                lits.into_iter().partition(|lit| is_inverter(self, lit));
+            for lit in first.into_iter().chain(second) {
+                if get(&self.readers, lit) == 0 {
+                    continue;
+                }
+                let edges = self.required(lit);
+                match self.choice(lit) {
+                    Choice::Given => {}
+                    Choice::Same(of) => demand(&mut self.required, of, edges),
+                    Choice::Invert => {
+                        demand(&mut self.required, !lit, back(&times.inverter, edges));
+                    }
+                    Choice::Gate { site, pattern } => {
+                        let Some(site) = self.sites.get(site as usize).copied() else {
+                            continue;
+                        };
+                        let delays = times.gates.get(pattern.gate as usize);
+                        for (input, delay) in self
+                            .inputs(&site, &pattern)
+                            .zip(delays.into_iter().flatten())
+                        {
+                            demand(&mut self.required, input, back(delay, edges));
+                        }
+                    }
+                }
+            }
+        }
+        self.timing = Some(times);
     }
 
     fn flow_round(&mut self) {
@@ -389,7 +724,7 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
             self.set_input_flow(var);
         }
         for var in self.view.ands() {
-            self.choose_by_flow(var);
+            self.choose_by_flow(var, Aim::Area);
         }
     }
 
@@ -462,26 +797,36 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
     }
 
     /// The best gate at one site by the area that it really adds.
-    fn best_by_area(&mut self, site: &Site, number: u32, inverted: bool) -> Option<(f64, Choice)> {
-        let mut best: Option<(f64, Choice)> = None;
-        for pattern in self.patterns_of(site, inverted) {
+    fn best_by_area(&mut self, site: &Site, number: u32, lit: AigLit) -> Option<Driver> {
+        let mut best: Option<Driver> = None;
+        let required = self.required(lit);
+        for pattern in self.patterns_of(site, lit.is_inverted()) {
             let area = self.patterns.gate(pattern).area;
-            if best.is_some_and(|b| !less(area, b.0)) {
+            let (arrival, pattern) = self.arrive(site, pattern);
+            // Even if the inputs were free, it would not be better.
+            let mut new = Driver {
+                cost: area,
+                arrival,
+                choice: Choice::Gate {
+                    site: number,
+                    pattern,
+                },
+            };
+            if best.is_some_and(|b| !better(Aim::Area, &new, &b, required)) {
                 continue;
             }
-            let cost = area + self.connect(self.inputs(site, pattern));
-            self.disconnect(self.inputs(site, pattern));
-            if best.is_none_or(|b| less(cost, b.0)) {
-                let (site, pattern) = (number, *pattern);
-                best = Some((cost, Choice::Gate { site, pattern }));
+            new.cost += self.connect(self.inputs(site, &pattern));
+            self.disconnect(self.inputs(site, &pattern));
+            if best.is_none_or(|b| better(Aim::Area, &new, &b, required)) {
+                best = Some(new);
             }
         }
         best
     }
 
-    fn best_area(&mut self, var: u32, inverted: bool) -> (f64, Choice) {
-        self.best(var, |m, site, number| {
-            m.best_by_area(site, number, inverted)
+    fn best_area(&mut self, lit: AigLit) -> Driver {
+        self.best(Aim::Area, lit, |m, site, number| {
+            m.best_by_area(site, number, lit)
         })
     }
 
@@ -490,14 +835,25 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
     fn exact_round(&mut self) {
         for var in self.view.ands() {
             let lits = [net(var), !net(var)];
-            if matches!(self.choice(net(var)), Choice::Same(_)) {
+            if let Choice::Same(of) = self.choice(net(var)) {
+                self.copy_arrivals(var, of);
                 continue;
             }
             if lits.iter().all(|lit| get(&self.readers, *lit) == 0) {
-                self.choose_by_flow(var);
+                self.choose_by_flow(var, Aim::Area);
                 continue;
             }
             self.choose_by_area(var);
+        }
+    }
+
+    /// Add readers to what a driver reads, or take them away.
+    fn connect_driver(&mut self, lit: AigLit, connect: bool) {
+        let reads = self.driver(lit).1.into_iter().flatten();
+        if connect {
+            self.connect(reads);
+        } else {
+            self.disconnect(reads);
         }
     }
 
@@ -512,60 +868,50 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         }
         for lit in lits {
             if !matches!(self.choice(lit), Choice::Invert) && get(&self.readers, lit) > 0 {
-                let reads = self.driver(lit).1;
-                self.disconnect(reads.into_iter().flatten());
+                self.connect_driver(lit, false);
             }
         }
         let needed = lits.map(|lit| get(&self.readers, lit) > 0);
+        let found = lits.map(|lit| self.best_area(lit));
         let area = self.patterns.inverter.area;
-        let mut found = [false, true].map(|inverted| self.best_area(var, inverted));
+        let required = lits.map(|lit| self.required(lit));
+        // An inverter that reads the gate `from`.
+        let invert = |m: &Self, from: &Driver, cost: f64| Driver {
+            cost: cost + area,
+            arrival: m.inverted(from.arrival),
+            choice: Choice::Invert,
+        };
         let [plain, inverse] = found;
-        let invert = (area, Choice::Invert);
-        match needed {
-            // With both, the second gate can use what the first one needs.
-            [true, true] => {
-                let first = usize::from(less(inverse.0, plain.0));
-                let (lit, other) = if first == 0 {
-                    (lits[0], lits[1])
+        let chosen = match needed {
+            [true, true] => self.choose_both(lits, found),
+            [true, false] | [false, true] => {
+                let (gate, other, required) = if needed[0] {
+                    (plain, inverse, required[0])
                 } else {
-                    (lits[1], lits[0])
+                    (inverse, plain, required[1])
                 };
-                let best = if first == 0 { plain } else { inverse };
-                set(&mut self.choices, lit, best.1);
-                let reads = self.driver(lit).1;
-                self.connect(reads.into_iter().flatten());
-                let second = self.best_area(var, first == 0);
-                self.disconnect(reads.into_iter().flatten());
-                let second = if less(second.0, area) { second } else { invert };
-                found = if first == 0 {
-                    [plain, second]
+                let through = invert(self, &other, other.cost);
+                let (gate, other) = if better(Aim::Area, &through, &gate, required) {
+                    (through, other)
                 } else {
-                    [second, inverse]
+                    // The other one is not needed now. If it is later, this one is there.
+                    let later = invert(self, &gate, 0.0);
+                    let better = better(Aim::Area, &other, &later, ALWAYS);
+                    (gate, if better { other } else { later })
                 };
-                debug_assert!(lit == !other);
-            }
-            [true, false] if less(inverse.0 + area, plain.0) => found[0] = invert,
-            [false, true] if less(plain.0 + area, inverse.0) => found[1] = invert,
-            // The other one is not needed now. If it is later, this one is there.
-            [true, false] => {
-                if !less(inverse.0, area) {
-                    found[1] = invert;
+                if needed[0] {
+                    [gate, other]
+                } else {
+                    [other, gate]
                 }
             }
-            _ => {
-                if !less(plain.0, area) {
-                    found[0] = invert;
-                }
-            }
-        }
-        for (lit, (_, choice)) in lits.into_iter().zip(found) {
-            set(&mut self.choices, lit, choice);
-        }
+            [false, false] => found,
+        };
+        self.choose(var, chosen);
         // Put it back, the inverter last.
         for (lit, needed) in lits.into_iter().zip(needed) {
             if needed && !matches!(self.choice(lit), Choice::Invert) {
-                let reads = self.driver(lit).1;
-                self.connect(reads.into_iter().flatten());
+                self.connect_driver(lit, true);
             }
         }
         for (lit, needed) in lits.into_iter().zip(needed) {
@@ -573,6 +919,53 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
                 self.connect([!lit]);
             }
         }
+    }
+
+    /// The drivers of a node that is needed in both polarities, from the best gate for
+    /// each: one gate and an inverter, or two gates.
+    fn choose_both(&mut self, lits: [AigLit; 2], found: [Driver; 2]) -> [Driver; 2] {
+        let area = self.patterns.inverter.area;
+        let required = lits.map(|lit| self.required(lit));
+        let [plain, inverse] = found;
+        let inverse_first = better(Aim::Area, &inverse, &plain, ALWAYS);
+        let order = if inverse_first { [1, 0] } else { [0, 1] };
+        let mut best: Option<(bool, f64, [Driver; 2])> = None;
+        let mut offer = |total: f64, drivers: [Driver; 2]| {
+            let mut both = drivers.iter().zip(&required);
+            let good = both.all(|(d, r)| in_time(d.arrival, *r));
+            let better =
+                best.is_none_or(|(g, cost, _)| (good && !g) || (good == g && less(total, cost)));
+            if better {
+                best = Some((good, total, drivers));
+            }
+        };
+        let pair = |first: usize, gate: Driver, second: Driver| {
+            if first == 0 {
+                [gate, second]
+            } else {
+                [second, gate]
+            }
+        };
+        for first in order {
+            let gate = if first == 0 { plain } else { inverse };
+            let inverter = Driver {
+                cost: area,
+                arrival: self.inverted(gate.arrival),
+                choice: Choice::Invert,
+            };
+            offer(gate.cost + area, pair(first, gate, inverter));
+        }
+        // The second gate can use what the first one needs.
+        let [first, second] = order;
+        if let (Some(lit), Some(other)) = (lits.get(first), lits.get(second)) {
+            let gate = if first == 0 { plain } else { inverse };
+            set(&mut self.choices, *lit, gate.choice);
+            self.connect_driver(*lit, true);
+            let with_first = self.best_area(*other);
+            self.connect_driver(*lit, false);
+            offer(gate.cost + with_first.cost, pair(first, gate, with_first));
+        }
+        best.map_or(found, |(_, _, drivers)| drivers)
     }
 
     /// The net that really drives `lit`.
@@ -620,6 +1013,7 @@ impl<'v, 'p, 'a> Mapper<'v, 'p, 'a> {
         Cover {
             cells,
             outputs: outputs.map(|lit| self.resolve(*lit)).collect(),
+            delay: self.timing.is_some().then(|| self.delay()),
         }
     }
 }

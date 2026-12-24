@@ -94,7 +94,7 @@ pub fn bit_blast(ctx: &mut Context, block: Ptr<BasicBlock>) -> Result<usize> {
     Ok(erase_unused(ctx, &replaced))
 }
 
-fn is_routing(ctx: &Context, op: Ptr<Operation>) -> bool {
+pub(crate) fn is_routing(ctx: &Context, op: Ptr<Operation>) -> bool {
     Operation::is_op::<ConcatOp>(op, ctx)
         || Operation::is_op::<ExtractOp>(op, ctx)
         || Operation::is_op::<ReplicateOp>(op, ctx)

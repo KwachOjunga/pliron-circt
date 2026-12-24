@@ -30,6 +30,9 @@ pub(super) struct Patterns<'a> {
     /// By the number of inputs and the word of the function.
     index: HashMap<(usize, u64), u32>,
     pub inverter: &'a LibraryGate,
+    /// For each gate, the inputs that can be exchanged with each other. A gate where
+    /// none can has no groups.
+    groups: Vec<Vec<Vec<usize>>>,
 }
 
 impl<'a> Patterns<'a> {
@@ -43,6 +46,7 @@ impl<'a> Patterns<'a> {
             gates: vec![],
             lists: vec![],
             index: HashMap::new(),
+            groups: vec![],
             inverter: inverters.min_by(|a, b| a.area.total_cmp(&b.area))?,
         };
         for gates in set.classes() {
@@ -66,6 +70,7 @@ impl<'a> Patterns<'a> {
             return;
         };
         self.gates.push(gate);
+        self.groups.push(symmetries(&gate.function));
         class.members(|word, transform| {
             let connection = gate.connect(&transform);
             if connection.output_inverted {
@@ -87,7 +92,8 @@ impl<'a> Patterns<'a> {
             if list == next {
                 self.lists.push(vec![]);
             }
-            // Another order of the inputs makes no difference for the area.
+            // Another order of the inputs only makes a difference for the delay, and
+            // `groups` is for that.
             if let Some(list) = self.lists.get_mut(list as usize)
                 && !list
                     .iter()
@@ -108,9 +114,36 @@ impl<'a> Patterns<'a> {
         self.lists.get(number as usize).map_or(&[], Vec::as_slice)
     }
 
+    /// The groups of inputs that can be exchanged.
+    pub fn groups(&self, pattern: &Pattern) -> &[Vec<usize>] {
+        let groups = self.groups.get(pattern.gate as usize);
+        groups.map_or(&[], Vec::as_slice)
+    }
+
+    pub fn gates(&self) -> &[&'a LibraryGate] {
+        &self.gates
+    }
+
     pub fn gate(&self, pattern: &Pattern) -> &'a LibraryGate {
         // The number is always one from `add`.
         let gate = self.gates.get(pattern.gate as usize);
         gate.copied().unwrap_or(self.inverter)
     }
+}
+
+/// Groups of at least two inputs, of which any two can change places without an effect.
+fn symmetries(function: &TruthTable) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = vec![];
+    for input in 0..function.inputs() {
+        let group = groups.iter_mut().find(|group| {
+            let first = group.first();
+            first.is_some_and(|first| function.swap(*first, input) == *function)
+        });
+        match group {
+            Some(group) => group.push(input),
+            None => groups.push(vec![input]),
+        }
+    }
+    groups.retain(|group| group.len() > 1);
+    groups
 }
