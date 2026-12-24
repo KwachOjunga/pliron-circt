@@ -11,11 +11,11 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] NPN-canonicalize each cut function, look it up, and record the permutation and phases.
+- [x] NPN-canonicalize each cut function, look it up, and record the permutation and phases.
 
 ## Acceptance criteria
 
-- [ ] Every cut whose function is in the library is matched.
+- [x] Every cut whose function is in the library is matched.
 
 ## What this unlocks
 

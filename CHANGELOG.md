@@ -9,6 +9,8 @@
 
 ## Added
 
+  - `GateSet::match_cut` finds the cells that can take the place of the logic in a cut, and
+    how to connect them.
   - `synth::CutSets`: the best cuts of each node of a graph, of up to 6 leaves, with their
     truth tables. The caller decides which are the best.
   - Mapping benchmarks: area, delay and runtime of ABC on the EPFL and ISCAS'85 circuits and
