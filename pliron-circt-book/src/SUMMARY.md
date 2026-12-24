@@ -52,6 +52,7 @@
 - [Gallium nitride: switches, radios and lamps](gan-devices.md)
 - [Gallium nitride: can it compute?](gan-logic.md)
 - [Silicon carbide](sic.md)
+- [Germanium and silicon-germanium](germanium.md)
 
 # Reference
 
