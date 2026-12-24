@@ -23,7 +23,7 @@ The other side of having no holes you know by now: **no CMOS**. IGZO logic is n-
 
 In 2021 Arm and PragmatIC showed a 32-bit processor, an Arm Cortex-M0+ variant, on a plastic film, in n-type metal oxide technology, with [18,334 gates in NAND2 units](https://www.nature.com/articles/s41586-021-03625-w), at up to 29 kHz and 21 milliwatts [[Big21]](bibliography.md#big21).
 
-Put these figures side by side. The same function in modern silicon takes a few microwatts at that speed, in a thousandth of a square millimetre or so. Nearly all of the 21 mW is static current, for loads that burn while the chip waits. Flexible electronics does not compete with silicon. It competes with *no electronics at all*, in places where silicon is too stiff or its packaging too expensive.
+Put these figures side by side. The same function in modern silicon takes well under a microwatt of switching power at that speed, in a thousandth of a square millimetre or so. Nearly all of the 21 mW is static current, for loads that burn while the chip waits. Flexible electronics does not compete with silicon. It competes with *no electronics at all*, in places where silicon is too stiff or its packaging too expensive.
 
 > **For synthesis:** the rules are those of [n-only logic](gan-logic.md#what-changes-for-a-synthesis-tool): count gates. Add one more thing: the transistors change as they age and as the film bends. The library's corners lie much further apart, and a design needs wide margins. Low speed makes that affordable.
 
