@@ -126,7 +126,7 @@ impl NpnClass {
     /// Call `visit` with every function of the class, as the word of a
     /// [`TruthTable`], and with how that function becomes the one that stands for the
     /// class. A symmetrical function comes more than once.
-    pub(crate) fn members(&self, mut visit: impl FnMut(u64, NpnTransform)) {
+    pub fn members(&self, mut visit: impl FnMut(u64, NpnTransform)) {
         walk(self.inputs, self.word, |word, transform| {
             visit(word, transform.inverse());
         });
