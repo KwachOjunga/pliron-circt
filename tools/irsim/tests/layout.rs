@@ -26,7 +26,7 @@ use common::config;
 use common::flow::Flow;
 use common::mapping::{constraints, mapped};
 use common::proof::{Proof, Verdict};
-use common::signoff::{Signoff, instances};
+use common::signoff::{MOST, Signoff, instances};
 use common::tools::Tools;
 use pliron::context::Context;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -110,6 +110,7 @@ fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str, last: &str) {
     assert_eq!(layout.klayout_drc(gds), 0, "{top}: KLayout DRC");
     assert_eq!(layout.magic_drc(gds, ""), 0, "{top}: Magic DRC");
     assert_eq!(layout.extract(gds, "6_final.odb"), "", "{top}: antennas");
+    assert_eq!(layout.too_dense(gds, &MOST), [""; 0], "{top}: density");
 
     let netlist = std::fs::read_to_string(dir.join("lvs.v")).expect("lvs.v");
     assert!(
@@ -138,6 +139,8 @@ fn faults(flow: &Flow, dir: &Path) {
     assert!(catch_unwind(missing).is_err(), "no layout has no errors");
     let plate = layout.antenna_of_a_plate();
     assert!(plate.contains("Antenna violation detected at plane metal1"));
+    let dense = layout.too_dense("6_final.gds", &[("m1_all", 1.0)]);
+    assert_eq!(dense.len(), 1, "{dense:?}");
 }
 
 fn check(design: &str) {

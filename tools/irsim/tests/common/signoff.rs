@@ -7,6 +7,18 @@ use super::flow::Flow;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// The most of its area that a layer may cover, in percent, from `check_density.py` of
+/// the PDK. There is a least too, but metal can be added later, and not removed.
+pub const MOST: [(&str, f64); 7] = [
+    ("fom_all", 57.0),
+    ("li_all", 60.0),
+    ("m1_all", 60.0),
+    ("m2_all", 60.0),
+    ("m3_all", 60.0),
+    ("m4_all", 60.0),
+    ("m5_all", 76.0),
+];
+
 const MAGIC: &str = "magic -dnull -noconsole \
      -rcfile $PDK_ROOT/sky130A/libs.tech/magic/sky130A.magicrc";
 
@@ -126,6 +138,34 @@ impl Signoff<'_> {
             ),
         )
         .antennas()
+    }
+
+    /// The layers that cover more of the area than they may.
+    pub fn too_dense(&self, gds: &str, limits: &[(&str, f64)]) -> Vec<String> {
+        let load = self.load(gds);
+        let layers: String = limits
+            .iter()
+            .map(|(layer, _)| format!("puts \"== {layer}\"\ncif cover {layer}\n"))
+            .collect();
+        let text = self.magic("density", &format!("{load}cif ostyle density\n{layers}"));
+        let covers = |layer: &str| -> f64 {
+            let (_, rest) = text.split_once(&format!("== {layer}\n")).expect("a layer");
+            let (_, rest) = rest.split_once("Coverage in cell = ").expect("a number");
+            rest.split_once('%')
+                .expect("%")
+                .0
+                .parse()
+                .expect("a number")
+        };
+        let all: Vec<_> = limits
+            .iter()
+            .map(|&(l, most)| (l, covers(l), most))
+            .collect();
+        assert!(all.iter().all(|&(_, is, _)| is > 0.0), "{all:?}");
+        all.iter()
+            .filter(|(_, is, most)| is > most)
+            .map(|(layer, is, most)| format!("{layer} covers {is}%, at most {most}%"))
+            .collect()
     }
 
     /// Whether `layout.spice` has the circuit of `netlist`, down to the transistors.
