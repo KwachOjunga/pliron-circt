@@ -24,7 +24,7 @@ chips.
 How does a computer copy a page of 4 KB? It brings every byte to the processor and sends
 it back. Nothing is computed.
 
-Recall [how a row is read](memory.md#memories-that-hold-charge). ACTIVATE opens the row,
+Recall [how a row is read](dram-cell.md#reading-a-cup-poured-into-a-bathtub). ACTIVATE opens the row,
 the cells nudge the bit lines, and the sense amplifiers drive the lines fully to 0 or 1.
 The amplifiers now hold the whole row. What happens if we open a *second* row at this
 moment? Its cells are connected to lines that are driven hard. A cell of 10 fF has no

@@ -337,6 +337,83 @@ and GaN n-FET for Complementary Logic Circuits." *Science Advances* 12(32), 2026
 *Communications of the ACM* 63(7), 2020, pages 48–57.
 [doi:10.1145/3361682](https://doi.org/10.1145/3361682).
 
+## Lectures and papers on how memory works
+
+<a id="mutd"></a>**[MutD]** Onur Mutlu. "Digital Design and Computer Architecture."
+Lectures at ETH Zürich, spring 2025, with slides and videos. Lectures 20 to 22 explain the organization of memory, DRAM and caches.
+[Course page](https://safari.ethz.ch/ddca/spring2025/doku.php?id=schedule).
+
+<a id="mutc"></a>**[MutC]** Onur Mutlu. "Computer Architecture."
+Lectures at ETH Zürich, autumn 2024, with slides and videos. Lectures 2 to 13: robustness and RowHammer, data retention, latency, memory controllers, and computing in memory.
+[Course page](https://safari.ethz.ch/architecture/fall2024/doku.php?id=schedule).
+
+<a id="den68"></a>**[Den68]** Robert H. Dennard. "Field-Effect Transistor Memory."
+US patent 3,387,286, filed in 1967, granted in 1968. Reprinted in *IEEE Solid-State Circuits Society Newsletter* 13(1), 2008, pages 17–25.
+[doi:10.1109/N-SSC.2008.4785686](https://doi.org/10.1109/N-SSC.2008.4785686).
+
+<a id="see87"></a>**[See87]** Evert Seevinck, Frans J. List and Jan Lohstroh. "Static-Noise Margin Analysis of MOS SRAM Cells."
+*IEEE Journal of Solid-State Circuits* 22(5), 1987, pages 748–754.
+[doi:10.1109/JSSC.1987.1052809](https://doi.org/10.1109/JSSC.1987.1052809).
+
+<a id="wul95"></a>**[Wul95]** William A. Wulf and Sally A. McKee. "Hitting the Memory Wall: Implications of the Obvious."
+*ACM SIGARCH Computer Architecture News* 23(1), 1995, pages 20–24.
+[doi:10.1145/216585.216588](https://doi.org/10.1145/216585.216588).
+
+<a id="rix00"></a>**[Rix00]** Scott Rixner and others. "Memory Access Scheduling."
+*International Symposium on Computer Architecture (ISCA)*, 2000, pages 128–138.
+[doi:10.1145/339647.339668](https://doi.org/10.1145/339647.339668).
+
+<a id="hal09"></a>**[Hal09]** J. Alex Halderman and others. "Lest We Remember: Cold-Boot Attacks on Encryption Keys."
+*Communications of the ACM* 52(5), 2009, pages 91–98.
+[doi:10.1145/1506409.1506429](https://doi.org/10.1145/1506409.1506429).
+
+<a id="kim12"></a>**[Kim12]** Yoongu Kim and others. "A Case for Exploiting Subarray-Level Parallelism (SALP) in DRAM."
+*International Symposium on Computer Architecture (ISCA)*, 2012, pages 368–379.
+[doi:10.1109/ISCA.2012.6237032](https://doi.org/10.1109/ISCA.2012.6237032).
+
+<a id="liu12"></a>**[Liu12]** Jamie Liu, Ben Jaiyen, Richard Veras and Onur Mutlu. "RAIDR: Retention-Aware Intelligent DRAM Refresh."
+*International Symposium on Computer Architecture (ISCA)*, 2012, pages 1–12.
+[doi:10.1109/ISCA.2012.6237001](https://doi.org/10.1109/ISCA.2012.6237001).
+
+<a id="liu13"></a>**[Liu13]** Jamie Liu and others. "An Experimental Study of Data Retention Behavior in Modern DRAM Devices."
+*International Symposium on Computer Architecture (ISCA)*, 2013, pages 60–71.
+[doi:10.1145/2485922.2485928](https://doi.org/10.1145/2485922.2485928).
+
+<a id="lee13"></a>**[Lee13]** Donghyuk Lee and others. "Tiered-Latency DRAM: A Low Latency and Low Cost DRAM Architecture."
+*International Symposium on High Performance Computer Architecture (HPCA)*, 2013, pages 615–626.
+[doi:10.1109/HPCA.2013.6522354](https://doi.org/10.1109/HPCA.2013.6522354).
+
+<a id="sea15"></a>**[Sea15]** Mark Seaborn and Thomas Dullien. "Exploiting the DRAM rowhammer bug to gain kernel privileges."
+Google Project Zero, March 2015.
+[Article](https://projectzero.google/2015/03/exploiting-dram-rowhammer-bug-to-gain.html).
+
+<a id="mut20"></a>**[Mut20]** Onur Mutlu and Jeremie S. Kim. "RowHammer: A Retrospective."
+*IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems* 39(8), 2020, pages 1555–1571.
+[doi:10.1109/TCAD.2019.2915318](https://doi.org/10.1109/TCAD.2019.2915318).
+
+<a id="kim20"></a>**[Kim20]** Jeremie S. Kim and others. "Revisiting RowHammer: An Experimental Analysis of Modern DRAM Devices and Mitigation Techniques."
+*International Symposium on Computer Architecture (ISCA)*, 2020, pages 638–651.
+[doi:10.1109/ISCA45697.2020.00059](https://doi.org/10.1109/ISCA45697.2020.00059).
+
+<a id="fri20"></a>**[Fri20]** Pietro Frigo and others. "TRRespass: Exploiting the Many Sides of Target Row Refresh."
+*IEEE Symposium on Security and Privacy*, 2020, pages 747–762.
+[doi:10.1109/SP40000.2020.00090](https://doi.org/10.1109/SP40000.2020.00090).
+
+<a id="luo23"></a>**[Luo23]** Haocong Luo and others. "RowPress: Amplifying Read Disturbance in Modern DRAM Chips."
+*International Symposium on Computer Architecture (ISCA)*, 2023.
+[doi:10.1145/3579371.3589063](https://doi.org/10.1145/3579371.3589063).
+
+<a id="can24"></a>**[Can24]** Oğuzhan Canpolat and others. "Understanding the Security Benefits and Overheads of Emerging Industry Solutions to DRAM Read Disturbance."
+Preprint, 2024.
+[arXiv:2406.19094](https://arxiv.org/abs/2406.19094).
+
+<a id="luo25"></a>**[Luo25]** Haocong Luo and others. "Revisiting DRAM Read Disturbance: Identifying Inconsistencies Between Experimental Characterization and Device-Level Studies."
+Preprint, 2025.
+[arXiv:2503.16749](https://arxiv.org/abs/2503.16749).
+
+The photographs in the chapters on memory come from Wikimedia Commons. Each caption names
+the author, the source and the license. They keep these licenses.
+
 ## Papers on memory and logic in memory
 
 <a id="chu71"></a>**[Chu71]** Leon O. Chua. "Memristor: The Missing Circuit Element."

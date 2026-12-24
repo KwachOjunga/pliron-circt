@@ -70,12 +70,25 @@
 - [FPGAs: hardware you can rewrite](fpga.md)
 - [GPUs: one instruction, many numbers](gpu.md)
 - [Accelerators: no instructions at all](accelerators.md)
-- [How a bit is kept](memory.md)
+
+# Part IX: Memory, and logic in memory
+
+- [A grid of bits](memory-arrays.md)
+- [SRAM: a ring that remembers](sram.md)
+- [DRAM: a bucket that leaks](dram-cell.md)
+- [From the cell to the module](dram-system.md)
+- [Memory forgets](dram-refresh.md)
+- [RowHammer: harm by reading](rowhammer.md)
+- [Other ways to keep a bit](memory.md)
+- [Working with memory: what to keep in mind](memory-use.md)
 - [Logic in memory](logic-in-memory.md)
   - [Computing with DRAM: the work of SAFARI](processing-in-dram.md)
   - [From papers to real chips](pim-in-practice.md)
   - [What pliron-circt can do for it](pim-pliron.md)
 - [Computing with currents](analog-memory.md)
+
+# Part X: What is left to do
+
 - [Open questions](frontier.md)
 
 # Reference

@@ -1,41 +1,22 @@
-# How a bit is kept
+# Other ways to keep a bit
 
-Memory takes most of the area of a modern chip, and moving data to and from it most of
-the energy. Before we compute *in* memory, we must know how a memory cell works, from
-the physics up.
+SRAM keeps a bit in a ring, DRAM in a bucket. There are more ways. This chapter lists
+them, and asks why none has replaced the two.
 
-## What a memory needs
+## What every memory needs
 
 Two states, a hill between them, a way to push the system over the hill (write), and a
-way to see on which side it is (read). Everything follows from the height of the hill:
+way to see on which side it is (read). Much follows from the height of the hill:
 
 - To keep a bit for ten years against the random kicks of heat, the hill has to be about
   **40 to 60 times k × T** high, or more than 1 eV.
 - The higher the hill, the more it takes to write.
 
 Fast to write and kept for ever pull in opposite directions. There is no perfect memory.
-There are only positions on this line.
+There are only positions on this line. DRAM stands at one end. Its hill is so leaky that
+we must [push the ball back up](dram-refresh.md#refresh) sixteen times a second.
 
-## Memories that hold charge
-
-**SRAM.** Two inverters in a ring hold each other: one's output is the other's input.
-Two more transistors connect the ring to a pair of **bit lines**, when the **word line**
-is on. Six transistors. It needs power, but it is as fast as logic and made in the same
-process.
-
-**DRAM.** One transistor and one capacitor of about 10 fF. Charge leaks away, so each
-cell is read and rewritten every 64 ms or so. How is it read? The capacitor is connected
-to a long bit line with, say, 80 fF, which was set to half the supply. The charge
-spreads out:
-
-```text
-change = 0.55 V × 10 / (10 + 80) = 61 mV
-```
-
-A **sense amplifier** at the end of each line tips over to 0 or 1 from this small
-difference, and thereby writes the full value back. Remember two things. *A read opens
-an entire row, some 8000 cells or more, at once.* And *the value appears by charges
-mixing on a wire*. Mixing is a kind of arithmetic.
+## Other memories that hold charge
 
 **Flash.** A transistor with charge trapped inside its insulator. The trapped electrons
 shift the threshold. The hill is several electronvolts high, so the bit stays for years.
@@ -84,35 +65,22 @@ at each crossing. The area is 4 F², F being the narrowest line that can be draw
 resistive cells no transistor is needed at all, in theory. In practice, current sneaks
 round through neighbouring cells. So each needs a **selector**, or a transistor.
 
-## The wall
+## Why DRAM is still there
 
-Collect what we know about distances:
+| | Read | Write | Kept without power | Wears out |
+|---|---|---|---|---|
+| SRAM | fast | fast | no | no |
+| DRAM | medium | medium | no | no |
+| Flash | slow | very slow | years | after thousands of writes |
+| Resistive kinds | medium | medium to slow | years | see above |
 
-| Read | Energy |
-|---|---:|
-| 8-bit addition | 0.03 pJ |
-| 64 bits from a small SRAM | 10 pJ |
-| 64 bits from a large SRAM | 100 pJ |
-| 64 bits from DRAM | over 1000 pJ |
-
-(45 nm, from [[Hor14]](bibliography.md#hor14).) Now look *inside* a DRAM chip. A row of
-8192 bits appears at the sense amplifiers at once, in every bank. Then 64 or so go out
-through the pins. **The memory has a hundred or a thousand times more bandwidth inside
-than outside.** A processor waits at the door of a full warehouse.
-
-There are two answers. *Processing near memory* puts small processors behind the door,
-next to the banks. *Processing in memory* lets the cells and sense amplifiers do the
-work. Mutlu and others explain both [[Mut19]](bibliography.md#mut19).
+A main memory must be cheap *and* take 10¹⁵ writes without complaint. Only DRAM does
+both today. Intel sold a main memory of the resistive kind (Optane) from 2019, and gave
+it up a few years later. The other kinds have found places of their own, where a bit
+must survive without power, or where the cell itself shall
+[compute](logic-in-memory.md).
 
 ## Check yourself
-
-<details>
-<summary>Why must DRAM write a row back after reading it?</summary>
-
-Reading connects the small capacitor to the large bit line, which spoils its charge. The
-sense amplifier recovers the value and restores the full charge.
-
-</details>
 
 <details>
 <summary>A cache is written 10⁹ times per second. Could it be made of RRAM?</summary>
@@ -122,5 +90,14 @@ million cells, it would take days at most. MRAM comes closer.
 
 </details>
 
-**Read more:** [[IW18]](bibliography.md#iw18); [[Mut19]](bibliography.md#mut19);
-[[WH]](bibliography.md#wh) on SRAM.
+<details>
+<summary>Would resistive memories be safe from RowHammer?</summary>
+
+From this one, since they do not hold charge. But their cells are close neighbours too,
+and are switched with heat or strong fields. Each new cell has to be tested for the
+disturbances of its own kind.
+
+</details>
+
+**Read more:** [[IW18]](bibliography.md#iw18); [[Bur10]](bibliography.md#bur10);
+[[Apa16]](bibliography.md#apa16).

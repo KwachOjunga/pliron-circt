@@ -30,7 +30,7 @@ IGZO has another gift. Its gap is over 3 eV, and it has practically no holes. Th
 current is among the lowest of any transistor, by several powers of ten less than
 silicon's. A charge put on a capacitor behind it stays for minutes or more. A screen can
 stop refreshing a still image. And, more to our subject, it is a serious candidate for
-[**memory cells stacked on top of logic**](memory.md#memories-that-hold-charge).
+[**memory cells stacked on top of logic**](memory.md#other-memories-that-hold-charge).
 
 The other side of having no holes you know by now: **no CMOS**. IGZO logic is n-only,
 with a load, and a static current.

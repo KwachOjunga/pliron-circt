@@ -119,13 +119,13 @@ refuses. Two open tools of the group do it with an FPGA:
 ## The obstacles
 
 **Disturbed neighbours.** In 2014, the group showed that opening a row again and again
-makes the neighbouring rows lose bits: **RowHammer** [[Kim14]](bibliography.md#kim14).
-Computing in DRAM is nothing *but* opening rows. The newer study, **PuDHammer**
-[[Yuk25]](bibliography.md#yuk25), tested 316 chips. Opening several rows at once is far
-worse: in the extreme case, the first bit flipped after 158 times *fewer* operations. A
-standard protection, adapted to this, cost 48% of the performance on average. The
-compute rows are few, and they are opened all the time. *A compiler that saves
-activations also saves data.*
+makes the neighbouring rows lose bits: [**RowHammer**](rowhammer.md)
+[[Kim14]](bibliography.md#kim14). Computing in DRAM is nothing *but* opening rows. The
+newer study, **PuDHammer** [[Yuk25]](bibliography.md#yuk25), tested 316 chips. Opening
+several rows at once is far worse: in the extreme case, the first bit flipped after 158
+times *fewer* operations. A standard protection, adapted to this, cost 48% of the
+performance on average. The compute rows are few, and they are opened all the time. *A
+compiler that saves activations also saves data.*
 
 **Errors.** [Error-correcting codes](logic-in-memory.md#an-honest-account) do not
 survive a majority. Smaller cells vary more. In SIMDRAM's own simulations with 22 nm

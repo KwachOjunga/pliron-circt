@@ -146,8 +146,8 @@ more of them at higher speed for the same heat. Then two walls came at once:
 Since then the count of transistors still grows, but the power per area does not stay
 constant by itself. So clock rates stopped near 4 to 5 GHz, and part of a chip has to be
 dark at any moment [[Esm11]](bibliography.md#esm11). This is the reason for multicore
-processors, [GPUs](gpu.md) and [accelerators](accelerators.md), which fill the last part
-of this book.
+processors, [GPUs](gpu.md) and [accelerators](accelerators.md), which a later part of
+this book describes.
 
 ## Short channels, and new shapes
 
