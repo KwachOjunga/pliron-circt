@@ -6,6 +6,7 @@
 //! - what ORFS started from must be our netlist, byte for byte;
 //! - no step may report an error, and the final report must have its timing;
 //! - the router must report no violation, of the design rules or of an antenna;
+//! - the power grid must reach the cells, and lose less than 5% of the voltage;
 //! - the netlist at the end, with the buffers and the clock tree that ORFS added, must
 //!   be equal to the source, by the proof of gate G3. A wrong cell in it must be found.
 //!
@@ -107,11 +108,22 @@ fn check(design: &str) {
 
     let end = logs.join("6_report.json");
     let of = |name: &str| metric(&end, &format!("finish__{name}"));
+    for net in ["VDD", "VSS"] {
+        // In volts, of 1.8 V. There is no such number for a net without a grid.
+        let drop = of(&format!(
+            "design_powergrid__drop__worst__net:{net}__corner:default"
+        ));
+        assert!(
+            (0.0..0.09).contains(&drop),
+            "{design}: {net} drops by {drop} V"
+        );
+    }
     println!(
-        "{design}: {} cells on {} um2, slack {:.2} ns for setup and {:.2} ns for hold, \
+        "{design}: {} cells on {} um2, {:.0}% full, slack {:.2} ns for setup and {:.2} ns for hold, \
          {} bytes of GDSII",
         of("design__instance__count__stdcell"),
         of("design__die__area"),
+        100.0 * of("design__instance__utilization"),
         of("timing__setup__ws"),
         of("timing__hold__ws"),
         gds.len()
