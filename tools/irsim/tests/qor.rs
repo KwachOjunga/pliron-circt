@@ -6,8 +6,14 @@
 //! measured, and proved equal to the graph, by ABC in a new process, so that every
 //! mapper is measured in the same way. Only `hyp` is too large for a proof.
 //!
-//! So far the only mapper is ABC itself, in two ways: `map`, which goes for delay
-//! first, and `amap`, for area only. They are what a mapper of our own has to beat.
+//! The mappers are:
+//!
+//! | Name | What it does |
+//! |---|---|
+//! | `map` | ABC, for delay first |
+//! | `amap` | ABC, for area only |
+//! | `amap-same` | the same without `dch`, which finds other ways to build the logic |
+//! | `own` | `Cover`, for area only. It has nothing like `dch`, so `amap-same` is the fair comparison, and `amap` the goal |
 //!
 //! The cells, area and delay must be those in `qor.csv`: ABC is pinned, so another
 //! number means that the graph, the library or the measurement changed. With
@@ -19,20 +25,30 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use common::circuits::{Circuit, files};
 use common::env;
-use common::mapping::{CORNER, DONT_USE, strict_aig};
+use common::mapping::{CORNER, DONT_USE, library, strict_aig};
 use common::tools::{Tools, benchmarks, liberty_files};
-use pliron::context::Context;
-use pliron_circt::netlist::Cones;
+use pliron::{builtin::op_interfaces::SymbolOpInterface, context::Context};
+use pliron_circt::netlist::{Abc, Cones, Cover, CoverEffort, GateSet, Pin};
+use pliron_circt::synth::{Aig, AigLit};
 
 /// A name, and the commands of ABC from a structurally hashed graph to cells.
-const MAPPERS: [(&str, &str); 2] = [("map", "dch; map"), ("amap", "dch; amap")];
+const MAPPERS: [(&str, &str); 4] = [
+    ("map", "dch; map"),
+    ("amap", "dch; amap"),
+    ("amap-same", "amap"),
+    (OWN, ""),
+];
+
+/// The mapper that is not ABC.
+const OWN: &str = "own";
 
 /// A circuit of 214335 nodes and 24801 levels. `dch` takes more than 15 minutes for
 /// it, and so does the proof. It is mapped without `dch`, and is not proved.
@@ -44,7 +60,7 @@ const AMAP_LEVELS: u32 = 4094;
 /// What mapper `m` does with a circuit. `None` if it cannot.
 fn commands(circuit: &Circuit, m: usize) -> Option<&'static str> {
     match MAPPERS[m] {
-        ("amap", _) if circuit.levels() >= AMAP_LEVELS => None,
+        ("amap" | "amap-same", _) if circuit.levels() >= AMAP_LEVELS => None,
         ("map", _) if circuit.name == TOO_LARGE => Some("map"),
         (_, commands) => Some(commands),
     }
@@ -88,6 +104,113 @@ fn map(tools: &Tools, name: &str, mapper: &str, commands: &str) -> f64 {
     after(&format!("elapse:{second}"), "elapse:")
 }
 
+/// Our cells, with the names of their pins.
+struct Own {
+    gates: GateSet,
+    pins: HashMap<String, (Vec<String>, Vec<String>)>,
+}
+
+impl Own {
+    fn new() -> Self {
+        let ctx = &mut Context::new();
+        pliron_circt::register_all(ctx);
+        let abc = Abc {
+            program: "abc".into(),
+            liberty: liberty_files().expect("the library").join(CORNER),
+        };
+        let library = library(ctx, &abc);
+        let names = |pins: Vec<Pin>| pins.iter().map(|p| String::from(p.name.clone())).collect();
+        let pins = library.cells(ctx).into_iter().map(|cell| {
+            let inputs = names(cell.inputs(ctx).expect("inputs"));
+            let outputs = names(cell.outputs(ctx).expect("outputs"));
+            (cell.get_symbol_name(ctx).to_string(), (inputs, outputs))
+        });
+        Own {
+            pins: pins.collect(),
+            gates: GateSet::new(ctx, &library),
+        }
+    }
+
+    /// Map a graph to `<name>.own.blif`, and return the time in seconds.
+    fn map(&self, tools: &Tools, circuit: &Circuit) -> f64 {
+        let start = Instant::now();
+        let cover = Cover::new(&circuit.aig, &self.gates, CoverEffort::default());
+        let time = start.elapsed().as_secs_f64();
+        let text = self.write(&circuit.aig, &cover.expect("a cover"));
+        let file = tools.dir.join(format!("{}.{OWN}.blif", circuit.name));
+        std::fs::write(file, text).expect("write the cells");
+        time
+    }
+
+    fn write(&self, aig: &Aig, cover: &Cover) -> String {
+        // ABC compares inputs and outputs by name, and gives these to those without.
+        let name = |own: &Option<String>, kind: &str, i: usize, of: usize| {
+            let digits = of.saturating_sub(1).to_string().len();
+            own.clone().unwrap_or_else(|| format!("{kind}{i:0digits$}"))
+        };
+        let inputs = aig.inputs.iter().enumerate();
+        let inputs: Vec<String> = inputs
+            .map(|(i, own)| name(own, "pi", i, aig.inputs.len()))
+            .collect();
+        let outputs = aig.outputs.iter().enumerate();
+        let outputs: Vec<String> = outputs
+            .map(|(i, o)| name(&o.name, "po", i, aig.outputs.len()))
+            .collect();
+        // A net that a cell drives has the name of the output that it is. ABC would put a
+        // buffer between two names.
+        let mut named: HashMap<AigLit, &String> = HashMap::new();
+        for (lit, name) in cover.outputs.iter().zip(&outputs) {
+            if cover.cells.iter().any(|c| c.output == *lit) {
+                named.entry(*lit).or_insert(name);
+            }
+        }
+        let net = |lit: AigLit| {
+            if let Some(name) = named.get(&lit) {
+                return (*name).clone();
+            }
+            let input = (lit.var() as usize)
+                .checked_sub(1)
+                .and_then(|i| inputs.get(i));
+            match input {
+                _ if lit == AigLit::TRUE => "net_one".into(),
+                _ if lit == AigLit::FALSE => "net_zero".into(),
+                Some(name) if !lit.is_inverted() => name.clone(),
+                _ => format!("net_{}", lit.code()),
+            }
+        };
+        let mut text = format!(
+            ".model top\n.inputs {}\n.outputs {}\n",
+            inputs.join(" "),
+            outputs.join(" ")
+        );
+        let mut constants = String::new();
+        for (value, cell) in [(false, "_const0_"), (true, "_const1_")] {
+            let lit = AigLit::constant(value);
+            let read = cover.cells.iter().any(|c| c.inputs.contains(&lit));
+            if read || cover.outputs.contains(&lit) {
+                writeln!(constants, ".gate {cell} z={}", net(lit)).unwrap();
+            }
+        }
+        text += &constants;
+        for cell in &cover.cells {
+            let gate = cell.gate;
+            let (inputs, outputs) = &self.pins[&gate.cell];
+            write!(text, ".gate {}", gate.cell).unwrap();
+            for (pin, lit) in gate.inputs.iter().zip(&cell.inputs) {
+                write!(text, " {}={}", inputs[*pin], net(*lit)).unwrap();
+            }
+            writeln!(text, " {}={}", outputs[gate.output], net(cell.output)).unwrap();
+        }
+        // Two outputs can be the same net, and an output can be an input.
+        for (name, lit) in outputs.iter().zip(&cover.outputs) {
+            if *name != net(*lit) {
+                writeln!(text, ".short {} {name}", net(*lit)).unwrap();
+            }
+        }
+        text + ".end\n"
+    }
+}
+
 /// Measure a mapped file, and prove that it equals `<name>.aig`, unless that takes
 /// too long.
 fn measure(tools: &Tools, name: &str, mapped: &str) -> (usize, f64, f64) {
@@ -112,7 +235,7 @@ fn measure(tools: &Tools, name: &str, mapped: &str) -> (usize, f64, f64) {
 }
 
 /// Run every mapper on every circuit, as many at once as there are processors.
-fn run(tools: &Tools, circuits: &[Circuit]) -> BTreeMap<(usize, usize), Quality> {
+fn run(tools: &Tools, own: &Own, circuits: &[Circuit]) -> BTreeMap<(usize, usize), Quality> {
     let jobs = (0..circuits.len()).flat_map(|c| (0..MAPPERS.len()).map(move |m| (c, m)));
     let jobs = jobs.filter(|(c, m)| commands(&circuits[*c], *m).is_some());
     let mut jobs: Vec<(usize, usize)> = jobs.collect();
@@ -130,7 +253,10 @@ fn run(tools: &Tools, circuits: &[Circuit]) -> BTreeMap<(usize, usize), Quality>
                     let Some((c, m)) = job else { return };
                     let name = &circuits[c].name;
                     let commands = commands(&circuits[c], m).expect("commands");
-                    let runtime = map(tools, name, MAPPERS[m].0, commands);
+                    let runtime = match MAPPERS[m].0 {
+                        OWN => own.map(tools, &circuits[c]),
+                        mapper => map(tools, name, mapper, commands),
+                    };
                     let mapped = format!("{name}.{}.blif", MAPPERS[m].0);
                     let (cells, area, delay) = measure(tools, name, &mapped);
                     let quality = Quality {
@@ -223,7 +349,7 @@ fn check(suite: &str, circuits: &[Circuit]) {
     for circuit in circuits {
         tools.write(&format!("{}.aig", circuit.name), &circuit.aig);
     }
-    let results = run(&tools, circuits);
+    let results = run(&tools, &Own::new(), circuits);
     let (table, lines) = tables(suite, circuits, &results);
     println!("{table}");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).with_file_name("qor");

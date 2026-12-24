@@ -38,6 +38,7 @@
 
 mod common;
 
+use common::mapping::Mapper;
 use common::proof::{Proof, Verdict};
 use common::tools::Tools;
 
@@ -46,7 +47,7 @@ fn gate(design: &str) {
     let Some(tools) = Tools::find("g3", design) else {
         return;
     };
-    let proof = Proof::new(&tools, design);
+    let proof = Proof::new(&tools, design, Mapper::Abc);
     let text = &proof.text;
     for (what, change) in BUGS {
         let wrong = change(text);
@@ -59,6 +60,16 @@ fn gate(design: &str) {
     }
     // The last, so that its files are the ones that stay.
     assert_eq!(proof.prove(text), Verdict::Equal, "{design}");
+}
+
+/// The same with the cells that `map_for_area` chooses. That the proof finds a wrong
+/// cell does not depend on who chose it.
+fn gate_own(design: &str) {
+    let Some(tools) = Tools::find("g3-own", design) else {
+        return;
+    };
+    let proof = Proof::new(&tools, design, Mapper::Own);
+    assert_eq!(proof.prove(&proof.text), Verdict::Equal, "{design}");
 }
 
 type Change = fn(&str) -> String;
@@ -134,4 +145,29 @@ fn g3_r4() {
 #[test]
 fn g3_r5() {
     gate("R5");
+}
+
+#[test]
+fn g3_r1_own_mapper() {
+    gate_own("R1");
+}
+
+#[test]
+fn g3_r2_own_mapper() {
+    gate_own("R2");
+}
+
+#[test]
+fn g3_r3_own_mapper() {
+    gate_own("R3");
+}
+
+#[test]
+fn g3_r4_own_mapper() {
+    gate_own("R4");
+}
+
+#[test]
+fn g3_r5_own_mapper() {
+    gate_own("R5");
 }
