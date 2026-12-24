@@ -51,7 +51,8 @@ jobs:
       if: github.ref == 'refs/heads/main'
       run: |
         echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-        flow/image.sh push
+        # An image that is published stays as it is.
+        docker manifest inspect "$(flow/image.sh name)" > /dev/null || flow/image.sh push
       env:
         GITHUB_TOKEN: ${{ github.token }}
 

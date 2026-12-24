@@ -144,3 +144,37 @@ jobs:
       run: cargo test -p irsim --test g3 -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
+
+  # OpenSTA must read the timing constraints of the mapped netlists without any
+  # message. See tools/irsim/tests/sdc.rs.
+  sdc:
+    name: Timing constraints
+    runs-on: ubuntu-latest
+    needs: tools
+    permissions:
+      contents: read
+      packages: read
+    env:
+      CONTAINER_ENGINE: docker
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Cache the pinned tools
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pliron-circt
+        key: tools-${{ runner.os }}-${{ hashFiles('flow/versions.lock', 'flow/fetch-tools.sh', 'flow/tools.sh') }}
+    - name: make tools
+      run: make tools
+    - name: Log in to GHCR
+      run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+    # A change to the image is not published before it is on main.
+    - name: The physical-design image
+      run: make flow-pull || make flow-build
+    - name: Timing constraints of R1–R5
+      run: cargo test -p irsim --test sdc -- --nocapture
+      env:
+        REQUIRE_TOOLS: "1"
+        REQUIRE_OPENROAD: "1"
