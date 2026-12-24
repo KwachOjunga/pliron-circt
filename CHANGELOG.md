@@ -9,6 +9,8 @@
 
 ## Added
 
+  - Gate G4: the GDSII files of R1–R5 pass DRC in KLayout and Magic, LVS in Netgen, and the
+    checks of antennas and maximum density.
   - R1–R5 go from Verilog to a GDSII file, with OpenROAD for place and route. The netlist
     after routing is proved equal to the source, and the timing is met at the slow, the
     typical and the fast corner.

@@ -12,7 +12,7 @@ What checks exist, what each one catches, and how to run it locally.
 | **Gate G2** | An import or a lowering that changes the function: ABC proves the strict AIG of R1–R5 equal to the source as Yosys reads it, for every state and input | `REQUIRE_TOOLS=1 cargo test -p irsim --test g2` (after `make tools`) | When touching `v-parser` or `synth`; in CI |
 | **Gate G3** | A mapping, or a written netlist, that changes the function: the Verilog netlist of R1–R5, which Yosys reads with the cell models of sky130, is proved equal to the source, for every state and input. The other half is Mapping, below | `REQUIRE_TOOLS=1 cargo test -p irsim --test g3` (after `make tools`) | When touching `src/netlist/` or `flow/sky130_primitives.v`; in CI |
 | Timing constraints | A constraint that OpenSTA ignores: it must read those of R1–R5 without any message, and find no register without a clock and no path without a constraint | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test sdc` (after `make tools` and `make flow-pull`) | When touching `src/netlist/`; in CI |
-| Layout | A netlist or constraints that place and route cannot use, or a change of the function on the way: OpenROAD takes each design to a GDSII file without an error or a routing violation, every path meets setup and hold at three corners, and the netlist at the end is proved equal to the source | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test layout` (after `make tools` and `make flow-pull`; R5 needs `-- --ignored`) | When touching `src/netlist/` or `flow/`; in CI |
+| Layout | A netlist or constraints that place and route cannot use, or a change of the function on the way: OpenROAD takes each design to a GDSII file without an error or a routing violation, every path meets setup and hold at three corners, the netlist at the end is proved equal to the source, and gate G4 passes | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test layout` (after `make tools` and `make flow-pull`; R5 needs `-- --ignored`) | When touching `src/netlist/` or `flow/`; in CI |
 | Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
 | Physical-design image | A missing or broken tool for place and route or signoff | `make flow-pull`, then `make flow-doctor` | When changing `flow/`; in CI |
 | AIGER files | A file that ABC or Yosys reads differently: R1–R5 are exported, optimized by ABC, imported again and proved equivalent | `REQUIRE_TOOLS=1 cargo test -p irsim --test aiger` (after `make tools`) | When touching `synth`; in CI |
@@ -117,7 +117,38 @@ and `<design>/config.mk` for the rest.
 - **Without the image,** `FLOW_RUN` can name a program that runs its arguments with the same tools
   and variables.
 
-This is not signoff. DRC and LVS of the GDSII are gate G4.
+### Gate G4: signoff
+
+The layout test ends with the checks of the finished GDSII, in `target/tmp/layout-<design>/signoff`.
+The code is `tools/irsim/tests/common/signoff.rs`.
+
+| Check | Tool | Passes if | Planted fault that it must find |
+|---|---|---|---|
+| DRC | KLayout, with the deck of ORFS: metal layers and the grid | no violation | a wire of metal 1 that is 0.10 um wide |
+| DRC | Magic, `drc(full)`: all layers | no error | the same wire |
+| LVS | Magic extracts the transistors from the GDSII, Netgen compares | the circuits and the pins match | a NAND in the netlist becomes a NOR |
+| Antenna | Magic | no gate with too much metal | a small gate with a plate of 59 um |
+| Antenna of vias | OpenROAD | no gate with too much via | a limit of 0.001 |
+| Density | Magic, with the layers of the PDK | no layer covers more than its maximum | a maximum of 1% |
+
+- **LVS closes the chain.** The netlist of LVS comes from the database of the layout and has the
+  power, the fillers and the diodes. Without those, its instances must be exactly those of the final
+  netlist, which is proved equal to the source. So the drawn transistors are those of the Verilog.
+- **Four cells are banned.** `a2111oi_0`, `buf_16`, `clkdlybuf4s15_1` and `clkdlybuf4s18_1` break the
+  rule `licon.8a` in Magic by themselves. They are in `flow/sky130_fd_sc_hd.dont_use`, for the mapper,
+  and in `common.mk`, for the buffers of OpenROAD.
+- **Magic finds no error in an empty cell.** So each script stops if there is no layout to check.
+- **Magic's antenna check is silent.** It prints violations only after `antennacheck debug`.
+- **Two tools check the antennas.** Magic takes met3 and met4 as 0.845 um thick, and the LEF, which
+  OpenROAD uses, as 0.80 um. So OpenROAD repairs with a margin of 10% (`antennas.tcl`). R5 needs it: a
+  wire of 48 um had a ratio of 390 for one tool and 417 for the other, with a limit of 400.
+- **Vias are checked by OpenROAD only.** Magic divides a via into tiles where wires meet it, and adds
+  the whole cut for each tile, so it reports up to four times the area.
+- **Density has a minimum too, which is not checked.** The PDK measures it in windows of 700 by
+  700 um, and the largest design has 351 um. Fill can add metal but not remove it, so a block can only
+  break the maximum for good. Filling is for the chip that contains the block.
+- **What G4 does not cover:** the wires in only one RC corner, crosstalk, electromigration, and
+  the rules that a foundry checks with its own tools.
 
 ## Fuzzing
 

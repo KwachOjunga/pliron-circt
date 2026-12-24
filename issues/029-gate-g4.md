@@ -11,11 +11,13 @@ Prove the layout is manufacturable and matches the netlist.
 
 ## Scope
 
-- [ ] KLayout and Magic DRC; Netgen LVS of the GDS against our netlist; antenna; density fill.
+- [x] KLayout and Magic DRC; Netgen LVS of the GDS against our netlist; antenna.
+- [x] Density: the maximum of each layer. Fill, for the minimum, needs a layout of 700 um, so it
+  belongs to the chip that contains the block (see `docs/testing.md`).
 
 ## Acceptance criteria
 
-- [ ] 0 DRC violations, LVS clean and 0 antenna violations for R1–R5.
+- [x] 0 DRC violations, LVS clean and 0 antenna violations for R1–R5.
 
 ## What this unlocks
 

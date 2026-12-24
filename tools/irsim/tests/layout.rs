@@ -26,8 +26,10 @@ use common::config;
 use common::flow::Flow;
 use common::mapping::{constraints, mapped};
 use common::proof::{Proof, Verdict};
+use common::signoff::{MOST, Signoff, instances};
 use common::tools::Tools;
 use pliron::context::Context;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 /// The number with this name in a file of metrics, which has one on each line.
@@ -87,6 +89,70 @@ puts "== part"
     [setup, hold]
 }
 
+/// Gate G4 for the layout in `results`. `last` is its netlist, which is proved equal to
+/// the source.
+fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str, last: &str) {
+    let dir = dir.join("signoff");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).expect("remove the last run");
+    }
+    std::fs::create_dir(&dir).expect("make the directory");
+    for file in ["6_final.gds", "6_final.odb"] {
+        std::fs::copy(results.join(file), dir.join(file)).expect("copy the layout");
+    }
+    let layout = Signoff {
+        flow,
+        dir: &dir,
+        top,
+    };
+    let gds = "6_final.gds";
+
+    assert_eq!(layout.klayout_drc(gds), 0, "{top}: KLayout DRC");
+    assert_eq!(layout.magic_drc(gds, ""), 0, "{top}: Magic DRC");
+    assert_eq!(layout.extract(gds, "6_final.odb"), "", "{top}: antennas");
+    assert_eq!(layout.via_antennas("6_final.odb", ""), 0, "{top}: vias");
+    assert_eq!(layout.too_dense(gds, &MOST), [""; 0], "{top}: density");
+
+    let netlist = std::fs::read_to_string(dir.join("lvs.v")).expect("lvs.v");
+    assert!(
+        instances(&netlist) == instances(last),
+        "{top}: other netlist"
+    );
+    assert!(layout.lvs("lvs.v"), "{top}: LVS");
+    let wrong = netlist.replacen("nand2_1", "nor2_1", 1);
+    assert!(instances(&wrong) != instances(last), "{top}: same netlist");
+    std::fs::write(dir.join("wrong.v"), wrong).expect("write the netlist");
+    assert!(!layout.lvs("wrong.v"), "{top}: LVS of a wrong cell");
+}
+
+/// Each check of G4 must find a fault. R1 is enough for that, and fast. It has a directory
+/// of its own, so that the reports in `signoff` stay those of the layout.
+fn faults(flow: &Flow, dir: &Path) {
+    let (from, dir) = (dir.join("signoff"), dir.join("faults"));
+    std::fs::create_dir_all(&dir).expect("make the directory");
+    for file in ["6_final.gds", "6_final.odb"] {
+        std::fs::copy(from.join(file), dir.join(file)).expect("copy the layout");
+    }
+    let layout = Signoff {
+        flow,
+        dir: &dir,
+        top: "counter",
+    };
+    // Metal 1 has to be 0.14 um wide.
+    let thin = "box 0um 0um 5um 0.10um\npaint metal1\ngds write thin.gds";
+    assert!(layout.magic_drc("6_final.gds", thin) > 0);
+    assert!(layout.klayout_drc("thin.gds") > 0);
+    let missing = AssertUnwindSafe(|| layout.magic_drc("missing.gds", ""));
+    assert!(catch_unwind(missing).is_err(), "no layout has no errors");
+    let plate = layout.antenna_of_a_plate();
+    assert!(plate.contains("Antenna violation detected at plane metal1"));
+    // A limit that no via can keep.
+    let strict = "[[[ord::get_db_tech] findLayer via] getDefaultAntennaRule] setPAR 0.001";
+    assert!(layout.via_antennas("6_final.odb", strict) > 0);
+    let dense = layout.too_dense("6_final.gds", &[("m1_all", 1.0)]);
+    assert_eq!(dense.len(), 1, "{dense:?}");
+}
+
 fn check(design: &str) {
     let Some(flow) = Flow::find() else { return };
     let Some(tools) = Tools::find("layout", design) else {
@@ -108,7 +174,7 @@ fn check(design: &str) {
     };
     write(&format!("{top}.v"), &proof.text);
     write(&format!("{top}.sdc"), &sdc);
-    for file in [&format!("{design}/config.mk"), "common.mk"] {
+    for file in [&format!("{design}/config.mk"), "common.mk", "antennas.tcl"] {
         let text = std::fs::read_to_string(settings.join(file)).expect("the settings");
         write(file.rsplit('/').next().expect("a name"), &text);
     }
@@ -154,6 +220,11 @@ fn check(design: &str) {
     assert_ne!(wrong, last, "{design}");
     assert_eq!(proof.prove(&wrong), Verdict::Differs, "{design}");
     assert_eq!(proof.prove(&last), Verdict::Equal, "{design}");
+
+    signoff(&flow, &tools.dir, &results, &top, &last);
+    if design == "R1" {
+        faults(&flow, &tools.dir);
+    }
 
     let end = logs.join("6_report.json");
     let of = |name: &str| metric(&end, &format!("finish__{name}"));
