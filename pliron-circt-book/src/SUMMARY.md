@@ -66,6 +66,7 @@
 # Part VIII: Synthesis for every kind of machine
 
 - [What does better mean?](cost.md)
+- [General-purpose processors](cpu.md)
 
 # Reference
 
