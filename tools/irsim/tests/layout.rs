@@ -134,3 +134,18 @@ fn check(design: &str) {
 fn layout_r1() {
     check("R1");
 }
+
+#[test]
+fn layout_r2() {
+    check("R2");
+}
+
+#[test]
+fn layout_r3() {
+    check("R3");
+}
+
+#[test]
+fn layout_r4() {
+    check("R4");
+}
