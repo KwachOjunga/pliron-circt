@@ -56,6 +56,7 @@
 - [Gallium arsenide, indium phosphide and their family](iii-v.md)
 - [Gallium oxide, diamond and aluminium nitride](ultrawide.md)
 - [Nanotubes and materials one atom thick](thin-materials.md)
+- [Electronics on glass and plastic](thin-film.md)
 
 # Reference
 
