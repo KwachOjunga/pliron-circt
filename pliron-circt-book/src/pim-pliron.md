@@ -182,7 +182,7 @@ look at what *Milestone 2*, a technology mapper of our own, consists of:
 
 | Issue | What it builds | What it means for DRAM |
 |---|---|---|
-| 032 | truth tables, and classes of functions that are equal up to order and inversion | our table of 160 functions, done properly |
+| 032 (done) | truth tables, and classes of functions that are equal up to order and inversion | our table of 160 functions, done properly |
 | 034 | listing cuts, quickly | the first half of our script |
 | 035 | matching cuts against a library | with a library whose cells are *short sequences of majorities* |
 | 036 | the smallest cover: area flow, then exact area | **the number of commands is the area** |
