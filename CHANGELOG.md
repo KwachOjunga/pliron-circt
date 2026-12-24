@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `netlist::write_sdc` writes timing constraints: a clock for each clock port, I/O
+    delays, and a false path for each asynchronous reset.
+  - `DesignConfig` reads `clock_period_ns`.
   - A container image with the pinned physical-design tools, and `make flow-doctor`,
     which checks them.
   - Gate G3: the written netlists of R1–R5 are proved equal to their source.

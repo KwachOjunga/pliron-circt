@@ -7,17 +7,17 @@
 
 ## Context
 
-The project emits no timing constraints yet.
+The project emitted no timing constraints before this.
 
 ## Scope
 
-- [ ] Create one clock per `!seq.clock` port, with the period from the design config.
-- [ ] Set I/O delays.
-- [ ] Set a false path on async resets.
+- [x] Create one clock per `!seq.clock` port, with the period from the design config.
+- [x] Set I/O delays.
+- [x] Set a false path on async resets.
 
 ## Acceptance criteria
 
-- [ ] OpenSTA reads the SDC with no warnings.
+- [x] OpenSTA reads the SDC with no warnings.
 
 ## What this unlocks
 

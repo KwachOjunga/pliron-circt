@@ -128,7 +128,8 @@ It does **not** mean:
 - **Design config.** The `clock`, `reset`, `reset_kind` and `reset_polarity`
   keys of `designs/R*/config.toml`, or the matching command-line options, are
   *claims* that the import checks. They are not hints. See
-  [Clocks](#clocks) and [Resets](#resets).
+  [Clocks](#clocks) and [Resets](#resets). `clock_period_ns` has no meaning for the import.
+  It is for the timing constraints, with at most three decimals.
 
 ## Diagnostics
 
