@@ -16,12 +16,12 @@ From SDC generation onward the flow needs OpenSTA, OpenROAD-flow-scripts, Magic,
 - [x] In the `flow-image` workflow, free runner disk space before building (the default runner has about 14 GB free).
 - [x] Slim the image where possible: install only `sky130A` and the `sky130_fd_sc_hd` library with `ciel`.
       (Unpacked from the packages that `ciel` uses, without `ciel` itself.)
-- [ ] Fix whatever `make flow-doctor` reports in CI: KLayout and `sta` availability, platform paths and the version strings each tool prints.
+- [x] Fix whatever `make flow-doctor` reports in CI: KLayout and `sta` availability, platform paths and the version strings each tool prints.
 
 ## Acceptance criteria
 
-- [ ] `make flow-doctor` passes inside the image in CI.
-- [ ] The image is published to GHCR, and a CI job can pull it with `make flow-pull`.
+- [x] `make flow-doctor` passes inside the image in CI.
+- [x] The image is published to GHCR, and a CI job can pull it with `make flow-pull`.
 
 ## What this unlocks
 

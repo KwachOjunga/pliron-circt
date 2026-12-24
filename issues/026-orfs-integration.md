@@ -11,11 +11,11 @@ ORFS must skip its Yosys synthesis step and use our netlist.
 
 ## Scope
 
-- [ ] Add a per-design `config.mk` that uses ORFS's external-netlist input, or a minimal patch to its synthesis step that copies our netlist.
+- [x] Add a per-design `config.mk` that uses ORFS's external-netlist input, or a minimal patch to its synthesis step that copies our netlist.
 
 ## Acceptance criteria
 
-- [ ] R1 runs from floorplan to final.
+- [x] R1 runs from floorplan to final.
 
 ## What this unlocks
 
