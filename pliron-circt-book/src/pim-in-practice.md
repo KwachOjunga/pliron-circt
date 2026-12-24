@@ -159,7 +159,7 @@ Put the obstacles into the language of this book:
 | nobody checks a µProgram | prove it equal to its specification |
 
 Libraries, costs, covering, proof: it is the list of contents of this book's middle
-part. The next chapter takes this literally.
+part. [The next chapter](pim-pliron.md) takes this literally.
 
 ## Check yourself
 

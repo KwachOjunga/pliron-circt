@@ -74,6 +74,7 @@
 - [Logic in memory](logic-in-memory.md)
   - [Computing with DRAM: the work of SAFARI](processing-in-dram.md)
   - [From papers to real chips](pim-in-practice.md)
+  - [What pliron-circt can do for it](pim-pliron.md)
 - [Computing with currents](analog-memory.md)
 - [Open questions](frontier.md)
 
