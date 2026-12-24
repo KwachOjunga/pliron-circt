@@ -73,6 +73,7 @@
 - [How a bit is kept](memory.md)
 - [Logic in memory](logic-in-memory.md)
 - [Computing with currents](analog-memory.md)
+- [Open questions](frontier.md)
 
 # Reference
 
