@@ -1,0 +1,42 @@
+# The physical-design tools: OpenROAD-flow-scripts, Magic, Netgen and sky130A.
+# Built by flow/image.sh, which passes the pins of flow/versions.lock. It is
+# published by .github/workflows/flow-image.yml, so that nobody has to build it.
+
+ARG BASE_IMAGE
+ARG ORFS_IMAGE
+
+# Magic and Netgen from source, because Ubuntu has versions that are years old.
+FROM ${BASE_IMAGE} AS signoff
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential ca-certificates curl libx11-dev m4 python3 tcl-dev tk-dev zstd
+ARG MAGIC_COMMIT
+ARG MAGIC_SHA256
+ARG NETGEN_COMMIT
+ARG NETGEN_SHA256
+COPY build-signoff.sh /build/
+RUN /build/build-signoff.sh magic "$MAGIC_COMMIT" "$MAGIC_SHA256" \
+    && /build/build-signoff.sh netgen "$NETGEN_COMMIT" "$NETGEN_SHA256"
+
+# Only sky130A, and only the sky130_fd_sc_hd cells.
+FROM signoff AS pdk
+ARG PDK_URL
+ARG PDK_COMMON_SHA256
+ARG SKY130_PR_SHA256
+ARG SKY130_HD_SHA256
+COPY install-pdk.sh /build/
+RUN /build/install-pdk.sh "$PDK_URL" /opt/pdk \
+        "common $PDK_COMMON_SHA256" \
+        "sky130_fd_pr $SKY130_PR_SHA256" \
+        "sky130_fd_sc_hd $SKY130_HD_SHA256"
+
+FROM ${ORFS_IMAGE}
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libx11-6 m4 tcl tk \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=signoff /opt/signoff /opt/signoff
+COPY --from=pdk /opt/pdk /opt/pdk
+COPY versions.lock tools.sh checks.sh doctor.sh /opt/pliron-circt/
+ENV PATH=/opt/signoff/bin:/OpenROAD-flow-scripts/tools/install/OpenROAD/bin:/OpenROAD-flow-scripts/tools/install/yosys/bin:$PATH \
+    FLOW_HOME=/OpenROAD-flow-scripts/flow \
+    PDK_ROOT=/opt/pdk \
+    PDK=sky130A
