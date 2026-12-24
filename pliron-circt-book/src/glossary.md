@@ -3,6 +3,7 @@
 | Term | Meaning |
 |---|---|
 | **2DEG** | Two-dimensional electron gas: a very thin, highly conducting layer of electrons at a boundary |
+| **AAP** | Activate, activate, precharge: the DRAM command sequence that copies a row, or the majority of three rows, to another row |
 | **Activity** | The fraction of cycles in which a node switches |
 | **AIG** | And-inverter graph: a circuit drawn with only two-input ANDs and inversions |
 | **AIGER** | A file format for AIGs |
@@ -28,6 +29,7 @@
 | **Dialect** | A family of IR operations and types for one level of detail |
 | **Doping** | Adding a few foreign atoms to a semiconductor to supply electrons or holes |
 | **DRC** | Design rule check: can the factory make these shapes? |
+| **Dual-contact cell** | A DRAM cell that can be connected to the bit line or to its inverse, used for NOT |
 | **Elaboration** | Turning a description with parameters into concrete hardware |
 | **Epitaxy** | Growing one crystal on another, which guides the order of the atoms |
 | **Figure of merit** | One number that ranks materials for one particular job |
@@ -68,10 +70,14 @@
 | **Pass** | A step of the compiler that goes over the whole design |
 | **Path balancing** | Giving all paths to a gate the same number of clocked stages |
 | **PDK** | Process design kit: a factory's rules and models |
+| **PIM** | Processing in memory: both PuM and PnM |
 | **Pipeline** | Logic cut into stages with registers in between |
+| **PnM** | Processing near memory: ordinary logic beside the memory cells |
 | **Polarization** | The built-in charge separation in a crystal such as gallium nitride |
+| **PuM** | Processing using memory: the cells themselves compute |
 | **Refinement** | Making a design more precise without contradicting it |
 | **Register** | A group of flip-flops that hold one word |
+| **RowHammer** | The loss of bits in rows next to one that is opened very often |
 | **RSFQ** | Rapid single flux quantum: superconducting logic with pulses |
 | **RTL** | Register-transfer level: describing hardware as registers and the logic between them |
 | **SAT** | The question whether a logic formula can be true for some input |
@@ -82,6 +88,7 @@
 | **Standard cell** | A ready-made piece of layout for a gate or a flip-flop |
 | **State** | Everything that a design remembers from one cycle to the next |
 | **Strict AIG** | In this project: single bits only, and at most two inputs for each node |
+| **Subarray** | A block of some 500 to 1000 DRAM rows that share their sense amplifiers |
 | **Substrate** | The material on which something is built: a wafer, or the floor of a package |
 | **Subthreshold swing** | The gate voltage needed to change the off current tenfold. At least 60 mV at room temperature |
 | **Synchronous** | Acting only at the clock edge |
