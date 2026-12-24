@@ -407,6 +407,109 @@ and GaN n-FET for Complementary Logic Circuits." *Science Advances* 12(32), 2026
 *Nature* 608, 2022, pages 504–512.
 [doi:10.1038/s41586-022-04992-8](https://doi.org/10.1038/s41586-022-04992-8).
 
+## Papers of the SAFARI group on processing in memory
+
+Most are free on arXiv, and the group publishes much of its code at
+[github.com/CMU-SAFARI](https://github.com/CMU-SAFARI). [Ambit](#ses17) and
+[[Mut19]](#mut19) are in the list above. ComputeDRAM is by another group.
+
+<a id="ses13"></a>**[Ses13]** Vivek Seshadri and others. "RowClone: Fast and Energy-Efficient In-DRAM Bulk Data Copy and Initialization."
+*International Symposium on Microarchitecture (MICRO)*, 2013, pages 185–197.
+[doi:10.1145/2540708.2540725](https://doi.org/10.1145/2540708.2540725).
+A later version is [arXiv:1805.03502](https://arxiv.org/abs/1805.03502).
+
+<a id="kim14"></a>**[Kim14]** Yoongu Kim and others. "Flipping Bits in Memory Without Accessing Them: An Experimental Study of DRAM Disturbance Errors."
+*International Symposium on Computer Architecture (ISCA)*, 2014, pages 361–372.
+[doi:10.1109/ISCA.2014.6853210](https://doi.org/10.1109/ISCA.2014.6853210).
+
+<a id="ahn15a"></a>**[Ahn15a]** Junwhan Ahn, Sungpack Hong, Sungjoo Yoo, Onur Mutlu and Kiyoung Choi. "A Scalable Processing-in-Memory Accelerator for Parallel Graph Processing."
+*International Symposium on Computer Architecture (ISCA)*, 2015, pages 105–117.
+[doi:10.1145/2749469.2750386](https://doi.org/10.1145/2749469.2750386).
+
+<a id="ahn15b"></a>**[Ahn15b]** Junwhan Ahn, Sungjoo Yoo, Onur Mutlu and Kiyoung Choi. "PIM-Enabled Instructions: A Low-Overhead, Locality-Aware Processing-in-Memory Architecture."
+*International Symposium on Computer Architecture (ISCA)*, 2015, pages 336–348.
+[doi:10.1145/2749469.2750385](https://doi.org/10.1145/2749469.2750385).
+
+<a id="bor18"></a>**[Bor18]** Amirali Boroumand and others. "Google Workloads for Consumer Devices: Mitigating Data Movement Bottlenecks."
+*Architectural Support for Programming Languages and Operating Systems (ASPLOS)*, 2018, pages 316–331.
+[doi:10.1145/3173162.3173177](https://doi.org/10.1145/3173162.3173177).
+
+<a id="gao19"></a>**[Gao19]** Fei Gao, Georgios Tziantzioulis and David Wentzlaff. "ComputeDRAM: In-Memory Compute Using Off-the-Shelf DRAMs."
+*International Symposium on Microarchitecture (MICRO)*, 2019, pages 100–113.
+[doi:10.1145/3352460.3358260](https://doi.org/10.1145/3352460.3358260).
+
+<a id="ses19"></a>**[Ses19]** Vivek Seshadri and Onur Mutlu. "In-DRAM Bulk Bitwise Execution Engine."
+[arXiv:1905.09822](https://arxiv.org/abs/1905.09822), 2019.
+Ambit in detail, with the table of addresses.
+
+<a id="haj21"></a>**[Haj21]** Nastaran Hajinazar, Geraldo F. Oliveira and others. "SIMDRAM: A Framework for Bit-Serial SIMD Processing Using DRAM."
+*Architectural Support for Programming Languages and Operating Systems (ASPLOS)*, 2021, pages 329–345.
+[doi:10.1145/3445814.3446749](https://doi.org/10.1145/3445814.3446749).
+The version with appendices is [arXiv:2105.12839](https://arxiv.org/abs/2105.12839).
+
+<a id="olg21"></a>**[Olg21]** Ataberk Olgun and others. "QUAC-TRNG: High-Throughput True Random Number Generation Using Quadruple Row Activation in Commodity DRAM Chips."
+*International Symposium on Computer Architecture (ISCA)*, 2021, pages 944–957.
+[doi:10.1109/ISCA52012.2021.00078](https://doi.org/10.1109/ISCA52012.2021.00078).
+
+<a id="oli21"></a>**[Oli21]** Geraldo F. Oliveira and others. "DAMOV: A New Methodology and Benchmark Suite for Evaluating Data Movement Bottlenecks."
+*IEEE Access* 9, 2021, pages 134457–134502.
+[doi:10.1109/ACCESS.2021.3110993](https://doi.org/10.1109/ACCESS.2021.3110993).
+
+<a id="fer22"></a>**[Fer22]** João Dinis Ferreira and others. "pLUTo: Enabling Massively Parallel Computation in DRAM via Lookup Tables."
+*International Symposium on Microarchitecture (MICRO)*, 2022, pages 900–919.
+[doi:10.1109/MICRO56248.2022.00067](https://doi.org/10.1109/MICRO56248.2022.00067).
+
+<a id="gom22"></a>**[Gom22]** Juan Gómez-Luna and others. "Benchmarking a New Paradigm: Experimental Analysis and Characterization of a Real Processing-in-Memory System."
+*IEEE Access* 10, 2022, pages 52565–52608.
+[doi:10.1109/ACCESS.2022.3174101](https://doi.org/10.1109/ACCESS.2022.3174101).
+
+<a id="mut22"></a>**[Mut22]** Onur Mutlu, Saugata Ghose, Juan Gómez-Luna and Rachata Ausavarungnirun. "A Modern Primer on Processing in Memory."
+In *Emerging Computing: From Devices to Systems*, Springer, 2022, pages 171–243.
+[doi:10.1007/978-981-16-7487-7_7](https://doi.org/10.1007/978-981-16-7487-7_7).
+Free as [arXiv:2012.03112](https://arxiv.org/abs/2012.03112).
+
+<a id="olg22"></a>**[Olg22]** Ataberk Olgun and others. "PiDRAM: A Holistic End-to-End FPGA-Based Framework for Processing-in-DRAM."
+*ACM Transactions on Architecture and Code Optimization* 20(1), 2022, pages 1–31.
+[doi:10.1145/3563697](https://doi.org/10.1145/3563697).
+
+<a id="par22"></a>**[Par22]** Jisung Park and others. "Flash-Cosmos: In-Flash Bulk Bitwise Operations Using Inherent Computation Capability of NAND Flash Memory."
+*International Symposium on Microarchitecture (MICRO)*, 2022, pages 937–955.
+[doi:10.1109/MICRO56248.2022.00069](https://doi.org/10.1109/MICRO56248.2022.00069).
+
+<a id="olg23"></a>**[Olg23]** Ataberk Olgun and others. "DRAM Bender: An Extensible and Versatile FPGA-Based Infrastructure to Easily Test State-of-the-Art DRAM Chips."
+*IEEE Transactions on Computer-Aided Design* 42(12), 2023, pages 5098–5112.
+[doi:10.1109/TCAD.2023.3282172](https://doi.org/10.1109/TCAD.2023.3282172).
+
+<a id="oli23"></a>**[Oli23]** Geraldo F. Oliveira and others. "DaPPA: A Unified Data-Parallel Programming Framework for Efficient Processing-in-Memory Execution."
+[arXiv:2310.10168](https://arxiv.org/abs/2310.10168), 2023, revised 2026.
+
+<a id="mut24"></a>**[Mut24]** Onur Mutlu, Ataberk Olgun, Geraldo F. Oliveira and İsmail Emir Yüksel. "Memory-Centric Computing: Recent Advances in Processing-in-DRAM."
+*International Electron Devices Meeting (IEDM)*, 2024.
+[doi:10.1109/IEDM50854.2024.10873410](https://doi.org/10.1109/IEDM50854.2024.10873410).
+
+<a id="oli24"></a>**[Oli24]** Geraldo F. Oliveira and others. "MIMDRAM: An End-to-End Processing-Using-DRAM System for High-Throughput, Energy-Efficient and Programmer-Transparent Multiple-Instruction Multiple-Data Computing."
+*High-Performance Computer Architecture (HPCA)*, 2024, pages 186–203.
+[doi:10.1109/HPCA57654.2024.00024](https://doi.org/10.1109/HPCA57654.2024.00024).
+
+<a id="yuk24a"></a>**[Yuk24a]** İsmail Emir Yüksel and others. "Functionally-Complete Boolean Logic in Real DRAM Chips: Experimental Characterization and Analysis."
+*High-Performance Computer Architecture (HPCA)*, 2024, pages 280–296.
+[doi:10.1109/HPCA57654.2024.00030](https://doi.org/10.1109/HPCA57654.2024.00030).
+
+<a id="yuk24b"></a>**[Yuk24b]** İsmail Emir Yüksel and others. "Simultaneous Many-Row Activation in Off-the-Shelf DRAM Chips: Experimental Characterization and Analysis."
+*Dependable Systems and Networks (DSN)*, 2024, pages 99–114.
+[doi:10.1109/DSN58291.2024.00024](https://doi.org/10.1109/DSN58291.2024.00024).
+
+<a id="oli25"></a>**[Oli25]** Geraldo F. Oliveira and others. "Proteus: Achieving High-Performance Processing-Using-DRAM with Dynamic Bit-Precision, Adaptive Data Representation, and Flexible Arithmetic."
+*International Conference on Supercomputing (ICS)*, 2025, pages 473–494.
+[doi:10.1145/3721145.3730420](https://doi.org/10.1145/3721145.3730420).
+
+<a id="yuk25"></a>**[Yuk25]** İsmail Emir Yüksel and others. "PuDHammer: Experimental Analysis of Read Disturbance Effects of Processing-using-DRAM in Real DRAM Chips."
+*International Symposium on Computer Architecture (ISCA)*, 2025, pages 757–775.
+[doi:10.1145/3695053.3731030](https://doi.org/10.1145/3695053.3731030).
+
+<a id="sgo26"></a>**[Sgo26]** Konstantinos Sgouras and others. "PolyPUM: High Performance Processing-Using-DRAM via Dynamic Number Representation Selection."
+[arXiv:2612.12989](https://arxiv.org/abs/2612.12989), 2026.
+
 ## Standards, formats and projects
 
 <a id="sv"></a>**[SV]** *IEEE Std 1800-2023: SystemVerilog, Unified Hardware Design,
