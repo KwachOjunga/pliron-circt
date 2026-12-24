@@ -11,6 +11,7 @@ pub(crate) mod check;
 pub(crate) mod constants;
 pub(crate) mod expand;
 pub(crate) mod fanout;
+pub(crate) mod gate_set;
 pub(crate) mod liberty;
 pub(crate) mod library;
 pub(crate) mod names;
@@ -25,6 +26,8 @@ pub(crate) mod verilog_names;
 mod expand_tests;
 #[cfg(test)]
 mod finish_tests;
+#[cfg(test)]
+mod gate_set_tests;
 #[cfg(test)]
 mod register_tests;
 #[cfg(test)]
@@ -41,6 +44,7 @@ pub use check::{NetlistForm, check_netlist, is_fully_mapped};
 pub use constants::map_ties;
 pub use expand::expand_cells;
 pub use fanout::buffer_fanout;
+pub use gate_set::{GateSet, LibraryGate, Match, Skipped};
 pub use liberty::{
     ArcKind, ArcTables, BlackBox, CellTiming, Delay, Edge, Liberty, LibertyError, LibraryTiming,
     PinTiming, Sense, Table, TimingArc, read_liberty, read_timing,
