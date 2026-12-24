@@ -39,6 +39,25 @@ pub fn liberty_files() -> Option<PathBuf> {
     None
 }
 
+/// The directory of `make benchmarks`, or `None` if it is not there.
+pub fn benchmarks() -> Option<PathBuf> {
+    let flow = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tools.sh");
+    let command = r#"source "$1" && printf '%s' "$TOOLS_DIR/benchmarks""#;
+    let mut bash = Command::new("bash");
+    let out = bash.args(["-c", command, "bash"]).arg(flow).output();
+    let out = out.expect("run bash");
+    let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).into_owned());
+    if dir.is_dir() {
+        return Some(dir);
+    }
+    assert!(
+        env("REQUIRE_TOOLS", "0") != "1",
+        "the benchmarks are not here: run 'make benchmarks'"
+    );
+    eprintln!("the benchmarks are not here: skipping");
+    None
+}
+
 impl Tools {
     /// The pinned tools, or `None` if they are not installed.
     pub fn find(test: &str, design: &str) -> Option<Self> {
