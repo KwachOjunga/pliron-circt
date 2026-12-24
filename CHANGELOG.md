@@ -9,6 +9,10 @@
 
 ## Added
 
+  - Mapping benchmarks: area, delay and runtime of ABC on the EPFL and ISCAS'85 circuits and
+    the logic of R1–R5, as a table in each CI run. `make benchmarks` downloads the circuits.
+  - `synth::AigView`: the levels and readers of each node of an `Aig`. `netlist::Cones`, the
+    combinational logic of a module as an `Aig`, is public, with the value of each node.
   - `netlist::GateSet` finds the cells of a library that can compute a function, with
     `synth::TruthTable` and exact NPN classes (`synth::NpnClass`).
   - `netlist::read_timing` reads pin capacitances and NLDM delay tables from a Liberty file.

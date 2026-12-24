@@ -11,7 +11,7 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] EPFL, ISCAS and the corpus; a compact AIG view; a per-commit QoR table against ABC.
+- [x] EPFL, ISCAS and the corpus; a compact AIG view; a per-commit QoR table against ABC.
 
 ## Acceptance criteria
 

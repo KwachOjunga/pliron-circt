@@ -5,6 +5,7 @@
 //! before it is mapped onto library cells. State stays in `seq` registers.
 //! See `docs/synth_dialect.md`.
 
+pub(crate) mod aig_view;
 pub(crate) mod aiger;
 pub(crate) mod aiger_export;
 pub(crate) mod aiger_import;
@@ -36,6 +37,7 @@ mod tests;
 mod truth_table_tests;
 
 // Re-exports
+pub use aig_view::AigView;
 pub use aiger::{Aig, AigLit, AigOutput, AigerError, Latch, LatchInit};
 pub use aiger_export::{InitialState, module_to_aig};
 pub use aiger_import::aig_to_module;

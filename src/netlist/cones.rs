@@ -14,9 +14,9 @@ use crate::{
     },
 };
 
-/// What replaces a root.
+/// What replaces a root of [`Cones`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Source {
+pub enum Source {
     Constant(bool),
     /// A net that exists already, because the root only passes it on.
     Net(Value),
@@ -30,14 +30,26 @@ pub(super) enum Source {
 /// that a node reads from a port, a register or an instance, and is input `i<n>`
 /// of the graph. A **root** is a node that anything else reads. So registers
 /// stay in the module, with their clock and reset.
-pub(super) struct Cones {
+pub struct Cones {
+    /// It has no latches.
     pub aig: Aig,
     /// The net of each input of the graph.
     pub leaves: Vec<Value>,
     /// Each root, with what replaces it.
     pub roots: Vec<(Value, Source)>,
-    /// All the nodes, each after the ones that it reads.
+    /// The value of each AND of the graph.
+    pub ands: Vec<Value>,
+    /// All the nodes, each after the ones that it reads. There are more than
+    /// ANDs, as one with a single operand is only a literal.
     pub nodes: Vec<AndInvOp>,
+}
+
+impl Cones {
+    /// Cut the nodes out of `module`, which must be a strict AIG. This does not
+    /// change the module.
+    pub fn new(ctx: &Context, module: &ModuleOp) -> Result<Self> {
+        cut(ctx, module)
+    }
 }
 
 /// The name of input `index` of the graph.
@@ -50,9 +62,7 @@ pub(super) fn output_name(index: usize) -> String {
     format!("o{index}")
 }
 
-/// Cut the nodes out of `module`, which must be a strict AIG. This does not
-/// change the module.
-pub(super) fn cut(ctx: &Context, module: &ModuleOp) -> Result<Cones> {
+fn cut(ctx: &Context, module: &ModuleOp) -> Result<Cones> {
     check_form(ctx, module, Form::StrictAig)?;
     let loc = module.loc(ctx);
     let to_ir = |e: AigerError| verify_error!(loc.clone(), "AIGER: {}", e);
@@ -61,6 +71,7 @@ pub(super) fn cut(ctx: &Context, module: &ModuleOp) -> Result<Cones> {
 
     let nodes = operands_first(ctx, module.get_body(ctx));
     let mut aig = Aig::default();
+    let mut ands = Vec::new();
     let mut leaves = Vec::new();
     // The same bit may be extracted more than once.
     let mut bits: HashMap<(Value, usize), AigLit> = HashMap::new();
@@ -101,6 +112,7 @@ pub(super) fn cut(ctx: &Context, module: &ModuleOp) -> Result<Cones> {
             [a, b] => {
                 let var = aig.and_var(aig.ands.len()).map_err(to_ir)?;
                 aig.ands.push([*a.max(b), *a.min(b)]);
+                ands.push(node.result(ctx));
                 literal(var)?
             }
             _ => return Err(missing()),
@@ -140,6 +152,7 @@ pub(super) fn cut(ctx: &Context, module: &ModuleOp) -> Result<Cones> {
         aig,
         leaves,
         roots,
+        ands,
         nodes,
     })
 }

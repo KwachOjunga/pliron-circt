@@ -19,6 +19,7 @@ What checks exist, what each one catches, and how to run it locally.
 | Delays | A delay table read or interpolated wrongly: delay and slew of every combinational cell of `sky130_fd_sc_hd`, against OpenSTA, at 4 points in three corners | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test delays` (after `make tools` and `make flow-pull`) | When touching `src/netlist/liberty/`; in CI |
 | Liberty files | A cell function read wrongly: all 428 cells of `sky130_fd_sc_hd`, in three corners, against an independent evaluation of their `function` strings | `REQUIRE_TOOLS=1 cargo test -p irsim --test liberty` (after `make tools`) | When touching `src/netlist/liberty/`; in CI |
 | Mapping | A wrong cell or pin, a wrong reset, or a cell that must not be used: R1–R5 become fully mapped netlists: logic by ABC, registers, constants, and buffers for a fanout of at most 16. With each cell replaced by its function, they are proved equal to the module before mapping. The Verilog netlist passes the lint of Verilator with the models of sky130, and one with a wrong pin does not | `REQUIRE_TOOLS=1 cargo test -p irsim --test map` (after `make tools`) | When touching `src/netlist/abc_bridge/` or another mapping pass in `src/netlist/`, or `verilog.rs` there; in CI |
+| Mapping benchmarks | A change of the graphs, the library or the measurement that moves area or delay: 31 public circuits and the logic of R1–R5 are mapped, measured and (all but one) proved equal. See [Mapping benchmarks](#mapping-benchmarks) | `REQUIRE_TOOLS=1 cargo test -p irsim --test qor` (after `make tools` and `make benchmarks`) | When touching `synth` or a mapper; in CI |
 | **Fuzzing** (cargo-fuzz) | Panics and wrong results on inputs nobody wrote a test for | `scripts/fuzz.sh <target>` | Locally, before merging verifier or `eval` changes |
 | **Mutation testing** (cargo-mutants) | Code whose bugs the tests would not notice | `scripts/mutants.sh` | Locally, after adding rules or tests |
 
@@ -55,6 +56,36 @@ make verify-tools
   the Liberty files has a Verilog model.
 
 Linux on x86_64 only.
+
+## Mapping benchmarks
+
+```bash
+make benchmarks
+```
+
+This downloads 1.5 MB of circuits, pinned by checksum in
+[flow/benchmarks.lock](../flow/benchmarks.lock): the 20 of the EPFL suite, and the 11 of ISCAS'85.
+
+`tools/irsim/tests/qor.rs` gives each circuit, and the logic of R1–R5 between the registers, to each mapper.
+The table with cells, area, delay and runtime is on the page of each CI run, and in `target/qor/`.
+
+```text
+graph (AIGER) ──► mapper ──► cells (BLIF) ──► ABC, a new process ──► area and delay
+      └───────────────────────────────────────────────┴──► proof that both are equal
+```
+
+- **The mappers so far** are two ways to use ABC, both after `dch`: `map`, for delay first, and `amap`, for
+  area only. A mapper of our own is added to `MAPPERS`, and is measured in the same way.
+- **Exceptions:** `amap` stops at 4,094 levels, so it cannot do `div`, `sqrt` and `hyp`. `hyp` is also the largest
+  circuit: `map` runs without `dch`, and the result is **not** proved, as each takes more than 15 minutes.
+- **The delay** is that of the slowest path in ABC's `stime`: tables of the typical corner with the loads of the
+  pins, but without wires. No cell is made stronger for its load, so it is only good for comparing mappers.
+- **Expected values:** `tools/irsim/tests/qor.csv` has the cells, area and delay. ABC is pinned, so they only change
+  with the graphs, the library or the list of excluded cells. After such a change, write the file anew with
+  `UPDATE_QOR=1`, and look at the difference.
+- **The runtime** is not checked, as it depends on the machine and on what else runs. `QOR_JOBS=1` runs one
+  circuit at a time.
+- **Not included:** ISCAS'89, as no copy with a clear licence was found, and blocks of OpenTitan.
 
 ## Physical-design tools
 

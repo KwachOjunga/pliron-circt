@@ -46,11 +46,15 @@ pub struct Counts {
 
 pub const MAX_FANOUT: usize = 16;
 
-/// Take a module from a strict AIG to a fully mapped netlist.
-pub fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &Abc) -> Counts {
+fn to_strict_aig(ctx: &mut Context, module: &ModuleOp) {
     let body = module.get_body(ctx);
     lower_sync_resets(ctx, body).expect("synchronous resets");
     lower_to_strict_aig(ctx, body).expect("strict AIG");
+}
+
+/// Take a module in synth form to a fully mapped netlist.
+pub fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &Abc) -> Counts {
+    to_strict_aig(ctx, module);
     let logic = map_with_abc(ctx, module, library, abc).expect("map the logic");
     let flops = map_registers(ctx, module, library).expect("map the registers");
     let ties = map_ties(ctx, module, library).expect("map the constants");
@@ -64,13 +68,8 @@ pub fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &
     }
 }
 
-/// Import `design` and take it to a fully mapped netlist.
-pub fn mapped(ctx: &mut Context, tools: &Tools, design: &str) -> (ModuleOp, LibraryOp) {
-    let abc = Abc {
-        program: tools.abc.clone().into(),
-        liberty: liberty_files().expect("the library").join(CORNER),
-    };
-    let library = library(ctx, &abc);
+/// Import `design` in synth form.
+fn import(ctx: &mut Context, design: &str) -> ModuleOp {
     let srcs = sources(design);
     let refs: Vec<(&str, &str)> = srcs.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
     let res = compile_sources(ctx, &refs, &config(design));
@@ -79,8 +78,26 @@ pub fn mapped(ctx: &mut Context, tools: &Tools, design: &str) -> (ModuleOp, Libr
     let [module] = res.modules.as_slice() else {
         panic!("{design}: expected one flat module");
     };
-    map_all(ctx, module, &library, &abc);
-    (*module, library)
+    *module
+}
+
+/// Import `design` as the strict AIG that is mapped.
+pub fn strict_aig(ctx: &mut Context, design: &str) -> ModuleOp {
+    let module = import(ctx, design);
+    to_strict_aig(ctx, &module);
+    module
+}
+
+/// Import `design` and take it to a fully mapped netlist.
+pub fn mapped(ctx: &mut Context, tools: &Tools, design: &str) -> (ModuleOp, LibraryOp) {
+    let abc = Abc {
+        program: tools.abc.clone().into(),
+        liberty: liberty_files().expect("the library").join(CORNER),
+    };
+    let library = library(ctx, &abc);
+    let module = import(ctx, design);
+    map_all(ctx, &module, &library, &abc);
+    (module, library)
 }
 
 /// The timing constraints of `design`, with the period of its `config.toml`.

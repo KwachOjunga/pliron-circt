@@ -119,6 +119,40 @@ jobs:
       env:
         REQUIRE_TOOLS: "1"
 
+  # Area, delay and runtime of technology mapping, for every benchmark. The table is
+  # on the page of the run. See tools/irsim/tests/qor.rs.
+  qor:
+    name: Mapping benchmarks
+    runs-on: ubuntu-latest
+    needs: tools
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Cache the pinned tools
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pliron-circt
+        key: tools-${{ runner.os }}-${{ hashFiles('flow/versions.lock', 'flow/fetch-tools.sh', 'flow/tools.sh') }}
+    - name: make tools
+      run: make tools
+    - name: make benchmarks
+      run: make benchmarks
+    # One suite after the other, so that the runtimes can be compared.
+    - name: Map every benchmark
+      run: cargo test -p irsim --test qor -- --nocapture --test-threads 1
+      env:
+        REQUIRE_TOOLS: "1"
+    - name: Show the tables
+      if: always()
+      run: cat target/qor/*.md >> "$GITHUB_STEP_SUMMARY"
+    - name: Keep the tables
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: qor
+        if-no-files-found: ignore
+        path: target/qor
+
   # A proof that the mapped netlists equal the designs before mapping, and that the
   # Verilog that is handed over equals the source. See tools/irsim/tests/map.rs and
   # g3.rs.
