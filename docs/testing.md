@@ -12,7 +12,7 @@ What checks exist, what each one catches, and how to run it locally.
 | **Gate G2** | An import or a lowering that changes the function: ABC proves the strict AIG of R1–R5 equal to the source as Yosys reads it, for every state and input | `REQUIRE_TOOLS=1 cargo test -p irsim --test g2` (after `make tools`) | When touching `v-parser` or `synth`; in CI |
 | **Gate G3** | A mapping, or a written netlist, that changes the function: the Verilog netlist of R1–R5, which Yosys reads with the cell models of sky130, is proved equal to the source, for every state and input. The other half is Mapping, below | `REQUIRE_TOOLS=1 cargo test -p irsim --test g3` (after `make tools`) | When touching `src/netlist/` or `flow/sky130_primitives.v`; in CI |
 | Timing constraints | A constraint that OpenSTA ignores: it must read those of R1–R5 without any message, and find no register without a clock and no path without a constraint | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test sdc` (after `make tools` and `make flow-pull`) | When touching `src/netlist/`; in CI |
-| Layout | A netlist or constraints that place and route cannot use, or a change of the function on the way: OpenROAD takes each of R1–R4 to a GDSII file without an error or a routing violation, and the netlist at the end is proved equal to the source | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test layout` (after `make tools` and `make flow-pull`) | When touching `src/netlist/` or `flow/`; in CI |
+| Layout | A netlist or constraints that place and route cannot use, or a change of the function on the way: OpenROAD takes each design to a GDSII file without an error or a routing violation, every path meets setup and hold at three corners, and the netlist at the end is proved equal to the source | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test layout` (after `make tools` and `make flow-pull`; R5 needs `-- --ignored`) | When touching `src/netlist/` or `flow/`; in CI |
 | Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
 | Physical-design image | A missing or broken tool for place and route or signoff | `make flow-pull`, then `make flow-doctor` | When changing `flow/`; in CI |
 | AIGER files | A file that ABC or Yosys reads differently: R1–R5 are exported, optimized by ABC, imported again and proved equivalent | `REQUIRE_TOOLS=1 cargo test -p irsim --test aiger` (after `make tools`) | When touching `synth`; in CI |
@@ -92,17 +92,28 @@ and `<design>/config.mk` for the rest.
 - **Our netlist, not that of Yosys.** `SYNTH_NETLIST_FILES` makes the synthesis step of ORFS
   only copy the file. The test compares the copy byte for byte.
 - **The result** is in `target/tmp/layout-<design>/work`, for R1 `results/sky130hd/counter/base/6_final.gds`, with
-  logs and reports next to `results`. CI keeps them as the artifact `layouts`.
+  logs and reports next to `results`. CI keeps them as the artifacts `layouts-*`.
 - **Always from nothing.** ORFS takes the log of a step that failed as a sign that the step is
   done, so a second run can end well with the report missing. The test deletes `work` first.
-- **The size** of R2–R4 comes from their cells, which fill 45% of the rows before the buffers and
+- **Timing at three corners:** slow (100 °C, 1.60 V), typical (25 °C, 1.80 V) and fast (-40 °C, 1.95 V).
+  `CORNERS` makes ORFS repair the paths for all of them at once. With only the typical one, R2
+  misses setup by 0.92 ns at the slow corner. The test does not trust the report of ORFS: OpenSTA
+  starts anew at each corner, with the cells and wires of the layout, the library of the PDK and our
+  constraints. A slope or a load above the limit of a pin is an error too.
+- **What the corners leave out:** the wires have one set of rules, the nominal one, and there is no
+  margin for variation inside a chip. The PDK has more corners of voltage and temperature.
+- **The clock** is `clock_period_ns` in `designs/R*/config.toml`: 10 ns, and 25 ns for R5. At 20 ns R5
+  had 0.01 ns left at the slow corner before routing.
+- **A margin for the repair.** ORFS repairs with estimated wires and stops at a slack of 0. On R5 the
+  real wires cost 0.4 ns more, so its `config.mk` asks for 1 ns.
+- **The size** of R2–R5 comes from their cells, which fill 45% of the rows before the buffers and
   the clock tree are added.
 - **The size of R1** is set by the power grid. Its 40 cells need a core of 20 um, but the straps of
   the platform are 27 um apart, and the core has to hold some of each net.
 - **The power grid** is that of the platform. The test needs a voltage drop for both nets, of less
   than 5%. OpenROAD computes it with its own estimate of the switching.
 - **The pins** go where the wires are shortest. A chip that has to fit a package needs a fixed order.
-- **R5** has no settings yet.
+- **R5** is an ignored test, because it is slow. In CI it has a job of its own.
 - **Without the image,** `FLOW_RUN` can name a program that runs its arguments with the same tools
   and variables.
 

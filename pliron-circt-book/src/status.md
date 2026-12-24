@@ -19,14 +19,14 @@ current plan.
 | The Verilog netlist | works: all five reference designs pass Verilator's lint |
 | Gate G3, proof of the netlist against the source | works, for all five reference designs |
 | Timing constraints for place and route | work: OpenSTA reads those of all five reference designs |
-| Place and route to a GDSII file | works for four of the five reference designs |
+| Place and route to a GDSII file | works for the five reference designs, and their timing is met in three corners |
 | Gate G4, the checks of the final layout | planned |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |
 
 In short: **from Verilog to a netlist of real cells works, and the result is proved
-equal to the source. Four of the five reference designs also get a layout, but that is not
-checked for manufacturing yet.**
+equal to the source. The reference designs also get a layout that meets its timing,
+but that is not checked for manufacturing yet.**
 
 ## Known limits
 
@@ -34,7 +34,7 @@ checked for manufacturing yet.**
 - No latches, no tri-state wires, no `inout` ports.
 - No functions, structs, interfaces or packages in the Verilog.
 - Memories become flip-flops. Ready-made memory blocks are not used yet.
-- Timing is analysed with OpenSTA only for the reference designs, and not yet at every corner.
+- Timing is checked with OpenSTA in three corners, and only for the reference designs.
 - There is no optimization of the AIG beyond simplifying and merging. That is left to
   ABC.
 
