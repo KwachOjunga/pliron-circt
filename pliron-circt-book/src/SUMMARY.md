@@ -50,6 +50,7 @@
 - [Silicon](silicon.md)
 - [Gallium nitride: the material](gan.md)
 - [Gallium nitride: switches, radios and lamps](gan-devices.md)
+- [Gallium nitride: can it compute?](gan-logic.md)
 
 # Reference
 
