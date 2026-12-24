@@ -23,8 +23,7 @@ standard is that each cell must last **64 ms**. So the worst cell that may be so
 20,000 electrons / 64 ms = 320,000 per second = 0.05 pA
 ```
 
-That is one electron every 3 µs. No current in any other part of a computer is watched
-so closely.
+That is one electron every 3 µs.
 
 ## Refresh
 
@@ -60,8 +59,8 @@ found out why it is not [[Liu13]](bibliography.md#liu13):
 - **It changes with time.** Some cells hold for seconds, then suddenly for much less,
   and later for long again. A single defect traps an electron and lets it go at random.
   This is **variable retention time**. A test today says little about tomorrow.
-- **It depends on heat.** In their worst case, 10 °C more cost 46.5% of the time. Above
-  85 °C, chips must be refreshed twice as often.
+- **It depends on heat.** In their worst case, 10 °C more cost 46.5% of the retention
+  time. Above 85 °C, chips must be refreshed twice as often.
 
 Conversely, cold helps very much. A module that is cooled with a spray and pulled out
 keeps much of its content for a while, long enough to read secret keys from it
