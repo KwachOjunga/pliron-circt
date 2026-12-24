@@ -37,6 +37,10 @@
 - [A map of the code](code-map.md)
 - [What works today, and what comes next](status.md)
 
+# Part VI: From electrons to switches
+
+- [Charge, voltage and current](electronics.md)
+
 # Reference
 
 - [hw types and operations](reference/hw.md)

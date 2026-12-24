@@ -159,7 +159,7 @@ for Domain Specific Computation." *Code Generation and Optimization (CGO)*, 2021
 *Journal of Applied Physics* 85(6), 1999, pages 3222–3233.
 [doi:10.1063/1.369664](https://doi.org/10.1063/1.369664).
 
-<a id="hu00"></a>**[Hu00]** Digh Hisamoto and others. "FinFET, a Self-Aligned Double-Gate MOSFET Scalable to 20 nm."
+<a id="his00"></a>**[His00]** Digh Hisamoto and others. "FinFET, a Self-Aligned Double-Gate MOSFET Scalable to 20 nm."
 *IEEE Transactions on Electron Devices* 47(12), 2000, pages 2320–2325.
 [doi:10.1109/16.887014](https://doi.org/10.1109/16.887014).
 
