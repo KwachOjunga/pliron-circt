@@ -55,6 +55,12 @@ impl AigView {
         })
     }
 
+    /// The first variable that is an AND. Those before are the constant 0, the inputs
+    /// and the latches.
+    pub fn first_and(&self) -> u32 {
+        self.first_and
+    }
+
     /// The operands of the AND `var`. `None` if it is something else.
     pub fn fanins(&self, var: u32) -> Option<[AigLit; 2]> {
         let is_and = var >= self.first_and;

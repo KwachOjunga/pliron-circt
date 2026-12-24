@@ -12,6 +12,7 @@ pub(crate) mod aiger_import;
 pub(crate) mod bit_blast;
 pub(crate) mod builder;
 pub(crate) mod canonicalization;
+pub(crate) mod cuts;
 pub(crate) mod forms;
 pub(crate) mod lower_arith;
 pub(crate) mod lower_comb;
@@ -28,6 +29,8 @@ mod aig_tests;
 #[cfg(test)]
 mod aiger_tests;
 #[cfg(test)]
+mod cuts_tests;
+#[cfg(test)]
 mod lower_comb_tests;
 #[cfg(test)]
 pub(crate) mod npn_tests;
@@ -43,6 +46,7 @@ pub use aiger_export::{InitialState, module_to_aig};
 pub use aiger_import::aig_to_module;
 pub use bit_blast::bit_blast;
 pub use canonicalization::{Flatten, canonicalize_and_inv};
+pub use cuts::{Cut, CutLimits, CutSets, MAX_CUT_LEAVES, deepest_first};
 pub use forms::{Form, check_form, is_bit_blasted, is_strict_aig, is_synth_form};
 pub use lower_arith::{Adder, LowerOptions, Multiplier};
 pub use lower_comb::{lower_comb, lower_comb_bitwise};

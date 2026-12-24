@@ -535,6 +535,36 @@ wrong `h` can only make the proof fail.
 The proof covers both ends of `LowerOptions`: the smallest networks and the
 fastest. The gate must also detect planted bugs in each design.
 
+## Cuts
+
+A *cut* of a node is a few variables, the leaves, that every path from the inputs to the node goes through. The
+node is then a function of the leaves, and a cell with that function can replace everything between.
+
+```text
+a ──┐
+    AND ─ x ──┐            cuts of y:  {x, c}     x & c
+b ──┘         AND ─ y                  {a, b, c}  (a & b) & c
+c ────────────┘                        {y}        itself
+```
+
+`CutSets::new(view, limits, rank)` finds cuts of up to 6 leaves for every node of an `AigView`:
+
+1. A cut of an AND is made of one cut of each operand. Its truth table comes from theirs, without a look at the
+   nodes between.
+2. A cut that has all the leaves of another one is dropped.
+3. `rank` orders the others, and only the first `CutLimits::cuts` stay (*priority cuts*). So time and space for
+   each node have a limit, and both are linear in the size of the graph.
+
+- **The caller ranks**, because what is best depends on the mapper: arrival time, or area. `rank` is called for a
+  node after its operands, so it can use what was decided for them. `deepest_first` needs no library.
+- **With a limit, a good cut can be missed**, also one that a dropped cut of an operand would have led to.
+- **The function may not depend on every leaf**, as the graph can contain redundant logic. Use
+  `TruthTable::without_unused` before looking for a cell.
+- **A register is a border:** its output is an input of the graph, and its next value a root.
+
+The unit tests compare the cuts of small random graphs with those found by trying every set of variables.
+`tools/irsim/tests/cuts.rs` checks the functions and the time on the EPFL and ISCAS'85 circuits.
+
 ## Examples
 
 **Minimal: a 1-bit full adder in strict AIG form**

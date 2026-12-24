@@ -11,12 +11,12 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] Bottom-up cut merging with dominance pruning, C best cuts per node, and incremental truth tables.
+- [x] Bottom-up cut merging with dominance pruning, C best cuts per node, and incremental truth tables.
 
 ## Acceptance criteria
 
-- [ ] Cut sets match a brute-force reference.
-- [ ] Runtime is linear in node count.
+- [x] Cut sets match a brute-force reference.
+- [x] Runtime is linear in node count.
 
 ## What this unlocks
 

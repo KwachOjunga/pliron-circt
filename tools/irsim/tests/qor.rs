@@ -21,15 +21,15 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
+use common::circuits::{Circuit, files};
 use common::env;
 use common::mapping::{CORNER, DONT_USE, strict_aig};
 use common::tools::{Tools, benchmarks, liberty_files};
 use pliron::context::Context;
 use pliron_circt::netlist::Cones;
-use pliron_circt::synth::{Aig, AigView};
 
 /// A name, and the commands of ABC from a structurally hashed graph to cells.
 const MAPPERS: [(&str, &str); 2] = [("map", "dch; map"), ("amap", "dch; amap")];
@@ -47,17 +47,6 @@ fn commands(circuit: &Circuit, m: usize) -> Option<&'static str> {
         ("amap", _) if circuit.levels() >= AMAP_LEVELS => None,
         ("map", _) if circuit.name == TOO_LARGE => Some("map"),
         (_, commands) => Some(commands),
-    }
-}
-
-struct Circuit {
-    name: String,
-    aig: Aig,
-}
-
-impl Circuit {
-    fn levels(&self) -> u32 {
-        AigView::new(&self.aig).expect("a graph").depth()
     }
 }
 
@@ -241,22 +230,6 @@ fn check(suite: &str, circuits: &[Circuit]) {
     std::fs::create_dir_all(&dir).expect("create the directory");
     std::fs::write(dir.join(format!("{suite}.md")), table).expect("write the table");
     compare(suite, &lines);
-}
-
-/// The circuits in a directory of `make benchmarks`.
-fn files(dir: &Path) -> Vec<Circuit> {
-    let entries = std::fs::read_dir(dir).expect("the benchmarks");
-    let mut paths: Vec<PathBuf> = entries.map(|e| e.expect("a file").path()).collect();
-    paths.sort();
-    let read = |path: PathBuf| {
-        let bytes = std::fs::read(&path).expect("read a benchmark");
-        let name = path.file_stem().expect("a name").to_string_lossy();
-        Circuit {
-            name: name.into_owned(),
-            aig: Aig::read(&bytes).expect("a valid file"),
-        }
-    };
-    paths.into_iter().map(read).collect()
 }
 
 #[test]
