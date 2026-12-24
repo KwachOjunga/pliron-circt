@@ -72,6 +72,7 @@
 - [Accelerators: no instructions at all](accelerators.md)
 - [A grid of bits](memory-arrays.md)
 - [SRAM: a ring that remembers](sram.md)
+- [DRAM: a bucket that leaks](dram-cell.md)
 - [How a bit is kept](memory.md)
 - [Logic in memory](logic-in-memory.md)
   - [Computing with DRAM: the work of SAFARI](processing-in-dram.md)
