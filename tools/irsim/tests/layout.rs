@@ -124,11 +124,16 @@ fn signoff(flow: &Flow, dir: &Path, results: &Path, top: &str, last: &str) {
     assert!(!layout.lvs("wrong.v"), "{top}: LVS of a wrong cell");
 }
 
-/// Each check of G4 must find a fault. R1 is enough for that, and fast.
+/// Each check of G4 must find a fault. R1 is enough for that, and fast. It has a directory
+/// of its own, so that the reports in `signoff` stay those of the layout.
 fn faults(flow: &Flow, dir: &Path) {
+    let gds = dir.join("signoff/6_final.gds");
+    let dir = dir.join("faults");
+    std::fs::create_dir_all(&dir).expect("make the directory");
+    std::fs::copy(gds, dir.join("6_final.gds")).expect("copy the layout");
     let layout = Signoff {
         flow,
-        dir: &dir.join("signoff"),
+        dir: &dir,
         top: "counter",
     };
     // Metal 1 has to be 0.14 um wide.

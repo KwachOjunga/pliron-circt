@@ -47,6 +47,7 @@ impl Signoff<'_> {
             .flow
             .run(self.dir, &format!("{MAGIC} {name}.tcl < /dev/null 2>&1"));
         assert!(text.contains("== end"), "{name} stopped early:\n{text}");
+        self.write(&format!("{name}.log"), &text);
         text
     }
 
@@ -169,8 +170,11 @@ impl Signoff<'_> {
     }
 
     /// Whether `layout.spice` has the circuit of `netlist`, down to the transistors.
+    /// The report has the name of the netlist, with `.out`.
     pub fn lvs(&self, netlist: &str) -> bool {
         let top = self.top;
+        let report = Path::new(netlist).with_extension("out");
+        let report = report.display().to_string();
         self.write(
             "lvs.tcl",
             &format!(
@@ -178,14 +182,14 @@ impl Signoff<'_> {
 set layout [readnet spice layout.spice]
 set cells [readnet spice $pdk/libs.ref/sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice]
 readnet verilog {netlist} $cells
-lvs \"$layout {top}\" \"$cells {top}\" $pdk/libs.tech/netgen/sky130A_setup.tcl lvs.out
+lvs \"$layout {top}\" \"$cells {top}\" $pdk/libs.tech/netgen/sky130A_setup.tcl {report}
 quit
 "
             ),
         );
         self.flow
             .run(self.dir, "netgen -batch source lvs.tcl < /dev/null 2>&1");
-        let text = self.read("lvs.out");
+        let text = self.read(&report);
         let result = text.split("Final result:").nth(1).expect("a result").trim();
         let pins = format!("Device classes {top} and {top} are equivalent.");
         result.starts_with("Circuits match uniquely.") && text.contains(&pins)
