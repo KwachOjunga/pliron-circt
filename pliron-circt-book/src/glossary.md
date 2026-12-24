@@ -12,9 +12,12 @@
 | **Asynchronous reset** | A reset that acts at once, without waiting for the clock |
 | **Attribute** | A constant fact attached to an operation, such as a reset's polarity |
 | **Band gap** | The range of energies that no electron in a crystal can have |
+| **Bank** | A part of a DRAM chip that can open and close its rows independently of the others |
+| **Bit line** | The wire that all cells of a column share. It carries what is read or written |
 | **Black box** | A module whose inside is unknown to the compiler |
 | **Canonical form** | The one agreed way to write something, so that equal things look equal |
 | **Cell** | See *standard cell* |
+| **Channel** | The wires between a memory controller and its modules |
 | **Chiplet** | A small chip made to be joined with others in one package |
 | **Clock** | The signal whose rising edges tell all the registers when to act |
 | **CMOS** | Logic from pairs of n-channel and p-channel transistors, which uses almost no power at rest |
@@ -28,8 +31,10 @@
 | **Depth** | The number of gates on the longest path |
 | **Dialect** | A family of IR operations and types for one level of detail |
 | **Doping** | Adding a few foreign atoms to a semiconductor to supply electrons or holes |
+| **DRAM** | Dynamic RAM: a bit is the charge in a small capacitor, which leaks and must be refreshed |
 | **DRC** | Design rule check: can the factory make these shapes? |
 | **Dual-contact cell** | A DRAM cell that can be connected to the bit line or to its inverse, used for NOT |
+| **ECC** | Error-correcting code: extra bits with which wrong bits can be found and repaired |
 | **Elaboration** | Turning a description with parameters into concrete hardware |
 | **Epitaxy** | Growing one crystal on another, which guides the order of the atoms |
 | **Figure of merit** | One number that ranks materials for one particular job |
@@ -60,6 +65,7 @@
 | **LVS** | Layout versus schematic: do the shapes form the circuit in the netlist? |
 | **Majority** | A gate whose output is what at least two of its three inputs say |
 | **Mapping** | Choosing library cells for the logic |
+| **Memory controller** | The logic that turns requests into DRAM commands, and chooses their order |
 | **Memristor** | A device whose resistance depends on its past |
 | **MIG** | Majority-inverter graph |
 | **Miter** | Two circuits joined so that one output says whether they differ |
@@ -74,16 +80,25 @@
 | **Pipeline** | Logic cut into stages with registers in between |
 | **PnM** | Processing near memory: ordinary logic beside the memory cells |
 | **Polarization** | The built-in charge separation in a crystal such as gallium nitride |
+| **Precharge** | Bringing the bit lines to their resting voltage before a read |
 | **PuM** | Processing using memory: the cells themselves compute |
+| **Rank** | The DRAM chips that act together to give the full width of a channel |
 | **Refinement** | Making a design more precise without contradicting it |
+| **Refresh** | Reading and rewriting DRAM rows in time, before their charge has leaked away |
 | **Register** | A group of flip-flops that hold one word |
+| **Retention time** | How long a DRAM cell keeps its bit without refresh |
+| **Row buffer** | The sense amplifiers of a bank, while they hold an open row |
+| **Row conflict** | A request to a bank in which another row is open |
 | **RowHammer** | The loss of bits in rows next to one that is opened very often |
+| **RowPress** | The loss of bits in rows next to one that is kept open for long |
 | **RSFQ** | Rapid single flux quantum: superconducting logic with pulses |
 | **RTL** | Register-transfer level: describing hardware as registers and the logic between them |
 | **SAT** | The question whether a logic formula can be true for some input |
+| **Sense amplifier** | The circuit at the end of a bit line that turns a small change into a full 0 or 1 |
 | **Setup time** | How long before the clock edge the data must be ready |
 | **Signless** | Of a word: neither signed nor unsigned until an operation reads it |
 | **Skew** | The difference in when the clock edge arrives at two registers |
+| **SRAM** | Static RAM: a bit is held by two inverters in a ring |
 | **SSA** | Static single assignment: each value is defined in exactly one place |
 | **Standard cell** | A ready-made piece of layout for a gate or a flip-flop |
 | **State** | Everything that a design remembers from one cycle to the next |
@@ -98,5 +113,6 @@
 | **Two's complement** | The usual way to write negative numbers, where the top bit counts as negative |
 | **Verifier** | Code that checks that an operation is well formed |
 | **Wide-bandgap** | Of a semiconductor: with a gap much larger than silicon's |
+| **Word line** | The wire that connects all cells of a row to their bit lines |
 | **XAG** | XOR-AND graph: like an AIG, but with XOR nodes as well |
 | **Yield** | The share of the chips that work |
