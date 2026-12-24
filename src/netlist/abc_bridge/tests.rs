@@ -178,11 +178,12 @@ fn the_graph_ends_at_registers_and_words() {
     Operation::replace_operand(op, &d.ctx, 1, next);
     d.finish(&[q]);
 
-    let cones = cut(&d.ctx, &d.module).unwrap();
+    let cones = Cones::new(&d.ctx, &d.module).unwrap();
     assert_eq!(cones.aig.inputs.len(), 3, "q[0], a and q[1]");
     assert_eq!(cones.aig.outputs.len(), 2);
     assert!(cones.aig.latches.is_empty());
     cones.aig.check().unwrap();
+    assert_eq!(cones.ands.len(), cones.aig.ands.len());
 
     let name = |v| {
         let index = cones.leaves.iter().position(|leaf| *leaf == v).unwrap();
@@ -257,7 +258,7 @@ fn constants_from_abc_become_ties() {
     let y = d.node(&[(a, false), (a, true)]);
     let z = d.node(&[(y, true)]);
     d.finish(&[y, z]);
-    let cones = cut(&d.ctx, &d.module).unwrap();
+    let cones = Cones::new(&d.ctx, &d.module).unwrap();
     assert_eq!(cones.aig.outputs[0].lit, AigLit::new(2).unwrap());
     let gates = ".gate _const0_ z=o0\n.gate _const1_ z=o1";
     assert_eq!(d.map(gates), 0);

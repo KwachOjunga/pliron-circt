@@ -5,7 +5,6 @@
 //! registers, no names of the design and no clock.
 
 mod blif;
-mod cones;
 mod process;
 #[cfg(test)]
 mod tests;
@@ -27,6 +26,7 @@ use pliron::{
 use super::{
     attributes::{CellClass, PinKind},
     cell::CellOp,
+    cones::{Cones, Source, input_name, output_name},
     library::{CellDefOp, LibraryOp},
     names::InstanceNames,
     tie::TieOp,
@@ -36,7 +36,6 @@ use crate::{
     synth::{Aig, bit_blast::erase_unused_routing},
 };
 use blif::{Gate, read_gates};
-use cones::{Cones, Source, cut, input_name, output_name};
 pub use process::Abc;
 
 /// The cells that ABC uses for constants. No library has them.
@@ -86,7 +85,7 @@ fn map_with(
     map: impl FnOnce(&Aig) -> Result<String>,
 ) -> Result<usize> {
     let loc = module.loc(ctx);
-    let cones = cut(ctx, module)?;
+    let cones = Cones::new(ctx, module)?;
     // ABC does not write a proper file for a graph without outputs.
     let text = if cones.aig.outputs.is_empty() {
         String::from(".end")
