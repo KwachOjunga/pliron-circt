@@ -14,6 +14,7 @@ pub(crate) mod fanout;
 pub(crate) mod liberty;
 pub(crate) mod library;
 pub(crate) mod names;
+pub(crate) mod nets;
 pub(crate) mod registers;
 pub(crate) mod tie;
 pub(crate) mod verilog;

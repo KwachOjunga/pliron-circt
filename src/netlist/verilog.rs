@@ -7,7 +7,7 @@ use std::{
 };
 
 use pliron::{
-    builtin::{op_interfaces::SymbolOpInterface, types::IntegerType},
+    builtin::op_interfaces::SymbolOpInterface,
     common_traits::Named,
     context::{Context, Ptr},
     identifier::Identifier,
@@ -16,7 +16,7 @@ use pliron::{
     op::{Op, verify_op},
     operation::Operation,
     result::Result,
-    r#type::{TypeHandle, Typed},
+    r#type::Typed,
     value::Value,
     verify_err, verify_error,
 };
@@ -26,17 +26,14 @@ use super::{
     cell::CellOp,
     check::{NetlistForm, check_netlist},
     library::{CellDefOp, LibraryOp},
+    nets::{Net, nets, nets_down, width},
     tie::TieOp,
     verilog_names::{Scope, identifier},
 };
-use crate::{
-    comb::{CombFn, ConcatOp, ExtractOp},
-    hw::{
-        ExternModuleOp, InstanceOp, ModuleOp, OutputOp,
-        hierarchy::find_instance_cycle,
-        ops::{Ports, module_ports, verify_instance_ports},
-    },
-    seq::{FromResetOp, ToResetOp},
+use crate::hw::{
+    ExternModuleOp, InstanceOp, ModuleOp, OutputOp,
+    hierarchy::find_instance_cycle,
+    ops::{Ports, module_ports, verify_instance_ports},
 };
 
 /// Write `modules` as a structural Verilog netlist, for place and route.
@@ -106,10 +103,6 @@ pub fn write_verilog(
     }
     Ok(text)
 }
-
-/// One bit of a value that is not made of other values: an input port, or a
-/// result of a cell, a tie or an instance.
-type Net = (Value, usize);
 
 /// The connections of one instance.
 struct Part {
@@ -200,7 +193,7 @@ impl Design<'_> {
         for op in body.deref(ctx).iter(ctx) {
             if Operation::is_op::<OutputOp>(op, ctx) {
                 for value in op.deref(ctx).operands() {
-                    outputs.extend(self.nets(value)?);
+                    outputs.extend(nets(ctx, value)?);
                 }
             }
             parts.extend(self.part(op)?);
@@ -296,7 +289,7 @@ impl Design<'_> {
             let operands: Vec<Value> = op.deref(ctx).operands().collect();
             let inputs = def.inputs(ctx)?.into_iter().zip(operands);
             for (pin, value) in inputs.chain(def.outputs(ctx)?.into_iter().zip(results)) {
-                connections.push((String::from(pin.name), self.nets_down(value)?));
+                connections.push((String::from(pin.name), nets_down(ctx, value)?));
             }
             (kind, cell.instance(ctx)?)
         } else if let Some(tie) = Operation::get_op::<TieOp>(op, ctx) {
@@ -308,7 +301,7 @@ impl Design<'_> {
             for pin in def.outputs(ctx)? {
                 let pin = String::from(pin.name);
                 let nets = if Some(&pin) == driver.as_ref() {
-                    self.nets_down(tie.result(ctx))?
+                    nets_down(ctx, tie.result(ctx))?
                 } else {
                     vec![]
                 };
@@ -323,7 +316,7 @@ impl Design<'_> {
             let operands: Vec<Value> = op.deref(ctx).operands().collect();
             let values = operands.into_iter().chain(results);
             for (port, value) in ports.inputs.iter().chain(&ports.outputs).zip(values) {
-                connections.push((port.name.to_string(), self.nets_down(value)?));
+                connections.push((port.name.to_string(), nets_down(ctx, value)?));
             }
             (kind.to_string(), String::from(instance.instance_name(ctx)?))
         } else {
@@ -363,58 +356,11 @@ impl Design<'_> {
         for op in module.get_body(ctx).deref(ctx).iter(ctx) {
             if Operation::is_op::<CellOp>(op, ctx) || Operation::is_op::<InstanceOp>(op, ctx) {
                 for value in op.deref(ctx).operands() {
-                    used.extend(self.nets(value)?);
+                    used.extend(nets(ctx, value)?);
                 }
             }
         }
         Ok(used)
-    }
-
-    /// The nets of `value`, from the lowest bit up.
-    fn nets(&self, value: Value) -> Result<Vec<Net>> {
-        let width = width(self.ctx, value.get_type(self.ctx));
-        (0..width).map(|bit| self.net(value, bit)).collect()
-    }
-
-    /// The nets of `value`, from the highest bit down.
-    fn nets_down(&self, value: Value) -> Result<Vec<Net>> {
-        let mut nets = self.nets(value)?;
-        nets.reverse();
-        Ok(nets)
-    }
-
-    /// Follow the wiring from bit `bit` of `value` to the net.
-    fn net(&self, mut value: Value, mut bit: usize) -> Result<Net> {
-        let ctx = self.ctx;
-        while let Some(op) = value.defining_op() {
-            if Operation::is_op::<FromResetOp>(op, ctx) || Operation::is_op::<ToResetOp>(op, ctx) {
-                value = op.deref(ctx).get_operand(0);
-            } else if let Some(extract) = Operation::get_op::<ExtractOp>(op, ctx) {
-                let Ok(CombFn::Extract { low_bit, .. }) = CombFn::decode(ctx, op) else {
-                    return verify_err!(op.deref(ctx).loc(), "comb.extract without its bits");
-                };
-                bit = bit.saturating_add(low_bit);
-                value = extract.val(ctx);
-            } else if Operation::is_op::<ConcatOp>(op, ctx) {
-                // The first operand is the highest.
-                let operands: Vec<Value> = op.deref(ctx).operands().collect();
-                let mut part = None;
-                for operand in operands.into_iter().rev() {
-                    let width = width(ctx, operand.get_type(ctx));
-                    if bit < width {
-                        part = Some(operand);
-                        break;
-                    }
-                    bit = bit.saturating_sub(width);
-                }
-                value = part.ok_or_else(|| {
-                    verify_error!(op.deref(ctx).loc(), "comb.concat is too narrow")
-                })?;
-            } else {
-                break;
-            }
-        }
-        Ok((value, bit))
     }
 }
 
@@ -446,13 +392,6 @@ impl Part {
 fn name_of<'a>(names: &'a HashMap<Net, String>, net: &Net, loc: &Location) -> Result<&'a str> {
     let name = names.get(net).map(String::as_str);
     name.ok_or_else(|| verify_error!(loc.clone(), "a net has no driver in the netlist"))
-}
-
-/// The number of bits of a type that [`check_netlist`] allows on a net.
-fn width(ctx: &Context, ty: TypeHandle) -> usize {
-    let ty = ty.deref(ctx);
-    ty.downcast_ref::<IntegerType>()
-        .map_or(1, |t| t.width() as usize)
 }
 
 /// The bits of a port, from the lowest up.
