@@ -53,6 +53,7 @@
 - [Gallium nitride: can it compute?](gan-logic.md)
 - [Silicon carbide](sic.md)
 - [Germanium and silicon-germanium](germanium.md)
+- [Gallium arsenide, indium phosphide and their family](iii-v.md)
 
 # Reference
 
