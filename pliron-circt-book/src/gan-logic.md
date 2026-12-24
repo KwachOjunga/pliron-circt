@@ -38,7 +38,7 @@ A thesis at MIT describes such circuits on silicon wafers, from inverters up to 
 
 Zheng and others integrated both kinds in GaN in 2021 and showed a complete family of complementary gates, a latch and a ring oscillator [[Zhe21]](bibliography.md#zhe21). The holes collect under the p-GaN that is already on the wafer for the normally-off gates. In 2026, Yu and others used polarization in place of magnesium to supply the holes, and reported a delay of 10.4 ns per stage, which they call a record for such circuits [[Yu26]](bibliography.md#yu26).
 
-Compare: a gate in a modern silicon process takes around 10 *pico*seconds. That is a factor of a thousand. These circuits are not for processors. They control the power switch next to them, where 10 ns is quick enough, and where almost no standby power matters.
+Compare: a gate in a modern silicon process takes around 10 *pico*seconds. That is a factor of a thousand. These circuits are not for processors. They control the power switch next to them, where 10 ns is quick enough, and where a low standby power is worth having.
 
 ## Way 3: borrow silicon's holes
 

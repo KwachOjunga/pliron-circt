@@ -113,7 +113,7 @@ ordered layer of aluminium nitride at a low temperature [[Ama86]](bibliography.m
 begins as many islands, which then grow sideways and join into a smooth film.
 
 On silicon, one more problem comes up. At high temperature gallium attacks silicon ("melt-back"), so aluminium nitride must seal the
-surface first. Then comes a stack of layers with less and less aluminium. Each is squeezed by the one above. This stored compression is
+surface first. Then comes a stack of layers with less and less aluminium. Each layer is squeezed to fit the one below it. This stored compression is
 used up during cooling, when the GaN shrinks 0.3% more than the silicon. The last part of the stack is made
 insulating with carbon atoms, which catch stray electrons.
 
