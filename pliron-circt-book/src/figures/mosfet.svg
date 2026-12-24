@@ -1,0 +1,8 @@
+<svg viewBox="0 0 660 230" role="img" aria-label="Cross-section of an n-channel MOSFET, off and on" font-family="sans-serif" font-size="13">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="90" width="280" height="100"/><rect x="35" y="90" width="75" height="40"/><rect x="210" y="90" width="75" height="40"/><rect x="105" y="50" width="110" height="30"/>
+<rect x="360" y="90" width="280" height="100"/><rect x="375" y="90" width="75" height="40"/><rect x="550" y="90" width="75" height="40"/><rect x="445" y="50" width="110" height="30"/></g>
+<g fill="currentColor" fill-opacity=".35"><rect x="105" y="80" width="110" height="10"/><rect x="445" y="80" width="110" height="10"/></g>
+<rect x="450" y="91" width="100" height="6" fill="currentColor"/>
+<path d="M455 115h88m-7-4l7 4l-7 4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+<g fill="currentColor" text-anchor="middle"><text x="160" y="69">gate: 0 V</text><text x="500" y="69">gate: high</text><text x="72" y="115">n source</text><text x="248" y="115">n drain</text><text x="412" y="115">n source</text><text x="588" y="115">n drain</text><text x="160" y="172">p-type body</text><text x="500" y="172">p-type body</text><text x="160" y="22">off: holes in between, no path</text><text x="500" y="22">on: a sheet of electrons</text><text x="500" y="136" font-size="12">electrons</text><text x="160" y="215">grey: gate insulator</text><text x="500" y="215">black: the channel</text></g></svg>
