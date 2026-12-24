@@ -1,4 +1,4 @@
-//! The pinned ABC, Yosys and Verilator (`make tools`).
+//! The pinned ABC, Yosys, Verilator and Icarus Verilog (`make tools`).
 
 use super::env;
 use pliron_circt::synth::Aig;
@@ -9,6 +9,9 @@ pub struct Tools {
     pub abc: String,
     pub yosys: String,
     pub verilator: String,
+    pub iverilog: String,
+    /// Runs what `iverilog` makes.
+    pub vvp: String,
     /// Where the files of one design go.
     pub dir: PathBuf,
 }
@@ -42,19 +45,19 @@ impl Tools {
         let flow = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flow/tools.sh");
         let out = Command::new("bash")
             .arg("-c")
-            .arg(r#"source "$1" && printf '%s\n%s\n%s\n' "$ABC" "$YOSYS" "$VERILATOR_PINNED""#)
+            .arg(r#"source "$1" && printf '%s\n' "$ABC" "$YOSYS" "$VERILATOR_PINNED" "$SUITE_DIR"/bin/{iverilog,vvp}"#)
             .arg("bash")
             .arg(flow)
             .output();
         let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
         let text = text.unwrap_or_default();
         let paths: Vec<&str> = text.lines().filter(|p| Path::new(p).exists()).collect();
-        let [abc, yosys, verilator] = paths.as_slice() else {
+        let [abc, yosys, verilator, iverilog, vvp] = paths.as_slice() else {
             assert!(
                 env("REQUIRE_TOOLS", "0") != "1",
-                "ABC, Yosys and Verilator are not installed: run 'make tools'"
+                "ABC, Yosys, Verilator and Icarus are not installed: run 'make tools'"
             );
-            eprintln!("ABC, Yosys and Verilator are not installed: skipping {design}");
+            eprintln!("ABC, Yosys, Verilator and Icarus are not installed: skipping {design}");
             return None;
         };
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-{design}"));
@@ -63,8 +66,16 @@ impl Tools {
             abc: abc.to_string(),
             yosys: yosys.to_string(),
             verilator: verilator.to_string(),
+            iverilog: iverilog.to_string(),
+            vvp: vvp.to_string(),
             dir,
         })
+    }
+
+    /// The Verilog models of the cells, next to the Liberty files.
+    pub fn models(&self) -> PathBuf {
+        let lib = liberty_files().expect("the library");
+        lib.with_file_name("verilog")
     }
 
     pub fn write(&self, file: &str, aig: &Aig) {
