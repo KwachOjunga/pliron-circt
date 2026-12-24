@@ -11,11 +11,11 @@ A dynamic cross-check of the final netlist with real delays.
 
 ## Scope
 
-- [ ] Simulate in 2-state mode against the RTL testbench.
+- [x] Simulate in 2-state mode against the RTL testbench.
 
 ## Acceptance criteria
 
-- [ ] Traces match RTL for R1–R4.
+- [x] Traces match RTL for R1–R4.
 
 ## What this unlocks
 

@@ -45,11 +45,12 @@ make verify-tools
 - **Use in scripts:** source `flow/tools.sh`, which sets `YOSYS`, `ABC`, `EQY`
   and `SKY130_HD`. The tools are not put on `PATH`, because the suite also
   contains its own `verilator` and `python3`.
-- **What is left out:** FPGA place and route, VHDL, waveform viewers and Icarus
-  Verilog from the suite, and all but the Verilog models and three corners
+- **What is left out:** FPGA place and route, VHDL and waveform viewers from the
+  suite, and all but the Verilog models and three corners
   (typical, slow and fast) of the cell library.
 - **What the check proves:** the versions match the lock file, each equivalence
-  checker accepts a correct circuit *and rejects a wrong one*, and every cell in
+  checker accepts a correct circuit *and rejects a wrong one*, Icarus Verilog uses the delays of an SDF
+  file, and every cell in
   the Liberty files has a Verilog model.
 
 Linux on x86_64 only.
@@ -149,6 +150,31 @@ The code is `tools/irsim/tests/common/signoff.rs`.
   break the maximum for good. Filling is for the chip that contains the block.
 - **What G4 does not cover:** the wires in only one RC corner, crosstalk, electromigration, and
   the rules that a foundry checks with its own tools.
+
+### Gate-level simulation
+
+For R1–R4 the layout test also simulates the finished layout, with the delay of each cell and each
+wire. The code is `tools/irsim/tests/common/gate_sim.rs`.
+
+1. Verilator runs the source with its own testbench and writes a trace, as for gate G1.
+2. OpenSTA writes the delays of the layout as SDF, for the slow and for the fast corner.
+3. Icarus Verilog replays the trace on the final netlist, with the cell models of the PDK and these
+   delays. Each output must have the value of the trace in every cycle, and no cell may report a
+   setup, hold, recovery, removal or pulse-width violation.
+
+- **The ports keep to the constraints.** With a period of T, an input changes T/5 after a clock
+  edge, and an output is read T/5 before the next one.
+- **The planted fault is a clock that is too fast:** twice what the slowest path allows. The outputs
+  must then be wrong and the cells must complain. This also proves that the delays are in use.
+- **X is allowed only before a first value.** The source is simulated with 2 states and Icarus has 4.
+  An output bit may be X until it is known for the first time, because a register without a reset
+  has no value before its first write. After that, X is an error.
+- **It is a cross-check, not a proof.** Gate G3 covers every input, and OpenSTA every path. The
+  simulation covers 2,000 cycles (R4: 33,274), but shares no code with either.
+- **R5 is left out.** The acceptance of issue 030 is R1–R4.
+- **A limit:** an asynchronous reset that starts in the middle of the trace would show one cycle
+  early, because outputs are read after the next inputs arrive. The trace of R4 has it only at the
+  start.
 
 ## Fuzzing
 

@@ -9,6 +9,9 @@
 
 ## Added
 
+  - Gate-level simulation: the layouts of R1–R4, with the delays of their cells and wires,
+    repeat a trace of the source at the slow and the fast corner. `make tools` now also
+    installs Icarus Verilog, and downloads the suite again if it is missing.
   - Gate G4: the GDSII files of R1–R5 pass DRC in KLayout and Magic, LVS in Netgen, and the
     checks of antennas and maximum density.
   - R1–R5 go from Verilog to a GDSII file, with OpenROAD for place and route. The netlist

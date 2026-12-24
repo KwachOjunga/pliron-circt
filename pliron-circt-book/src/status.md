@@ -21,6 +21,7 @@ current plan.
 | Timing constraints for place and route | work: OpenSTA reads those of all five reference designs |
 | Place and route to a GDSII file | works for the five reference designs, and their timing is met in three corners |
 | Gate G4, the checks of the final layout | works for the five reference designs |
+| Simulation of the final layout with its real delays | works for R1 to R4 |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |
 

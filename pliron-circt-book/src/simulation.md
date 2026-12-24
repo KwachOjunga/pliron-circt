@@ -76,6 +76,18 @@ than 300 digits. 100,000 random cycles is, frankly, nothing.
 Simulation finds mistakes. It cannot show that there are none. For that, we need
 proof.
 
+## Once more, with real delays
+
+At the very end, simulation comes back. The proof says that the netlist of the layout
+computes the right values, but not *when*. Timing analysis adds up the delays along
+every path, but never computes a value. So for R1 to R4 there is a last check that does
+both. **Icarus Verilog** simulates the finished layout with the delay of each cell and
+each wire, and the outputs must repeat what the original Verilog did, in every cycle.
+
+Of course this check has to fail once too. With a clock that is twice too fast for the
+slowest path, the registers catch values that are still changing, and the outputs are
+wrong.
+
 ## Check yourself
 
 <details>
