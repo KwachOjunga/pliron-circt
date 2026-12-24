@@ -59,6 +59,7 @@
 - [Electronics on glass and plastic](thin-film.md)
 - [Superconductors](superconducting.md)
 - [Light](photonics.md)
+- [Switches that are not transistors as we know them](new-switches.md)
 
 # Reference
 
