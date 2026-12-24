@@ -1,11 +1,14 @@
 //! Mapping a module to the cells of `sky130_fd_sc_hd`.
 
+use super::tools::{Tools, liberty_files};
+use super::{SMALL, config, lower, sources};
 use pliron::{context::Context, linked_list::ContainsLinkedList, op::Op, operation::Operation};
 use pliron_circt::{
     hw::ModuleOp,
     netlist::{Abc, LibraryOp, buffer_fanout, map_registers, map_ties, map_with_abc, read_liberty},
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
+use v_parser::driver::compile_sources;
 
 pub const LIBRARY: &str = "sky130_fd_sc_hd";
 pub const CORNER: &str = "sky130_fd_sc_hd__tt_025C_1v80.lib";
@@ -56,4 +59,23 @@ pub fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &
         ties,
         buffers,
     }
+}
+
+/// Import `design` and take it to a fully mapped netlist.
+pub fn mapped(ctx: &mut Context, tools: &Tools, design: &str) -> (ModuleOp, LibraryOp) {
+    let abc = Abc {
+        program: tools.abc.clone().into(),
+        liberty: liberty_files().expect("the library").join(CORNER),
+    };
+    let library = library(ctx, &abc);
+    let srcs = sources(design);
+    let refs: Vec<(&str, &str)> = srcs.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let res = compile_sources(ctx, &refs, &config(design));
+    assert!(!res.has_errors, "{design}: {}", res.render_diagnostics());
+    lower(ctx, &res.modules, SMALL);
+    let [module] = res.modules.as_slice() else {
+        panic!("{design}: expected one flat module");
+    };
+    map_all(ctx, module, &library, &abc);
+    (*module, library)
 }

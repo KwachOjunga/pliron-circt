@@ -23,6 +23,8 @@ use std::collections::HashMap;
 pub struct DesignConfig {
     pub top: Option<String>,
     pub clock: Option<String>,
+    /// From `clock_period_ns`. The import does not use it; the timing constraints do.
+    pub clock_period_ps: Option<u64>,
     pub reset: Option<String>,
     /// `Some(true)` for `async`, `Some(false)` for `sync`.
     pub reset_async: Option<bool>,

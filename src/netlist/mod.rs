@@ -14,7 +14,9 @@ pub(crate) mod fanout;
 pub(crate) mod liberty;
 pub(crate) mod library;
 pub(crate) mod names;
+pub(crate) mod nets;
 pub(crate) mod registers;
+pub(crate) mod sdc;
 pub(crate) mod tie;
 pub(crate) mod verilog;
 pub(crate) mod verilog_names;
@@ -25,6 +27,8 @@ mod expand_tests;
 mod finish_tests;
 #[cfg(test)]
 mod register_tests;
+#[cfg(test)]
+mod sdc_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -40,6 +44,7 @@ pub use fanout::buffer_fanout;
 pub use liberty::{BlackBox, Liberty, LibertyError, read_liberty};
 pub use library::{CellDefOp, LibraryOp, YieldOp};
 pub use registers::map_registers;
+pub use sdc::{ClockPeriod, Timing, write_sdc};
 pub use tie::TieOp;
 pub use verilog::write_verilog;
 

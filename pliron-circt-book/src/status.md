@@ -18,6 +18,7 @@ current plan.
 | Cells for constants, and buffers | work: all five reference designs are fully mapped |
 | The Verilog netlist | works: all five reference designs pass Verilator's lint |
 | Gate G3, proof of the netlist against the source | works, for all five reference designs |
+| Timing constraints for place and route | work: OpenSTA reads those of all five reference designs |
 | Place and route, gate G4, GDSII | planned |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |

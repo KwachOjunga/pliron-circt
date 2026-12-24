@@ -41,15 +41,14 @@ mod common;
 use std::collections::{BTreeSet, HashMap};
 
 use common::equations::{Ours, build, copy, names, obligations, read_source, value};
-use common::mapping::{CORNER, all, library, map_all};
+use common::mapping::{all, mapped};
 use common::tools::{Tools, liberty_files};
-use common::{SMALL, config, lower, sources};
+use common::{SMALL, config, sources};
 use pliron::{builtin::op_interfaces::SymbolOpInterface, context::Context};
 use pliron_circt::{
-    netlist::{Abc, CellOp, write_verilog},
+    netlist::{CellOp, write_verilog},
     synth::{Aig, AigLit, AigOutput, Latch},
 };
-use v_parser::driver::compile_sources;
 
 /// A netlist as text, and its flops in the order of our registers.
 struct Netlist {
@@ -58,29 +57,16 @@ struct Netlist {
 }
 
 fn write_netlist(tools: &Tools, design: &str) -> Netlist {
-    let abc = Abc {
-        program: tools.abc.clone().into(),
-        liberty: liberty_files().expect("the library").join(CORNER),
-    };
     let mut ctx = Context::new();
     pliron_circt::register_all(&mut ctx);
-    let library = library(&mut ctx, &abc);
-    let srcs = sources(design);
-    let refs: Vec<(&str, &str)> = srcs.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
-    let res = compile_sources(&mut ctx, &refs, &config(design));
-    assert!(!res.has_errors, "{design}: {}", res.render_diagnostics());
-    lower(&mut ctx, &res.modules, SMALL);
-    let [module] = res.modules.as_slice() else {
-        panic!("{design}: expected one flat module");
-    };
-    map_all(&mut ctx, module, &library, &abc);
-    let text = write_verilog(&ctx, &[*module], &[], &[library]).expect("a netlist");
+    let (module, library) = mapped(&mut ctx, tools, design);
+    let text = write_verilog(&ctx, &[module], &[], &[library]).expect("a netlist");
     let cells = library.cells(&ctx).into_iter();
     let flops: BTreeSet<String> = cells
         .filter(|c| c.flop(&ctx).is_some())
         .map(|c| c.get_symbol_name(&ctx).to_string())
         .collect();
-    let instances = all::<CellOp>(&ctx, module).into_iter();
+    let instances = all::<CellOp>(&ctx, &module).into_iter();
     let instances =
         instances.filter(|c| flops.contains(c.cell(&ctx).expect("a cell").cell.as_ref()));
     Netlist {

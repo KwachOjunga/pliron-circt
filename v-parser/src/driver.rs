@@ -343,6 +343,14 @@ pub fn parse_design_config(text: &str) -> Result<DesignConfig, String> {
         match (k, s) {
             ("top", Some(s)) => c.top = Some(s.to_string()),
             ("clock", Some(s)) => c.clock = Some(s.to_string()),
+            ("clock_period_ns", _) => {
+                c.clock_period_ps = Some(picoseconds(v).ok_or_else(|| {
+                    format!(
+                        "line {}: clock_period_ns must be a number above 0 with at most three decimals",
+                        n + 1
+                    )
+                })?)
+            }
             ("reset", Some(s)) => c.reset = Some(s.to_string()),
             ("reset_kind", Some(s)) => {
                 c.reset_async = Some(match s {
@@ -372,4 +380,47 @@ pub fn parse_design_config(text: &str) -> Result<DesignConfig, String> {
         }
     }
     Ok(c)
+}
+
+/// A decimal number of nanoseconds in picoseconds, exactly.
+fn picoseconds(ns: &str) -> Option<u64> {
+    let (whole, part) = ns.split_once('.').unwrap_or((ns, "0"));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(whole) || !digits(part) || part.len() > 3 {
+        return None;
+    }
+    let part: u64 = format!("{part:0<3}").parse().ok()?;
+    let ps = whole.parse::<u64>().ok()?.checked_mul(1000)?;
+    ps.checked_add(part).filter(|ps| *ps > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_period_is_read_exactly() {
+        let period = |text: &str| {
+            parse_design_config(&format!("clock_period_ns = {text}")).map(|c| c.clock_period_ps)
+        };
+        assert_eq!(period("10.0"), Ok(Some(10_000)));
+        assert_eq!(period("1.1 # fast"), Ok(Some(1_100)));
+        assert_eq!(period("0.005"), Ok(Some(5)));
+        assert_eq!(period("20"), Ok(Some(20_000)));
+        for wrong in [
+            "0",
+            "0.0",
+            "-1",
+            "1.0005",
+            "1e3",
+            "\"10\"",
+            ".5",
+            "5.",
+            "",
+            "99999999999999999999",
+        ] {
+            assert!(period(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(parse_design_config("").unwrap().clock_period_ps, None);
+    }
 }

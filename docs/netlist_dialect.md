@@ -12,6 +12,7 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
 | Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
+| Timing constraints (SDC) | implemented (`write_sdc`), see [Timing constraints](#timing-constraints) |
 | Expansion to `synth` | implemented (`expand_cells`), see [Expansion](#expansion) |
 | `placement`, the `model` of a macro | not implemented: nothing produces or reads them yet |
 
@@ -554,8 +555,44 @@ name with a space, a control character or a character outside of ASCII could end
 identifier early, so it is an error.
 
 **Preserved:** each instance with its name and cell, and which net is on which pin.
-**Dropped:** source locations, `dont_touch`, and whether a net is a clock or a reset. Constraints
-have to carry the last two.
+**Dropped:** source locations, `dont_touch`, and whether a net is a clock or a reset. The
+[constraints](#timing-constraints) carry the last two.
+
+## Timing constraints
+
+`write_sdc(ctx, module, libraries, timing)` writes the constraints of the top module in the
+SDC format, next to its Verilog netlist. The netlist knows which ports are clocks and
+which pins are asynchronous. `Timing` adds what it cannot know: the period of each clock, and
+the part of it that the logic outside needs. For R4:
+
+```tcl
+# Timing constraints of uart.
+set_units -time ns
+create_clock -name {clk} -period 10.000 [get_ports {clk}]
+set_input_delay 2.000 -clock {clk} [all_inputs -no_clocks]
+set_output_delay 2.000 -clock {clk} [all_outputs]
+set_false_path -from [get_ports {rst_n}]
+```
+
+- **Clocks:** one for each input port of type `!seq.clock`, with the name of the port. A
+  period that is missing, or given for something else, is an error.
+- **I/O delays:** relative to each clock. Which clock a port belongs to is not worked out, so with
+  several clocks each port has to meet all of them.
+- **Several clocks** count as synchronous to each other. That is the safe assumption, and may
+  ask for more than is needed.
+- **Asynchronous resets:** an input that only reaches asynchronous pins, directly or through logic, gets
+  a false path. One that is also data stays timed, as a false path would hide real paths. The
+  text then has a comment that says so.
+- **Periods** are whole picoseconds, so no rounding of decimals gets into the text.
+- **Names:** a clock or reset port must have a plain name. `*`, `[` or `}` would mean
+  something else in Tcl, so such a name is an error.
+
+**The end of an asynchronous reset is not checked.** The false path also removes the recovery and
+removal checks. If the reset ends close to a clock edge, some flops can leave it a cycle
+before others. The design outside has to release it in step with the clock.
+
+**Not written:** the strength of what drives the inputs, the load at the outputs, clock
+uncertainty and latency. They belong to a target, and come with place and route.
 
 ## Expansion
 
