@@ -113,8 +113,8 @@ at least 25 mV. Which voltage must the cell have kept?
 
 From 1.1 V down to 0.775 V, that is 20,000 electrons, or 30% of the charge. **If 20,000
 electrons get into the cell, the 1 becomes a 0.** That is all the reserve there is.
-Write it down. We will spend it twice: slowly in the chapter on
-refresh, and quickly in the one on RowHammer.
+Write it down. We will spend it twice: slowly in the [chapter on
+refresh](dram-refresh.md), and quickly in the one on [RowHammer](rowhammer.md).
 
 ## Building a bucket in no space
 

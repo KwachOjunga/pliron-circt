@@ -127,8 +127,8 @@ Four of these five nanoseconds come from the rare misses. That is why the slowes
 deserves our attention most. The gap has been called the **memory wall**
 [[Wul95]](bibliography.md#wul95).
 
-The next chapters take the two kinds of cell in turn: SRAM, which fills the
-caches, and DRAM, which fills the main memory.
+The next chapters take the two kinds of cell in turn: [SRAM](sram.md), which fills the
+caches, and [DRAM](dram-cell.md), which fills the main memory.
 
 ## Check yourself
 

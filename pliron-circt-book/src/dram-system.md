@@ -41,7 +41,7 @@ A DRAM chip understands very little:
 | **ACTIVATE** bank, row | open a row | word line on; share, amplify, restore |
 | **READ** or **WRITE** bank, column | move 8 steps of data | from or to the amplifiers |
 | **PRECHARGE** bank | close the row | word line off; lines back to one half |
-| **REFRESH** | keep the bits alive | several rows are opened and closed |
+| **REFRESH** | [keep the bits alive](dram-refresh.md) | several rows are opened and closed |
 
 READ does not touch the cells at all. The data already wait in the amplifiers. WRITE
 turns some amplifiers over, and they push the new value into the open cells.

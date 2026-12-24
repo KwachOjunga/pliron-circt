@@ -74,7 +74,7 @@ keeps much of its content for a while, long enough to read secret keys from it
   This is a **soft error**: the bit is wrong, but the cell is healthy.
 - **Broken cells**, wires and pins, from the start or with age.
 - **Transfer errors** on the fast wires of the channel.
-- **The neighbours.** That deserves a chapter of its own.
+- **The neighbours.** That deserves [a chapter of its own](rowhammer.md).
 
 ## Repairing: error-correcting codes
 
