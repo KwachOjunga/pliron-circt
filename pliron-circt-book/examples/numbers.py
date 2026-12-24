@@ -162,6 +162,39 @@ def logic():
     print("  all hold")
 
 
+def in_memory():
+    """Runs the algorithms of the chapter on logic in memory."""
+    print("Logic in memory, checked for every input")
+    nor = lambda *v: int(not any(v))
+    maj = lambda a, b, c: int(a + b + c >= 2)
+    for a, b, c in product((0, 1), repeat=3):
+        n1 = nor(a, b)  # MAGIC: a full adder in nine NORs
+        n4 = nor(nor(a, n1), nor(b, n1))
+        n5 = nor(n4, c)
+        assert nor(nor(n4, n5), nor(c, n5)) == a ^ b ^ c and nor(n1, n5) == int(a + b + c > 1)
+    for p_, q_, r in product((0, 1), repeat=3):  # PLiM: R := maj(P, not Q, R)
+        rm3 = lambda p, q, r: maj(p, 1 - q, r)
+        assert rm3(p_, 1, r) == (p_ & r) and rm3(p_, 0, r) == (p_ | r) and rm3(0, 1, r) == 0
+        assert rm3(1, q_, 0) == 1 - q_
+    n = 4
+    for x, y in product(range(2**n), repeat=2):  # SRAM: bit-serial addition
+        carry = total = 0
+        for i in range(n):
+            a, b = x >> i & 1, y >> i & 1
+            both, neither = a & b, nor(a, b)  # what the two bit lines show
+            half = nor(both, neither)
+            total |= (half ^ carry) << i
+            carry = both | (half & carry)
+        assert total + (carry << n) == x + y
+    print("  all hold")
+    show("32-bit addition by NOR, steps", 32 * 9)
+    show("... at 10 ns each", 32 * 9 * 10 / 1000, "us")
+    show("... per addition with a million rows at once", 32 * 9 * 10e-9 / 1e6 * 1e12, "ps")
+    show("column of 128 cells of 2 bits: largest sum", 128 * 3)
+    show("... bits that the converter needs", log(128 * 3 + 1) / log(2))
+    show("converter energy, 2 pJ, per 8 x 8 bit multiplication", 2 * 8 * 4 / 128, "pJ")
+
+
 if __name__ == "__main__":
-    for part in (electricity, bands, junctions, merit, gan, beyond, machines, logic):
+    for part in (electricity, bands, junctions, merit, gan, beyond, machines, logic, in_memory):
         part()

@@ -71,6 +71,7 @@
 - [GPUs: one instruction, many numbers](gpu.md)
 - [Accelerators: no instructions at all](accelerators.md)
 - [How a bit is kept](memory.md)
+- [Logic in memory](logic-in-memory.md)
 
 # Reference
 
