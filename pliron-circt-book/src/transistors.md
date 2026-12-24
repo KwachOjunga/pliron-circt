@@ -107,7 +107,7 @@ property of the material in it. It has large consequences:
 - An off current that is 100,000 times smaller than the on current needs 5 × 60 = 300 mV of
   gate voltage, just for being off.
 - So the threshold cannot be lowered much, so the supply cannot either, and the V² in
-  the energy is stuck. Supplies went from 5 V to about 1 V by 2000. Since then they
+  the energy is stuck. Supplies went from 5 V to about 1 V by the early 2000s. Since then they
   have crept to about 0.7 V.
 - Lowering the threshold by 0.1 V makes the leakage about 50 times larger. Libraries therefore
   offer the same cell with several thresholds, and synthesis chooses fast leaky cells only on

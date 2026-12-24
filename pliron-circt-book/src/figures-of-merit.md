@@ -77,7 +77,7 @@ material [[Joh65]](bibliography.md#joh65):
 V × f  =  critical field × saturation velocity / (2 π)
 ```
 
-For silicon this is about 0.5 × 10¹² volts per second, and for gallium nitride about 25 times more. This is why
+For silicon this is about 0.5 × 10¹² volts per second, and for gallium nitride about 27 times more. This is why
 the power amplifiers of radar and of mobile base stations are made from it. If the voltage is small anyway, as in the receiver of a phone or a radio
 telescope, mobility decides, and gallium arsenide and indium phosphide win.
 
