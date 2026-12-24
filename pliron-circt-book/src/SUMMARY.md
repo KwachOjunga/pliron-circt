@@ -63,6 +63,10 @@
 - [The other substrate: packages and stacks](packaging.md)
 - [Choosing a substrate](choosing.md)
 
+# Part VIII: Synthesis for every kind of machine
+
+- [What does better mean?](cost.md)
+
 # Reference
 
 - [hw types and operations](reference/hw.md)
