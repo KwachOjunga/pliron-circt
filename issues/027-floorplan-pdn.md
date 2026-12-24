@@ -11,11 +11,11 @@ Make the corpus routable.
 
 ## Scope
 
-- [ ] Utilization of 40–50 %, IO placement, PDN configuration.
+- [x] Utilization of 40–50 %, IO placement, PDN configuration.
 
 ## Acceptance criteria
 
-- [ ] R1–R4 route with zero DRC violations reported by the router.
+- [x] R1–R4 route with zero DRC violations reported by the router.
 
 ## What this unlocks
 
