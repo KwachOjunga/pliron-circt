@@ -38,7 +38,7 @@
 
 mod common;
 
-use common::mapping::Mapper;
+use common::mapping::{Mapper, sized};
 use common::proof::{Proof, Verdict};
 use common::tools::Tools;
 
@@ -62,10 +62,15 @@ fn gate(design: &str) {
     assert_eq!(proof.prove(text), Verdict::Equal, "{design}");
 }
 
-/// The same with the cells that `map_for_area` and `map_for_delay` choose. That the proof finds a wrong
+/// The same with the cells that `map_for_area` and `map_for_delay` choose, and for
+/// those after `size_cells`. That the proof finds a wrong
 /// cell does not depend on who chose it.
 fn gate_own(design: &str) {
-    for (test, mapper) in [("g3-own", Mapper::Own), ("g3-delay", Mapper::OwnDelay)] {
+    for (test, mapper) in [
+        ("g3-own", Mapper::Own),
+        ("g3-delay", Mapper::OwnDelay),
+        ("g3-sized", sized(design)),
+    ] {
         let Some(tools) = Tools::find(test, design) else {
             return;
         };
