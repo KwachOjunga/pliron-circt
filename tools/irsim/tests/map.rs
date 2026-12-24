@@ -339,6 +339,7 @@ fn an_inverted_reset_and_constants() {
         reset_active_low: Some(false),
         top: Some("mixed".into()),
         clock: Some("clk".into()),
+        clock_period_ps: None,
     };
     check_module("mixed", |ctx| {
         let res = compile_sources(ctx, &[("mixed.sv", source)], &config);
