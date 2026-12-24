@@ -10,6 +10,7 @@ pub(crate) mod cell;
 pub(crate) mod check;
 pub(crate) mod cones;
 pub(crate) mod constants;
+pub(crate) mod construct;
 pub(crate) mod expand;
 pub(crate) mod fanout;
 pub(crate) mod gate_set;
