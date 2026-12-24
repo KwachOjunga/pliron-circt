@@ -52,16 +52,16 @@ fn check(design: &str) {
     let (module, library) = mapped(&mut ctx, &tools, design);
     let sdc = constraints(&ctx, &module, &library, design);
     let proof = Proof::new(&tools, design);
-    let settings = common::designs().join(format!("../flow/designs/sky130hd/{design}/config.mk"));
+    let settings = common::designs().join("../flow/designs/sky130hd");
     let write = |file: &str, text: &str| {
         std::fs::write(tools.dir.join(file), text).expect("write the file");
     };
     write(&format!("{top}.v"), &proof.text);
     write(&format!("{top}.sdc"), &sdc);
-    write(
-        "config.mk",
-        &std::fs::read_to_string(settings).expect("config.mk"),
-    );
+    for file in [&format!("{design}/config.mk"), "common.mk"] {
+        let text = std::fs::read_to_string(settings.join(file)).expect("the settings");
+        write(file.rsplit('/').next().expect("a name"), &text);
+    }
 
     let command =
         r#"make -C "$FLOW_HOME" DESIGN_CONFIG="$PWD/config.mk" WORK_HOME="$PWD/work" 2>&1"#;
