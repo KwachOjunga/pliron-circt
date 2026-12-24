@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `netlist::Timer` is a static timing analysis of a mapped module, with the slews and loads that
+    each cell has. `netlist::size_cells` chooses drive strengths with it, and adds buffers where a
+    limit of the library needs them.
   - `netlist::map_for_delay` maps logic to cells for the least delay, or for a target, and saves
     area where there is time left. `GateDelays` has the delays of a library for one slew and load.
   - `netlist::map_for_area` maps logic to cells for the least area, without ABC. It needs less
