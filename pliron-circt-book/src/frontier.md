@@ -61,7 +61,8 @@ of physics" cheaper to solve in the compiler?
 
 **A dialect for logic in memory.** What are the right operations, if a value has a place
 and a read may destroy it? How does one express the same algorithm for SRAM, DRAM and
-RRAM, and lower it late?
+RRAM, and lower it late? [A sketch for DRAM](pim-pliron.md#2-a-dialect-for-programs) is
+a start.
 
 **Proofs beyond Boolean logic.** What does "equal" mean for an analog array, or for a
 circuit whose gates fail once in 10⁹ times? One would like to prove a bound: *the result
