@@ -76,10 +76,22 @@ graph (AIGER) ──► mapper ──► cells (BLIF) ──► ABC, a new proce
       └───────────────────────────────────────────────┴──► proof that both are equal
 ```
 
-- **The mappers so far** are two ways to use ABC, both after `dch`: `map`, for delay first, and `amap`, for
-  area only. A mapper of our own is added to `MAPPERS`, and is measured in the same way.
-- **Exceptions:** `amap` stops at 4,094 levels, so it cannot do `div`, `sqrt` and `hyp`. `hyp` is also the largest
-  circuit: `map` runs without `dch`, and the result is **not** proved, as each takes more than 15 minutes.
+- **The mappers:** `map` is ABC for delay first, and `amap` for area only, both after `dch`, which looks for other ways
+  to build the logic. `amap-same` is `amap` without `dch`. `own` is [our mapper](netlist_dialect.md#the-cover).
+- **The area of `own`**, as the geometric mean of the ratios (below 1 is better):
+
+  | Suite | to `amap-same` | to `amap` | to `map` |
+  |---|--:|--:|--:|
+  | ISCAS'85 | 0.87 | 1.08 | 0.70 |
+  | EPFL | 0.94 | 1.06 | 0.90 |
+  | R1–R5 | 0.84 | 1.30 | 1.22 |
+
+  So it chooses cells better than `amap` does for the same graph, but the structure of the graph matters more. The
+  worst is R4, with 1.81 times the area of `amap`.
+- **The runtime of `own`** depends on the build. For a fair number, optimise the package:
+  `cargo test --config profile.dev.package.pliron-circt.opt-level=2 -p irsim --test qor`.
+- **Exceptions:** `amap` and `amap-same` stop at 4,094 levels, so they cannot do `div`, `sqrt` and `hyp`. `hyp` is also the largest
+  circuit: `map` runs without `dch`, and no result is proved, as each takes more than 15 minutes.
 - **The delay** is that of the slowest path in ABC's `stime`: tables of the typical corner with the loads of the
   pins, but without wires. No cell is made stronger for its load, so it is only good for comparing mappers.
 - **Expected values:** `tools/irsim/tests/qor.csv` has the cells, area and delay. ABC is pinned, so they only change

@@ -558,6 +558,8 @@ c ────────────┘                        {y}        itse
 - **The caller ranks**, because what is best depends on the mapper: arrival time, or area. `rank` is called for a
   node after its operands, so it can use what was decided for them. `deepest_first` needs no library.
 - **With a limit, a good cut can be missed**, also one that a dropped cut of an operand would have led to.
+- **For cells, `CutLimits::redundant` keeps the cuts that step 2 drops.** One more leaf can make the cell smaller, if
+  that leaf is there anyway. See [The cover](netlist_dialect.md#the-cover).
 - **The function may not depend on every leaf**, as the graph can contain redundant logic. Use
   `TruthTable::without_unused` before looking for a cell.
 - **A register is a border:** its output is an input of the graph, and its next value a root.

@@ -9,6 +9,7 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Checks of a module: partially and fully mapped | implemented (`check_netlist`, `is_fully_mapped`) |
 | Reading the cells of a Liberty file | implemented (`read_liberty`), see [Reading Liberty](#reading-liberty) |
 | Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
+| Mapping combinational logic without ABC, for the least area | implemented (`map_for_area`), see [The cover](#the-cover) |
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
 | Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
@@ -452,6 +453,36 @@ function of a cut ──► TruthTable ──► table of functions ──┘   
   that is constant or too wide. `dont_use` is read when the set is made.
 - `GateSet::matches` gives **one** connection for each gate. A symmetrical function has others that compute the
   same, and that may be faster, as the pins of a cell have different delays.
+
+## The cover
+
+`map_for_area(ctx, module, library, gates, effort)` does the same as [`map_with_abc`](#mapping-with-abc), for the least
+area and without another program. `Cover::new` chooses the cells for a graph, and `construct::build`, which both
+mappers share, puts them into the module.
+
+A cover is a set of cells such that every output of the graph has a driver, and every input of a cell too. A node can
+be there as it is, inverted, or both: these are two nets, and an inverter is a cell like any other.
+
+1. **Sites.** For each node, the [cuts](synth_dialect.md#cuts) whose function a cell can compute. In contrast to
+   `GateSet::matches`, each way to invert the inputs is a pattern of its own. For example an XOR can have two inverted
+   inputs, and which one is cheaper depends on what is there already.
+2. **Area flow.** From the inputs to the outputs, take the cell with the lowest area, plus a part of the area of what it
+   reads: a net with three readers counts for a third with each. The number of readers is a guess at first, and then
+   comes from the last cover. The cuts are ranked by this cost too.
+3. **Exact area.** For each node, take its cell out and put in the one that adds the least to the rest of the cover. So
+   the area can only get smaller.
+
+- **Cuts that contain another one are kept** (`CutLimits::redundant`). The inverse of `a ^ b`, from `a`, `b` and
+  `!(a & b)`, is an `o21ai`, which is smaller than an XNOR, and the NAND may be there already. On the multiplier `c6288` this saves 11 %.
+- **Preserved and discarded:** the same as with ABC. A constant costs nothing in the choice.
+- **An error** if the library has no inverter, or no cell for the AND of two inputs. The module is then not changed.
+
+**Limits:**
+- **Only the area counts**, not delay, load or drive strength.
+- **The structure of the graph is taken as it is.** ABC looks for others with `dch`. Without that, ABC needs more
+  area than this mapper; with it, less. [Mapping benchmarks](testing.md#mapping-benchmarks) has the numbers. So the flow
+  still uses ABC. `synth.choice` is to close this gap.
+- **One cell has one output here:** half and full adders are only used for one of theirs.
 
 ## Mapping with ABC
 

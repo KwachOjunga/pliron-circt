@@ -9,6 +9,9 @@
 
 ## Added
 
+  - `netlist::map_for_area` maps logic to cells for the least area, without ABC. It needs less
+    area than `amap` for the same graph, but more than ABC with `dch`, so the flow still uses
+    ABC. `CutLimits` has the new field `redundant`.
   - `GateSet::match_cut` finds the cells that can take the place of the logic in a cut, and
     how to connect them.
   - `synth::CutSets`: the best cuts of each node of a graph, of up to 6 leaves, with their

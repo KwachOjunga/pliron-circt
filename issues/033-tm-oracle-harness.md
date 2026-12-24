@@ -15,7 +15,7 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Acceptance criteria
 
-- [ ] The CI table reports area, delay and runtime for every benchmark.
+- [x] The CI table reports area, delay and runtime for every benchmark.
 
 ## What this unlocks
 
