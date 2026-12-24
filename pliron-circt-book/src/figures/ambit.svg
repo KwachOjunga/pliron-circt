@@ -1,0 +1,24 @@
+<svg viewBox="0 0 640 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The rows of a DRAM subarray that can compute: about a thousand data rows, two constant rows, and six compute rows next to the sense amplifiers" font-family="sans-serif" font-size="14" fill="currentColor" stroke="none">
+  <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="190" y="20" width="270" height="110"/>
+    <rect x="190" y="140" width="270" height="44"/>
+    <rect x="190" y="194" width="270" height="64"/>
+    <rect x="190" y="276" width="270" height="34" rx="4"/>
+    <path d="M190 162H460M190 226H460" stroke-width="0.7"/>
+    <path d="M222 20V276M254 20V276M286 20V276M318 20V276M350 20V276M382 20V276M414 20V276M446 20V276" stroke-width="0.6" stroke-dasharray="3 3" opacity="0.6"/>
+  </g>
+  <text x="175" y="70" text-anchor="end">data rows</text>
+  <text x="175" y="89" text-anchor="end" font-size="12">about 1000 of them</text>
+  <text x="175" y="156" text-anchor="end">C0: all 0</text>
+  <text x="175" y="178" text-anchor="end">C1: all 1</text>
+  <text x="175" y="215" text-anchor="end">T0, T1, T2, T3</text>
+  <text x="175" y="247" text-anchor="end">DCC0, DCC1</text>
+  <text x="175" y="298" text-anchor="end">sense amplifiers</text>
+  <text x="475" y="70">operands and results,</text>
+  <text x="475" y="89">one bit in each column</text>
+  <text x="475" y="167">never written</text>
+  <text x="475" y="210">compute rows: three</text>
+  <text x="475" y="229">open at once, and all</text>
+  <text x="475" y="248">three are overwritten</text>
+  <text x="475" y="298">decide 0 or 1</text>
+</svg>

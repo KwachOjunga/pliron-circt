@@ -126,7 +126,9 @@ get the old value or the new one?
   it.
 
 A compiler that guesses here is a compiler that breaks designs. pliron-circt
-makes you say it. See [the seq dialect](seq.md).
+makes you say it. See [the seq dialect](seq.md). How a memory works inside, and
+why the question arises, is the subject of [a part of its
+own](memory-arrays.md).
 
 ## Check yourself
 
