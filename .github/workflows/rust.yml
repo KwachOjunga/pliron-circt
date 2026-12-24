@@ -149,9 +149,16 @@ jobs:
   # message, and OpenROAD must take them to a layout that still equals the source.
   # See tools/irsim/tests/sdc.rs and layout.rs.
   layout:
-    name: Timing constraints and layout
+    name: Timing constraints and layout (${{ matrix.designs }})
     runs-on: ubuntu-latest
     needs: tools
+    # R5 has ten times the cells of the others, and is an ignored test.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { designs: R1-R4, args: "" }
+        - { designs: R5, args: "--ignored" }
     permissions:
       contents: read
       packages: read
@@ -175,12 +182,13 @@ jobs:
     - name: The physical-design image
       run: make flow-pull || make flow-build
     - name: Timing constraints of R1–R5
+      if: matrix.designs == 'R1-R4'
       run: cargo test -p irsim --test sdc -- --nocapture
       env:
         REQUIRE_TOOLS: "1"
         REQUIRE_FLOW: "1"
-    - name: Layout of R1–R4
-      run: cargo test -p irsim --test layout -- --nocapture
+    - name: Layout of ${{ matrix.designs }}
+      run: cargo test -p irsim --test layout -- --nocapture ${{ matrix.args }}
       env:
         REQUIRE_TOOLS: "1"
         REQUIRE_FLOW: "1"
@@ -188,7 +196,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: layouts
+        name: layouts-${{ matrix.designs }}
         if-no-files-found: ignore
         path: |
           target/tmp/layout-*/orfs.log

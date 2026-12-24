@@ -11,11 +11,11 @@ Setup and hold must be met after CTS and routing.
 
 ## Scope
 
-- [ ] Enable ORFS repair steps; tune the clock period per design.
+- [x] Enable ORFS repair steps; tune the clock period per design.
 
 ## Acceptance criteria
 
-- [ ] WNS ≥ 0 and hold slack ≥ 0 at every corner for R1–R4; R5 at a relaxed period.
+- [x] WNS ≥ 0 and hold slack ≥ 0 at every corner for R1–R4; R5 at a relaxed period.
 
 ## What this unlocks
 

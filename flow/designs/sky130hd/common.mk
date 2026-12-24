@@ -9,6 +9,14 @@ export SYNTH_NETLIST_FILES = $(HERE)$(DESIGN_NAME).v
 export VERILOG_FILES       = $(SYNTH_NETLIST_FILES)
 export SDC_FILE            = $(HERE)$(DESIGN_NAME).sdc
 
+# Place and route has to meet the timing at each of these corners at once. The first
+# one also gives the power.
+LIB := $(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd
+export CORNERS           = typical slow fast
+export TYPICAL_LIB_FILES = $(LIB)__tt_025C_1v80.lib
+export SLOW_LIB_FILES    = $(LIB)__ss_100C_1v60.lib
+export FAST_LIB_FILES    = $(LIB)__ff_n40C_1v95.lib
+
 # A square whose cells fill 45% of the rows, before the buffers and the clock tree. A
 # design with a DIE_AREA of its own does not use this.
 ifndef DIE_AREA
