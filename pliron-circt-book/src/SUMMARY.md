@@ -70,6 +70,7 @@
 - [FPGAs: hardware you can rewrite](fpga.md)
 - [GPUs: one instruction, many numbers](gpu.md)
 - [Accelerators: no instructions at all](accelerators.md)
+- [A grid of bits](memory-arrays.md)
 - [How a bit is kept](memory.md)
 - [Logic in memory](logic-in-memory.md)
   - [Computing with DRAM: the work of SAFARI](processing-in-dram.md)
