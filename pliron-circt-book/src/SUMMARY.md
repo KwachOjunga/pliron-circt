@@ -41,6 +41,7 @@
 
 - [Charge, voltage and current](electronics.md)
 - [Why some solids conduct](solids.md)
+- [Crystals, and how to grow them](crystals.md)
 
 # Reference
 
