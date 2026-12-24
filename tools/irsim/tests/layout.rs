@@ -28,6 +28,7 @@ use common::config;
 use common::flow::Flow;
 use common::gate_sim::{GateSim, source_trace};
 use common::mapping::{Mapper, constraints, mapped};
+use common::package::Package;
 use common::proof::{Proof, Verdict};
 use common::signoff::{MOST, Signoff, instances};
 use common::tools::Tools;
@@ -203,6 +204,7 @@ fn check(design: &str) {
     let Some(tools) = Tools::find("layout", design) else {
         return;
     };
+    let package = Package::begin(&tools, design);
     let top = config(design).top.expect("top in config.toml");
     let work = tools.dir.join("work");
     if work.exists() {
@@ -283,9 +285,12 @@ fn check(design: &str) {
             "{design}: {net} drops by {drop} V"
         );
     }
+    let mut timing = String::new();
     for corner in CORNERS {
         let [setup, hold] = slack(&flow, &tools, &top, corner);
-        println!("{design} at {corner}: slack {setup:.2} ns for setup, {hold:.2} ns for hold");
+        let line = format!("{corner}: slack {setup:.2} ns for setup, {hold:.2} ns for hold");
+        println!("{design} at {line}");
+        timing += &format!("{line}\n");
         assert!(setup >= 0.0 && hold >= 0.0, "{design} at {corner}");
     }
     if design != "R5" {
@@ -299,6 +304,42 @@ fn check(design: &str) {
         100.0 * of("design__instance__utilization"),
         gds.len()
     );
+    if let Some(package) = package {
+        let last = results.join("6_final");
+        package.gds(&last.with_extension("gds"), &format!("{top}.gds"));
+        package.write(&format!("{top}.v"), &proof.text);
+        package.write(&format!("{top}.sdc"), &sdc);
+        let file = |kind: &str| format!("{top}.layout.{kind}");
+        package.copy(&last.with_extension("v"), &file("v"));
+        package.copy(&last.with_extension("def"), &file("def"));
+        package.undated(&last.with_extension("spef"), &file("spef"), "*DATE ");
+        package.proof("layout");
+        assert_eq!(proof.prove(&proof.text), Verdict::Equal, "{design}");
+        package.proof("netlist");
+
+        package.write("reports/timing.txt", timing);
+        package.copy(&logs.join("6_report.json"), "reports/metrics.json");
+        let signoff = tools.dir.join("signoff");
+        for report in [
+            "drc.lyrdb",
+            "drc.log",
+            "extract.log",
+            "density.log",
+            "lvs.out",
+        ] {
+            package.copy(&signoff.join(report), &format!("reports/{report}"));
+        }
+        if design != "R5" {
+            for corner in [CORNERS[0], CORNERS[2]] {
+                let sdf = tools.dir.join(format!("gate-{corner}.sdf"));
+                package.undated(&sdf, &file(&format!("{corner}.sdf")), "(DATE ");
+                let period = config(design).clock_period_ps.expect("a period") as f64 / 1000.0;
+                let log = tools.dir.join(format!("replay-{corner}-{period:.3}.log"));
+                package.copy(&log, &format!("reports/simulation-{corner}.log"));
+            }
+        }
+        package.end();
+    }
 }
 
 #[test]

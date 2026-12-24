@@ -8,6 +8,7 @@ pub mod equations;
 pub mod flow;
 pub mod gate_sim;
 pub mod mapping;
+pub mod package;
 pub mod proof;
 pub mod signoff;
 pub mod tools;

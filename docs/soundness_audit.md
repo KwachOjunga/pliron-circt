@@ -459,27 +459,29 @@ with `#[cfg(test)]`.
 
 ## Regression tests
 
-The `#[ignore]` ratchet is in place. `cargo test -- --ignored` lists 27 failing
+The `#[ignore]` ratchet is in place. `cargo test -- --ignored` lists 14 failing
 tests, at least one per open finding with a runtime symptom, and plain
-`cargo test` stays green.
+`cargo test` stays green. All 14 are about the lowering to `sv` and its printer,
+which the flow to GDSII does not use. State of 2026-12-24.
 
 | Finding | Test | State |
 |---|---|---|
 | C1 | `comb::eval_tests::fold_dispatches_comb_ops`; `comb::canonicalization::tests::{commutative_ops_move_constants_to_the_right, add_of_zero_is_its_other_operand, sub_of_a_constant_becomes_add_of_its_negation, block_driver_simplifies_and_keeps_ir_valid}`; `hw_tests::cycles::self_loop_is_rejected` (the name-based classification it guarded no longer exists) | passing |
 | M12 | `comb::canonicalization::tests::single_operand_bitwise_ops_do_not_panic`, plus the swap check in `commutative_ops_move_constants_to_the_right` | passing |
 | C2, C3, C4, C5, C6, C9 | `tests/soundness_tests.rs` (C4 also `lowered_memory_read_output_is_declared`) | ignored, failing |
-| C7 | `comb::eval_tests::bit_structure_ops_match_reference`, `fold_concat_on_real_ir` | ignored, failing |
-| C8 | `comb::eval_tests::shifts_match_reference_for_amounts_beyond_a_machine_word` | ignored, failing |
+| C7 | `comb::eval_tests::bit_structure_ops_match_reference`, `fold_concat_on_real_ir` | passing |
+| C8 | `comb::eval_tests::shifts_match_reference_for_amounts_beyond_a_machine_word` | passing |
 | C10 | `memory_write_ports_share_one_process` | ignored, failing |
 | C11 | `declared_width_matches_assigned_value`, `assign_cannot_drive_an_input_port` | ignored, failing |
-| H1 | `tests/verifier_totality.rs` (23 ops in `KNOWN_PANICKING_OPS`) | passing (ratchet) |
-| H2, H3, H5, H7, M3 | `tests/soundness_tests.rs` | ignored, failing |
+| H1 | `tests/verifier_totality.rs` (`KNOWN_PANICKING_OPS` is empty) | passing |
+| H2, H3, H5, M3 | `tests/soundness_tests.rs` | passing |
+| H7 | `lowering_is_idempotent` | ignored, failing |
 | H6 | `hw_tests::cycles::*`: loop through `hw.wire`, `sv` expression loop, register-broken loop, async vs sync reset value, 100,000-op chain and cycle | passing |
-| H8 | `data_cannot_become_a_clock_or_reset` (all six routes in one test) | ignored, failing |
-| H9 | `wide_attributes_are_not_truncated`; `comb::canonicalization::tests::replicate_count_is_not_truncated` | ignored, failing |
+| H8 | `data_cannot_become_a_clock_or_reset` (all six routes in one test) | passing |
+| H9 | `wide_attributes_are_not_truncated`; `comb::canonicalization::tests::replicate_count_is_not_truncated` | passing |
 | H10 | `printer_output_is_linear_in_ir_size` | ignored, failing |
-| H11 | `failed_lowering_leaves_the_module_unchanged` | ignored, failing |
-| H12 | `memory_handles_cannot_be_muxed` | ignored, failing |
+| H11 | `failed_lowering_leaves_the_module_unchanged` | passing |
+| H12 | `memory_handles_cannot_be_muxed` | passing |
 | M13 | `non_integer_declarations_are_valid_sv` | ignored, failing |
 | H4, M11, M17 | none | H4 needs a stack-overflow harness (a subprocess). M11 and M17 are build failures, which belong in a CI feature matrix. |
 

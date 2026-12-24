@@ -1,0 +1,9 @@
+<svg viewBox="0 0 560 300" role="img" aria-label="A three by three systolic array" font-family="sans-serif" font-size="13">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="150" y="60" width="60" height="44" rx="5"/><rect x="260" y="60" width="60" height="44" rx="5"/><rect x="370" y="60" width="60" height="44" rx="5"/>
+<rect x="150" y="135" width="60" height="44" rx="5"/><rect x="260" y="135" width="60" height="44" rx="5"/><rect x="370" y="135" width="60" height="44" rx="5"/>
+<rect x="150" y="210" width="60" height="44" rx="5"/><rect x="260" y="210" width="60" height="44" rx="5"/><rect x="370" y="210" width="60" height="44" rx="5"/>
+<path d="M100 82h48m-6-4l6 4l-6 4M210 82h48m-6-4l6 4l-6 4M320 82h48m-6-4l6 4l-6 4M100 157h48m-6-4l6 4l-6 4M210 157h48m-6-4l6 4l-6 4M320 157h48m-6-4l6 4l-6 4M100 232h48m-6-4l6 4l-6 4M210 232h48m-6-4l6 4l-6 4M320 232h48m-6-4l6 4l-6 4"/>
+<path d="M180 104v29m-4-6l4 6l4-6M290 104v29m-4-6l4 6l4-6M400 104v29m-4-6l4 6l4-6M180 179v29m-4-6l4 6l4-6M290 179v29m-4-6l4 6l4-6M400 179v29m-4-6l4 6l4-6M180 254v26m-4-6l4 6l4-6M290 254v26m-4-6l4 6l4-6M400 254v26m-4-6l4 6l4-6" stroke-dasharray="4 2"/></g>
+<g fill="currentColor" text-anchor="middle"><text x="180" y="87">w₁₁</text><text x="290" y="87">w₁₂</text><text x="400" y="87">w₁₃</text><text x="180" y="162">w₂₁</text><text x="290" y="162">w₂₂</text><text x="400" y="162">w₂₃</text><text x="180" y="237">w₃₁</text><text x="290" y="237">w₃₂</text><text x="400" y="237">w₃₃</text>
+<text x="80" y="87">x₁</text><text x="65" y="162">x₂</text><text x="50" y="237">x₃</text><text x="290" y="28">each cell: sum out = sum in + w × x</text><text x="290" y="297">sums leave here</text><text x="495" y="162" font-size="12">x moves right,</text><text x="495" y="178" font-size="12">sums move down</text></g></svg>

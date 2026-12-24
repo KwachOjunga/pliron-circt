@@ -79,7 +79,23 @@ make tools
 REQUIRE_TOOLS=1 cargo test -p irsim --test g2
 ```
 
-## 6. Build this book
+## 6. Make a chip layout
+
+This takes the counter R1 from Verilog to a GDSII file, through every gate. It needs
+Verilator, and docker or podman, and downloads several GB the first time:
+
+```bash
+make -C designs/R1 gds
+```
+
+The layout, the netlists, the reports and the proofs are then in `out/R1`. You can open
+`counter.gds` in KLayout. This checks the proofs again:
+
+```bash
+make -C designs/R1 check-gds
+```
+
+## 7. Build this book
 
 ```bash
 pliron-circt-book/build.sh

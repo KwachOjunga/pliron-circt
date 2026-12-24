@@ -116,7 +116,8 @@ In the usual technology, CMOS, a NAND gate takes four transistors and an AND
 gate takes six, because it is a NAND followed by an inverter. This is why the
 cells you will see at the end of the counter's journey are mostly NANDs, NORs
 and stranger inverting gates: they are the cheap ones. Weste and Harris
-[[WH]](bibliography.md#wh) explain how the transistors do it.
+[[WH]](bibliography.md#wh) explain how the transistors do it, and so does
+[a later chapter](transistors.md#cmos-a-gate-from-two-switches) of this book.
 
 ## Check yourself
 

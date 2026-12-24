@@ -1,0 +1,19 @@
+<svg viewBox="0 0 640 310" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Voltage of a DRAM cell between two refreshes. At rest it stays above the limit for 64 milliseconds. Hammered, it falls below the limit after 6 milliseconds in a chip of 2014, and after 0.4 milliseconds in one of 2020" font-family="sans-serif" font-size="14" fill="currentColor" stroke="none">
+  <path d="M80 30V240H560" fill="none" stroke="currentColor" stroke-width="1.2"/>
+  <path d="M80 158.2H541" stroke="currentColor" stroke-width="1" stroke-dasharray="6 4"/>
+  <path d="M540.8 30V240" stroke="currentColor" stroke-width="0.7" stroke-dasharray="3 3"/>
+  <path d="M80.0 40.0L540.8 81.4" fill="none" stroke="currentColor" stroke-width="1.8" />
+  <path d="M80.0 40.0L157.5 240.0" fill="none" stroke="currentColor" stroke-width="1.8" />
+  <path d="M80.0 40.0L85.4 240.0" fill="none" stroke="currentColor" stroke-width="1.8" />
+  <text x="72" y="45" text-anchor="end">1.1 V</text>
+  <text x="72" y="163" text-anchor="end">0.78 V</text>
+  <text x="72" y="244" text-anchor="end">0.55 V</text>
+  <text x="330" y="58" >a leaky cell, left in peace</text>
+  <text x="300" y="150" font-size="12">below this line a 1 is read as a 0</text>
+  <text x="170" y="215" >hammered, chip of 2014: 6 ms</text>
+  <text x="110" y="24" >hammered, chip of 2020: 0.4 ms</text>
+  <path d="M106 20L84 60" stroke="currentColor" stroke-width="0.8"/>
+  <text x="80" y="262" text-anchor="middle" font-size="12">refresh</text>
+  <text x="541" y="262" text-anchor="middle" font-size="12">next refresh, 64 ms</text>
+  <text x="315" y="290" text-anchor="middle" font-size="12">time</text>
+</svg>

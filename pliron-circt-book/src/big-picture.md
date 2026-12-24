@@ -60,7 +60,8 @@ question, and each has information that the next one does not:
 - At the level of tiny functions, "this is an addition" is gone, but two
   unrelated parts that compute the same thing can now be recognized as equal,
   and shared.
-- At the level of cells, area and delay are real numbers.
+- At the level of cells, area and delay are real numbers. They come from the
+  physics of the material, which [Part VI](electronics.md) explains.
 
 Going down a level is called **lowering**. Lowering throws information away,
 so the order matters: do everything that needs a piece of information

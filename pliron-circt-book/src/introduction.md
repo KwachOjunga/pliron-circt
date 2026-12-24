@@ -33,6 +33,19 @@ them again.
 Later, the [processor chapter](processor.md) applies everything to a piece of
 a RISC-V processor.
 
+The second half of the book widens the view. A netlist is made of *something*,
+and it is made for *some machine*. Both change what a good result is.
+
+| Part | Question | Starts at |
+|---|---|---|
+| VI: From electrons to switches | Why does a transistor work, from first principles? | [Charge, voltage and current](electronics.md) |
+| VII: What to build it from | Why silicon, and why gallium nitride, silicon carbide, superconductors, light, ...? | [Silicon](silicon.md) |
+| VIII: Synthesis for every kind of machine | What changes for processors, FPGAs, GPUs and accelerators? | [What does "better" mean?](cost.md) |
+| IX: Memory, and logic in memory | How does a memory work, why does it forget, how can reading do harm, and how can it compute? | [A grid of bits](memory-arrays.md) |
+
+These parts describe the field, not pliron-circt, which has one target today: cells
+of silicon. Where the compiler could take part, a box or a sentence says so.
+
 ## How to read it
 
 - **New to hardware:** read from the start. Part I needs no background.
@@ -40,6 +53,14 @@ a RISC-V processor.
   [Compilers, IR and pliron](compilers.md). Then read Part II.
 - **You know compilers:** start with [Memory, clocks and
   resets](sequential.md), which is where hardware differs most from software.
+- **You want to know about materials:** start with [Charge, voltage and
+  current](electronics.md). Parts VI and VII need nothing from the parts before,
+  apart from [gates](bits-and-gates.md).
+- **You design accelerators:** read [Synthesis](synth.md), then Part VIII.
+- **You want to understand memory, RowHammer, or computing in memory:** start
+  with [A grid of bits](memory-arrays.md). Part IX needs only
+  [gates](bits-and-gates.md), [registers](sequential.md) and [Charge, voltage
+  and current](electronics.md).
 - **You want to run things:** go to [Run it yourself](hands-on.md).
 
 Most chapters end with questions. Try them before you open the answers.
