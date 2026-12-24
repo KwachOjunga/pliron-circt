@@ -62,14 +62,16 @@ fn gate(design: &str) {
     assert_eq!(proof.prove(text), Verdict::Equal, "{design}");
 }
 
-/// The same with the cells that `map_for_area` chooses. That the proof finds a wrong
+/// The same with the cells that `map_for_area` and `map_for_delay` choose. That the proof finds a wrong
 /// cell does not depend on who chose it.
 fn gate_own(design: &str) {
-    let Some(tools) = Tools::find("g3-own", design) else {
-        return;
-    };
-    let proof = Proof::new(&tools, design, Mapper::Own);
-    assert_eq!(proof.prove(&proof.text), Verdict::Equal, "{design}");
+    for (test, mapper) in [("g3-own", Mapper::Own), ("g3-delay", Mapper::OwnDelay)] {
+        let Some(tools) = Tools::find(test, design) else {
+            return;
+        };
+        let proof = Proof::new(&tools, design, mapper);
+        assert_eq!(proof.prove(&proof.text), Verdict::Equal, "{design}");
+    }
 }
 
 type Change = fn(&str) -> String;
