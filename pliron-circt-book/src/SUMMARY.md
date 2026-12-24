@@ -67,6 +67,7 @@
 
 - [What does better mean?](cost.md)
 - [General-purpose processors](cpu.md)
+- [FPGAs: hardware you can rewrite](fpga.md)
 
 # Reference
 
