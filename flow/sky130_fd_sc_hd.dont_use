@@ -1,11 +1,18 @@
 # Cells of sky130_fd_sc_hd that a mapper must not choose, one on each line.
 #
 # The Liberty files do not say so themselves. This is the setup of the flow: the
-# same groups as DONT_USE_CELLS of OpenROAD-flow-scripts for sky130hd.
+# groups of DONT_USE_CELLS of OpenROAD-flow-scripts for sky130hd, and one of ours.
 #
 # - probe*: for probing a chip. They have metal shapes on all layers.
 # - lpflow*: for designs with more than one power domain. Some of them have a
 #   function, so a mapper would take them for ordinary gates.
+# - a2111oi_0, buf_16, clkdlybuf4s15_1, clkdlybuf4s18_1: their own GDSII breaks a design
+#   rule (licon.8a) in Magic, so a layout with one of them cannot pass gate G4. They
+#   are the only ones of the 437 cells. flow/designs/sky130hd/common.mk has them too.
+sky130_fd_sc_hd__a2111oi_0
+sky130_fd_sc_hd__buf_16
+sky130_fd_sc_hd__clkdlybuf4s15_1
+sky130_fd_sc_hd__clkdlybuf4s18_1
 sky130_fd_sc_hd__lpflow_bleeder_1
 sky130_fd_sc_hd__lpflow_clkbufkapwr_1
 sky130_fd_sc_hd__lpflow_clkbufkapwr_16

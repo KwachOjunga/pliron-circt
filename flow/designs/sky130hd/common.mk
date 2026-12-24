@@ -17,6 +17,10 @@ export TYPICAL_LIB_FILES = $(LIB)__tt_025C_1v80.lib
 export SLOW_LIB_FILES    = $(LIB)__ss_100C_1v60.lib
 export FAST_LIB_FILES    = $(LIB)__ff_n40C_1v95.lib
 
+# Cells with a DRC error of their own. See flow/sky130_fd_sc_hd.dont_use.
+export DONT_USE_CELLS += sky130_fd_sc_hd__a2111oi_0 sky130_fd_sc_hd__buf_16 \
+    sky130_fd_sc_hd__clkdlybuf4s15_1 sky130_fd_sc_hd__clkdlybuf4s18_1
+
 # A square whose cells fill 45% of the rows, before the buffers and the clock tree. A
 # design with a DIE_AREA of its own does not use this.
 ifndef DIE_AREA
