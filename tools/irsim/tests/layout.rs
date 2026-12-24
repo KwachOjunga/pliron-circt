@@ -7,6 +7,8 @@
 //! - no step may report an error, and the final report must have its timing;
 //! - the router must report no violation, of the design rules or of an antenna;
 //! - the power grid must reach the cells, and lose less than 5% of the voltage;
+//! - at the slow, the typical and the fast corner, each path must meet setup and hold,
+//!   and no pin may have a slope or a load above its limit;
 //! - the netlist at the end, with the buffers and the clock tree that ORFS added, must
 //!   be equal to the source, by the proof of gate G3. A wrong cell in it must be found.
 //!
@@ -36,6 +38,53 @@ fn metric(file: &Path, name: &str) -> f64 {
     let line = line.unwrap_or_else(|| panic!("{} has no {name}:\n{text}", file.display()));
     let value = line.trim().trim_end_matches(',');
     value.parse().expect("a number")
+}
+
+/// The corners of the library: slow, typical and fast.
+const CORNERS: [&str; 3] = ["ss_100C_1v60", "tt_025C_1v80", "ff_n40C_1v95"];
+
+/// The worst slack for setup and for hold, in ns, of the layout at `corner`.
+///
+/// This is not the report of ORFS: OpenSTA starts anew from the cells and the wires of the
+/// layout, the library of the PDK, and the constraints that we wrote. The cells come from
+/// the database, because `6_final.v` leaves out the antenna diodes, which are a load.
+fn slack(flow: &Flow, tools: &Tools, top: &str, corner: &str) -> [f64; 2] {
+    let base = format!("work/results/sky130hd/{top}/base/6_final");
+    let script = format!(
+        r#"set hd $::env(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd
+read_liberty $hd/lib/sky130_fd_sc_hd__{corner}.lib
+read_db {base}.odb
+puts "== part"
+read_sdc {top}.sdc
+set_propagated_clock [all_clocks]
+read_spef {base}.spef
+check_setup -verbose
+report_check_types -violators -max_slew -max_capacitance
+puts "== part"
+puts "[worst_slack -max] [worst_slack -min]"
+set_clock_uncertainty 100 [all_clocks]
+puts "[worst_slack -max] [worst_slack -min]"
+puts "== part"
+"#
+    );
+    let file = format!("sta-{corner}.tcl");
+    std::fs::write(tools.dir.join(&file), script).expect("write the script");
+    let text = flow.run(&tools.dir, &format!("openroad -no_splash -exit {file}"));
+    let parts: Vec<&str> = text.split("== part\n").map(str::trim).collect();
+    let [_, messages, slacks, _] = parts.as_slice() else {
+        panic!("OpenSTA stopped early:\n{text}");
+    };
+    assert_eq!(*messages, "", "{top} at {corner}");
+    let slacks: Vec<f64> = slacks
+        .split_whitespace()
+        .map(|s| s.parse().expect("a slack"))
+        .collect();
+    let [setup, hold, late, early] = slacks[..] else {
+        panic!("not four numbers: {slacks:?}");
+    };
+    // No path can meet a clock that is wrong by 100 ns.
+    assert!(late < 0.0 && early < 0.0, "{top} at {corner}: {slacks:?}");
+    [setup, hold]
 }
 
 fn check(design: &str) {
@@ -111,21 +160,23 @@ fn check(design: &str) {
     for net in ["VDD", "VSS"] {
         // In volts, of 1.8 V. There is no such number for a net without a grid.
         let drop = of(&format!(
-            "design_powergrid__drop__worst__net:{net}__corner:default"
+            "design_powergrid__drop__worst__net:{net}__corner:typical"
         ));
         assert!(
             (0.0..0.09).contains(&drop),
             "{design}: {net} drops by {drop} V"
         );
     }
+    for corner in CORNERS {
+        let [setup, hold] = slack(&flow, &tools, &top, corner);
+        println!("{design} at {corner}: slack {setup:.2} ns for setup, {hold:.2} ns for hold");
+        assert!(setup >= 0.0 && hold >= 0.0, "{design} at {corner}");
+    }
     println!(
-        "{design}: {} cells on {} um2, {:.0}% full, slack {:.2} ns for setup and {:.2} ns for hold, \
-         {} bytes of GDSII",
+        "{design}: {} cells on {} um2, {:.0}% full, {} bytes of GDSII",
         of("design__instance__count__stdcell"),
         of("design__die__area"),
         100.0 * of("design__instance__utilization"),
-        of("timing__setup__ws"),
-        of("timing__hold__ws"),
         gds.len()
     );
 }
