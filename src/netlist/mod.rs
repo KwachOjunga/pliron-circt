@@ -41,7 +41,10 @@ pub use check::{NetlistForm, check_netlist, is_fully_mapped};
 pub use constants::map_ties;
 pub use expand::expand_cells;
 pub use fanout::buffer_fanout;
-pub use liberty::{BlackBox, Liberty, LibertyError, read_liberty};
+pub use liberty::{
+    ArcKind, ArcTables, BlackBox, CellTiming, Delay, Edge, Liberty, LibertyError, LibraryTiming,
+    PinTiming, Sense, Table, TimingArc, read_liberty, read_timing,
+};
 pub use library::{CellDefOp, LibraryOp, YieldOp};
 pub use registers::map_registers;
 pub use sdc::{ClockPeriod, Timing, write_sdc};
