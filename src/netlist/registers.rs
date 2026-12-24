@@ -334,7 +334,8 @@ impl Mapper<'_> {
             };
             let instance = match &name {
                 Some(name) => format!("{name}_reg{suffix}"),
-                None => format!("reg{suffix}"),
+                // Not "reg": OpenROAD writes a keyword without the escape that it needs.
+                None => format!("flop{suffix}"),
             };
             let instance = self.names.named(&instance);
             let cell = CellOp::new(self.ctx, self.library, &flop.def, &instance, nets)?;

@@ -9,7 +9,7 @@
 
 ## Added
 
-  - R1 goes from Verilog to a GDSII file, with OpenROAD for place and route. The netlist
+  - R1–R4 go from Verilog to a GDSII file, with OpenROAD for place and route. The netlist
     after routing is proved equal to the source.
   - `netlist::write_sdc` writes timing constraints: a clock for each clock port, I/O
     delays, and a false path for each asynchronous reset.

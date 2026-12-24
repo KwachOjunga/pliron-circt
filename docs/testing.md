@@ -12,7 +12,7 @@ What checks exist, what each one catches, and how to run it locally.
 | **Gate G2** | An import or a lowering that changes the function: ABC proves the strict AIG of R1–R5 equal to the source as Yosys reads it, for every state and input | `REQUIRE_TOOLS=1 cargo test -p irsim --test g2` (after `make tools`) | When touching `v-parser` or `synth`; in CI |
 | **Gate G3** | A mapping, or a written netlist, that changes the function: the Verilog netlist of R1–R5, which Yosys reads with the cell models of sky130, is proved equal to the source, for every state and input. The other half is Mapping, below | `REQUIRE_TOOLS=1 cargo test -p irsim --test g3` (after `make tools`) | When touching `src/netlist/` or `flow/sky130_primitives.v`; in CI |
 | Timing constraints | A constraint that OpenSTA ignores: it must read those of R1–R5 without any message, and find no register without a clock and no path without a constraint | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test sdc` (after `make tools` and `make flow-pull`) | When touching `src/netlist/`; in CI |
-| Layout | A netlist or constraints that place and route cannot use, or a change of the function on the way: OpenROAD takes R1 to a GDSII file without an error or a routing violation, and the netlist at the end is proved equal to the source | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test layout` (after `make tools` and `make flow-pull`) | When touching `src/netlist/` or `flow/`; in CI |
+| Layout | A netlist or constraints that place and route cannot use, or a change of the function on the way: OpenROAD takes each of R1–R4 to a GDSII file without an error or a routing violation, and the netlist at the end is proved equal to the source | `REQUIRE_TOOLS=1 REQUIRE_FLOW=1 cargo test -p irsim --test layout` (after `make tools` and `make flow-pull`) | When touching `src/netlist/` or `flow/`; in CI |
 | Verification tools | A missing, changed or broken external tool | `make tools`, then `make verify-tools` | When changing `flow/`; in CI |
 | Physical-design image | A missing or broken tool for place and route or signoff | `make flow-pull`, then `make flow-doctor` | When changing `flow/`; in CI |
 | AIGER files | A file that ABC or Yosys reads differently: R1–R5 are exported, optimized by ABC, imported again and proved equivalent | `REQUIRE_TOOLS=1 cargo test -p irsim --test aiger` (after `make tools`) | When touching `synth`; in CI |
@@ -86,16 +86,23 @@ make flow-doctor
 ### From a netlist to a layout
 
 `tools/irsim/tests/layout.rs` gives OpenROAD-flow-scripts (ORFS) our netlist and
-constraints. The settings of each design are in `flow/designs/sky130hd/<design>/config.mk`.
+constraints. The settings are in `flow/designs/sky130hd`: `common.mk` for what the designs share,
+and `<design>/config.mk` for the rest.
 
 - **Our netlist, not that of Yosys.** `SYNTH_NETLIST_FILES` makes the synthesis step of ORFS
   only copy the file. The test compares the copy byte for byte.
-- **The result** is in `target/tmp/layout-R1/work`: `results/sky130hd/counter/base/6_final.gds`, with
+- **The result** is in `target/tmp/layout-<design>/work`, for R1 `results/sky130hd/counter/base/6_final.gds`, with
   logs and reports next to `results`. CI keeps them as the artifact `layouts`.
 - **Always from nothing.** ORFS takes the log of a step that failed as a sign that the step is
   done, so a second run can end well with the report missing. The test deletes `work` first.
+- **The size** of R2–R4 comes from their cells, which fill 45% of the rows before the buffers and
+  the clock tree are added.
 - **The size of R1** is set by the power grid. Its 40 cells need a core of 20 um, but the straps of
   the platform are 27 um apart, and the core has to hold some of each net.
+- **The power grid** is that of the platform. The test needs a voltage drop for both nets, of less
+  than 5%. OpenROAD computes it with its own estimate of the switching.
+- **The pins** go where the wires are shortest. A chip that has to fit a package needs a fixed order.
+- **R5** has no settings yet.
 - **Without the image,** `FLOW_RUN` can name a program that runs its arguments with the same tools
   and variables.
 

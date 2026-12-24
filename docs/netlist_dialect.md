@@ -483,6 +483,8 @@ strict AIG ─► lower_sync_resets ─► lower_to_strict_aig ─► map_with_a
 **Preserved:** the clock and the reset of each bit, its reset value, the location, and
 the order of the registers. **Names:** bit `k` of register `count` is the instance
 `count_reg_k` and the net `count_k`, or `count_reg` and `count` if it is the only bit.
+A register without a name gives `flop_k` or `flop`, and not `reg`: the Verilog writer would
+escape that keyword, but OpenROAD writes it back without the escape.
 **Discarded:** that these bits were one word.
 **On an error** the module stays as it was, for example if the library has no flop with
 a `preset` pin.

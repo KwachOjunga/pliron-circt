@@ -19,13 +19,13 @@ current plan.
 | The Verilog netlist | works: all five reference designs pass Verilator's lint |
 | Gate G3, proof of the netlist against the source | works, for all five reference designs |
 | Timing constraints for place and route | work: OpenSTA reads those of all five reference designs |
-| Place and route to a GDSII file | works for R1, the smallest reference design |
+| Place and route to a GDSII file | works for four of the five reference designs |
 | Gate G4, the checks of the final layout | planned |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |
 
 In short: **from Verilog to a netlist of real cells works, and the result is proved
-equal to the source. The smallest design even gets a layout, but that is not
+equal to the source. Four of the five reference designs also get a layout, but that is not
 checked for manufacturing yet.**
 
 ## Known limits

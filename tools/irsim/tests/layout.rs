@@ -6,6 +6,7 @@
 //! - what ORFS started from must be our netlist, byte for byte;
 //! - no step may report an error, and the final report must have its timing;
 //! - the router must report no violation, of the design rules or of an antenna;
+//! - the power grid must reach the cells, and lose less than 5% of the voltage;
 //! - the netlist at the end, with the buffers and the clock tree that ORFS added, must
 //!   be equal to the source, by the proof of gate G3. A wrong cell in it must be found.
 //!
@@ -52,16 +53,16 @@ fn check(design: &str) {
     let (module, library) = mapped(&mut ctx, &tools, design);
     let sdc = constraints(&ctx, &module, &library, design);
     let proof = Proof::new(&tools, design);
-    let settings = common::designs().join(format!("../flow/designs/sky130hd/{design}/config.mk"));
+    let settings = common::designs().join("../flow/designs/sky130hd");
     let write = |file: &str, text: &str| {
         std::fs::write(tools.dir.join(file), text).expect("write the file");
     };
     write(&format!("{top}.v"), &proof.text);
     write(&format!("{top}.sdc"), &sdc);
-    write(
-        "config.mk",
-        &std::fs::read_to_string(settings).expect("config.mk"),
-    );
+    for file in [&format!("{design}/config.mk"), "common.mk"] {
+        let text = std::fs::read_to_string(settings.join(file)).expect("the settings");
+        write(file.rsplit('/').next().expect("a name"), &text);
+    }
 
     let command =
         r#"make -C "$FLOW_HOME" DESIGN_CONFIG="$PWD/config.mk" WORK_HOME="$PWD/work" 2>&1"#;
@@ -107,11 +108,22 @@ fn check(design: &str) {
 
     let end = logs.join("6_report.json");
     let of = |name: &str| metric(&end, &format!("finish__{name}"));
+    for net in ["VDD", "VSS"] {
+        // In volts, of 1.8 V. There is no such number for a net without a grid.
+        let drop = of(&format!(
+            "design_powergrid__drop__worst__net:{net}__corner:default"
+        ));
+        assert!(
+            (0.0..0.09).contains(&drop),
+            "{design}: {net} drops by {drop} V"
+        );
+    }
     println!(
-        "{design}: {} cells on {} um2, slack {:.2} ns for setup and {:.2} ns for hold, \
+        "{design}: {} cells on {} um2, {:.0}% full, slack {:.2} ns for setup and {:.2} ns for hold, \
          {} bytes of GDSII",
         of("design__instance__count__stdcell"),
         of("design__die__area"),
+        100.0 * of("design__instance__utilization"),
         of("timing__setup__ws"),
         of("timing__hold__ws"),
         gds.len()
@@ -121,4 +133,19 @@ fn check(design: &str) {
 #[test]
 fn layout_r1() {
     check("R1");
+}
+
+#[test]
+fn layout_r2() {
+    check("R2");
+}
+
+#[test]
+fn layout_r3() {
+    check("R3");
+}
+
+#[test]
+fn layout_r4() {
+    check("R4");
 }

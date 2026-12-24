@@ -325,6 +325,19 @@ fn instance_names_stay_unique() {
 }
 
 #[test]
+fn a_register_without_a_name_does_not_get_a_keyword() {
+    let mut d = Design::new(&plain(), &[1]);
+    let (clock, input, i1) = (d.arg(0), d.arg(2), d.arg(2).get_type(&d.ctx));
+    let reg = CompRegOp::new(&mut d.ctx, clock, input, i1);
+    d.append(&reg);
+    let q = reg.result(&d.ctx);
+    d.finish(&[q]);
+    d.map();
+    let names: Vec<String> = d.cells().into_iter().map(|(_, name)| name).collect();
+    assert_eq!(names, ["flop"]);
+}
+
+#[test]
 fn what_cannot_be_mapped_is_an_error() {
     let with = |cells: &str, polarity: &str, value: u128| {
         let mut d = Design::new(cells, &[1]);
