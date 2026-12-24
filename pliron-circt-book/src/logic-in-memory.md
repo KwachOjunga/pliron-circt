@@ -2,8 +2,7 @@
 
 A memory row holds thousands of bits, side by side, and can bring out all of them at
 once. What if we could compute on whole rows, *without taking them out*? This chapter
-shows that three common kinds of memory can do so. Each has its own natural gate. For
-each we build a full adder, and so arrive at a new kind of synthesis, in which the
+shows that three common kinds of memory can do so. Each has its own natural gate. For each we look at addition, and so arrive at a new kind of synthesis, in which the
 result is not a netlist but a **program**.
 
 ## SRAM: two rows at once
