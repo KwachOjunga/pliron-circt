@@ -65,9 +65,10 @@
 
 # Part VIII: Synthesis for every kind of machine
 
-- [What does better mean?](cost.md)
+- [What does "better" mean?](cost.md)
 - [General-purpose processors](cpu.md)
 - [FPGAs: hardware you can rewrite](fpga.md)
+- [GPUs: one instruction, many numbers](gpu.md)
 
 # Reference
 
