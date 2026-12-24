@@ -2,8 +2,9 @@
 
 A memory row holds thousands of bits, side by side, and can bring out all of them at
 once. What if we could compute on whole rows, *without taking them out*? This chapter
-shows that three common kinds of memory can do so. Each has its own natural gate. For each we look at addition, and so arrive at a new kind of synthesis, in which the
-result is not a netlist but a **program**.
+shows that three common kinds of memory can do so. Each has its own natural gate. For
+each we look at addition, and so arrive at a new kind of synthesis, in which the result
+is not a netlist but a **program**.
 
 ## SRAM: two rows at once
 
@@ -62,8 +63,9 @@ less energy than on a conventional system, as nothing travels.
 
 Mind the catch. *The three rows are destroyed*, as each now holds the result. So the
 operands must first be copied into spare rows. A copy also takes a double activation. An
-AND thus needs four such steps. **In this technology, copying costs more than logic**,
-and synthesis has to minimize copies.
+AND thus needs [four such steps](processing-in-dram.md#step-2-compute-with-three-rows).
+**In this technology, copying costs more than logic**, and synthesis has to minimize
+copies.
 
 ## Resistive memories: gates by current
 
@@ -173,19 +175,19 @@ production as early as
 2027](https://www.trendforce.com/news/2026/08/26/news-samsungs-4nm-gaia-could-mark-first-pim-commercialization-in-ai-pcs-mass-production-as-early-as-2027/).
 Computing with the cells themselves is still research.
 
-## Where a compiler like pliron-circt could go
+## Three chapters on DRAM
 
-The first half of the road exists already. A design that has been [lowered to a strict
-AIG](synth.md#the-strict-aig) is exactly the input such a tool needs. What would come
-next is a *dialect for memory programs*, with operations such as "NOR these columns into
-that one". In contrast to `synth.and_inv`, its operations would have an order, a place,
-and an effect. An operation that destroys its operands must say so, or a compiler that
-merges equal values will break the program. Rules like these are what an IR is for.
+DRAM deserves a closer look. It is the memory that every computer has most of, its
+natural gate is the majority that synthesis already understands, and a group of
+researchers has worked for over ten years to make it compute. Three more chapters
+follow:
 
-The proof carries over. Run the program symbolically, step by step, and you get a
-formula for each cell. Then ask [as before](equivalence.md): is it equal to the source?
-
-> **Not built yet.** None of this is in pliron-circt.
+1. [Computing with DRAM](processing-in-dram.md): the methods of the SAFARI group, from
+   copying one row to compiling whole programs.
+2. [From papers to real chips](pim-in-practice.md): logic beside the memory, experiments
+   on DRAM from the shop, and what stands in the way.
+3. [What pliron-circt can do for it](pim-pliron.md): how far this compiler takes us
+   today, with an experiment, and what its roadmap adds.
 
 ## Check yourself
 
