@@ -1,6 +1,8 @@
 //! Tests of matching on small graphs. `tools/irsim/tests/matching.rs` matches the cuts
 //! of real circuits.
 
+#![allow(clippy::arithmetic_side_effects)]
+
 use super::*;
 use crate::{
     synth::{Aig, AigLit, AigView, Cut, CutLimits, CutSets},
