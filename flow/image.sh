@@ -36,7 +36,14 @@ case "${1:-}" in
     doctor) "$engine" run --rm "$image" /opt/pliron-circt/doctor.sh ;;
     shell) "$engine" run --rm -it --volume "$FLOW_DIR/..:/work" --workdir /work "$image" bash ;;
     # The command sees the current directory, and nothing else of this machine.
-    run) "$engine" run --rm --volume "$PWD:$PWD" --workdir "$PWD" "$image" "${@:2}" ;;
+    run)
+        user=()
+        # With docker, root in the container is root here. With podman it is not.
+        if [ "$(basename "$engine")" = docker ]; then
+            user=(--user "$(id -u):$(id -g)" --env HOME=/tmp)
+        fi
+        "$engine" run --rm "${user[@]}" --volume "$PWD:$PWD" --workdir "$PWD" "$image" "${@:2}"
+        ;;
     *)
         echo "usage: $0 <name|exists|build|pull|push|doctor|shell|run <command...>>" >&2
         exit 2

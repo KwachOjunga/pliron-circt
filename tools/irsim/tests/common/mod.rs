@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod equations;
+pub mod flow;
 pub mod mapping;
 pub mod proof;
 pub mod tools;
