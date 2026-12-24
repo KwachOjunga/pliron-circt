@@ -34,7 +34,7 @@ a body. Hence the name.
 
 <figure>
 {{#include figures/systolic.svg}}
-<figcaption>A systolic array. The weights w stay in place. Each cell talks only to its neighbours.</figcaption>
+<figcaption>A systolic array. The weights w stay in place. Each cell talks only to its neighbours. The inputs of lower rows start later, so that each meets its sum.</figcaption>
 </figure>
 
 Count for an array of n × n: in each cycle there are n² multiplications, but only about

@@ -11,17 +11,21 @@ Rounded values for pure crystals at room temperature. Sources differ by 10 to 30
 more for the critical fields of new materials. [[Iof]](bibliography.md#iof) has measured
 data for most of them.
 
-| Material | Gap, eV | Kind | Electron mobility, cm²/Vs | Hole mobility | Critical field, MV/cm | Heat conduction, W/m·K |
+| Material | Gap, eV | Kind | Electrons, cm²/Vs | Holes, cm²/Vs | Field, MV/cm | Heat, W/m·K |
 |---|---:|---|---:|---:|---:|---:|
 | Germanium | 0.66 | indirect | 3900 | 1900 | 0.1 | 60 |
 | Silicon | 1.12 | indirect | 1400 | 450 | 0.3 | 150 |
 | Gallium arsenide | 1.42 | direct | 8500 | 400 | 0.4 | 50 |
 | Indium phosphide | 1.34 | direct | 5400 | 200 | 0.5 | 70 |
 | Silicon carbide, 4H | 3.26 | indirect | 950 | 120 | 2.5 | 400 |
-| Gallium nitride | 3.4 | direct | 1200; 2000 in a 2DEG | about 10 to 30 | 3.3 | 150 to 250 |
-| Gallium oxide | 4.8 | indirect | 200 | almost none | 8, estimated | 10 to 30 |
+| Gallium nitride | 3.4 | direct | 1200 | 10–30 | 3.3 | 150–250 |
+| Gallium oxide | 4.8 | indirect | 200 | none | 8 | 10–30 |
 | Diamond | 5.5 | indirect | 3800 | 3000 | 10 | 2200 |
-| Aluminium nitride | 6.1 | direct | 300 | very low | 12, estimated | 300 |
+| Aluminium nitride | 6.1 | direct | 300 | – | 12 | 300 |
+
+*Electrons* and *holes* are their mobilities, *field* is the critical field, and *heat* the
+heat conduction. In the electron gas of a transistor, gallium nitride reaches 2000. The
+fields of gallium oxide and aluminium nitride are estimates.
 
 Read down the column of the holes. It is the shortest summary of why logic is made of
 silicon.

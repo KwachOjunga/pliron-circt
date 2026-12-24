@@ -1,7 +1,7 @@
 <svg viewBox="0 0 620 270" role="img" aria-label="A crossbar that multiplies a vector by a matrix" font-family="sans-serif" font-size="13">
 <g fill="none" stroke="currentColor" stroke-width="1.5">
 <path d="M110 60H420M110 120H420M110 180H420M180 35V215M280 35V215M380 35V215"/>
-<path d="M176 219l4 6l4-6M276 219l4 6l4-6M376 219l4 6l4-6M180 215v10M280 215v10M380 215v10"/></g>
+<path d="M176 219l4 6l4-6M276 219l4 6l4-6M376 219l4 6l4-6M197 60v6M180 72h6M197 120v6M180 132h6M197 180v6M180 192h6M297 60v6M280 72h6M297 120v6M280 132h6M297 180v6M280 192h6M397 60v6M380 72h6M397 120v6M380 132h6M397 180v6M380 192h6M180 215v10M280 215v10M380 215v10"/></g>
 <g fill="currentColor" stroke="none"><rect x="186" y="66" width="22" height="12"/><rect x="286" y="66" width="22" height="12"/><rect x="386" y="66" width="22" height="12"/><rect x="186" y="126" width="22" height="12"/><rect x="286" y="126" width="22" height="12"/><rect x="386" y="126" width="22" height="12"/><rect x="186" y="186" width="22" height="12"/><rect x="286" y="186" width="22" height="12"/><rect x="386" y="186" width="22" height="12"/>
 <text x="75" y="65">V₁</text><text x="75" y="125">V₂</text><text x="75" y="185">V₃</text>
 <g font-size="12"><text x="213" y="78">G₁₁</text><text x="313" y="78">G₁₂</text><text x="413" y="78">G₁₃</text><text x="213" y="138">G₂₁</text><text x="313" y="138">G₂₂</text><text x="413" y="138">G₂₃</text><text x="213" y="198">G₃₁</text><text x="313" y="198">G₃₂</text><text x="413" y="198">G₃₃</text></g>
