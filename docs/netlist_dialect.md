@@ -10,6 +10,7 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Reading the cells of a Liberty file | implemented (`read_liberty`), see [Reading Liberty](#reading-liberty) |
 | Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
 | Mapping combinational logic without ABC, for the least area | implemented (`map_for_area`), see [The cover](#the-cover) |
+| The same for the least delay | implemented (`map_for_delay`), see [Covering for delay](#covering-for-delay) |
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
 | Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
@@ -478,11 +479,39 @@ be there as it is, inverted, or both: these are two nets, and an inverter is a c
 - **An error** if the library has no inverter, or no cell for the AND of two inputs. The module is then not changed.
 
 **Limits:**
-- **Only the area counts**, not delay, load or drive strength.
+- **Load and drive strength do not count**, and in `map_for_area` neither does delay.
 - **The structure of the graph is taken as it is.** ABC looks for others with `dch`. Without that, ABC needs more
   area than this mapper; with it, less. [Mapping benchmarks](testing.md#mapping-benchmarks) has the numbers. So the flow
   still uses ABC. `synth.choice` is to close this gap.
 - **One cell has one output here:** half and full adders are only used for one of theirs.
+
+### Covering for delay
+
+`map_for_delay` makes the fastest cover that it finds, or one that is fast enough for a target. Then it saves area
+where there is time left.
+
+```text
+register ──clock to output──► cells ──────────► setup──register
+   arrival times  ──────────────────►
+                  ◄──────────────────  required times
+                  slack = required − arrival: may be spent on a smaller cell
+```
+
+1. **Arrival.** From the inputs to the outputs, take the cell with which a node has its value first. Rising and
+   falling edges have times of their own, as a NOR is slow for one and fast for the other. Of the inputs of a cell that
+   can be exchanged, the latest net gets the fastest one. Half of the cuts that stay are the best for delay, and the
+   other half for area.
+2. **Required.** The slowest output sets the target, unless the caller gives a later one. From the outputs back, each
+   net gets the latest time that keeps it.
+3. **Less area.** The rounds of area flow and exact area follow, but only take a cell that is in time. So the delay
+   never grows.
+
+- **Delays** come from `GateDelays`: the tables of the Liberty file for one slew and one load. **They do not depend on
+  the real load**, as that is only known when all cells are chosen. `Cover::delay` is therefore good for comparing
+  covers, and OpenSTA has the last word on whether a design is fast enough.
+- **Registers** are borders: `DelayGoal::registers` has the delay from the clock to the output, and the setup time. A
+  port adds nothing, and an instance of another module is not counted.
+- **Not done here:** drive strengths and buffers. A net with many readers is slower than this mapper believes.
 
 ## Mapping with ABC
 

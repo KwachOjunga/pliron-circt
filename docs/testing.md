@@ -78,6 +78,8 @@ graph (AIGER) ──► mapper ──► cells (BLIF) ──► ABC, a new proce
 
 - **The mappers:** `map` is ABC for delay first, and `amap` for area only, both after `dch`, which looks for other ways
   to build the logic. `amap-same` is `amap` without `dch`. `own` is [our mapper](netlist_dialect.md#the-cover).
+  `own-delay` is the same mapper [for delay first](netlist_dialect.md#covering-for-delay), and `map-same` is `map`
+  without `dch`.
 - **The area of `own`**, as the geometric mean of the ratios (below 1 is better):
 
   | Suite | to `amap-same` | to `amap` | to `map` |
@@ -88,6 +90,17 @@ graph (AIGER) ──► mapper ──► cells (BLIF) ──► ABC, a new proce
 
   So it chooses cells better than `amap` does for the same graph, but the structure of the graph matters more. The
   worst is R4, with 1.81 times the area of `amap`.
+- **`own-delay`**, in the same way:
+
+  | Suite | area to `map-same` | delay to `map-same` | area to `map` | delay to `map` |
+  |---|--:|--:|--:|--:|
+  | ISCAS'85 | 0.88 | 0.99 | 0.89 | 1.13 |
+  | EPFL | 1.06 | 1.05 | 1.14 | 1.28 |
+  | R1–R5 | 0.93 | 1.07 | 1.28 | 1.11 |
+  | All | 0.99 | 1.03 | 1.07 | 1.21 |
+
+  The delay is measured with the loads, which this mapper does not know. It is the worst for the arithmetic circuits:
+  `log2`, `multiplier`, `sin` and R1 are 40 % slower than with `map-same`.
 - **The runtime of `own`** depends on the build. For a fair number, optimise the package:
   `cargo test --config profile.dev.package.pliron-circt.opt-level=2 -p irsim --test qor`.
 - **Exceptions:** `amap` and `amap-same` stop at 4,094 levels, so they cannot do `div`, `sqrt` and `hyp`. `hyp` is also the largest
