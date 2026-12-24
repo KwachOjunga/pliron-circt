@@ -9,6 +9,8 @@
 
 ## Added
 
+  - `synth::CutSets`: the best cuts of each node of a graph, of up to 6 leaves, with their
+    truth tables. The caller decides which are the best.
   - Mapping benchmarks: area, delay and runtime of ABC on the EPFL and ISCAS'85 circuits and
     the logic of R1–R5, as a table in each CI run. `make benchmarks` downloads the circuits.
   - `synth::AigView`: the levels and readers of each node of an `Aig`. `netlist::Cones`, the
