@@ -20,13 +20,13 @@ current plan.
 | Gate G3, proof of the netlist against the source | works, for all five reference designs |
 | Timing constraints for place and route | work: OpenSTA reads those of all five reference designs |
 | Place and route to a GDSII file | works for the five reference designs, and their timing is met in three corners |
-| Gate G4, the checks of the final layout | planned |
+| Gate G4, the checks of the final layout | works for the five reference designs |
 | A technology mapper of our own | planned |
 | Larger designs, several clocks, more of SystemVerilog | planned |
 
 In short: **from Verilog to a netlist of real cells works, and the result is proved
-equal to the source. The reference designs also get a layout that meets its timing,
-but that is not checked for manufacturing yet.**
+equal to the source. The reference designs also get a layout that meets its timing
+and passes the open checks for manufacturing. No chip has been made from them.**
 
 ## Known limits
 
