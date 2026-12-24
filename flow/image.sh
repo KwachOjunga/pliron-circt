@@ -1,5 +1,5 @@
 #!/bin/bash
-# image.sh <name|build|pull|push|doctor|shell>: the physical-design image.
+# image.sh <name|exists|build|pull|push|doctor|shell|run <command...>>: the physical-design image.
 #
 # Its tag is a checksum of the files that it is made from, so a checkout always
 # finds the image that belongs to it. Needs docker or podman; set
@@ -21,6 +21,7 @@ fi
 
 case "${1:-}" in
     name) echo "$image" ;;
+    exists) "$engine" image inspect "$image" > /dev/null 2>&1 ;;
     build)
         args=()
         for key in BASE_IMAGE ORFS_IMAGE MAGIC_COMMIT MAGIC_SHA256 NETGEN_COMMIT \
@@ -34,8 +35,10 @@ case "${1:-}" in
     pull | push) "$engine" "$1" "$image" ;;
     doctor) "$engine" run --rm "$image" /opt/pliron-circt/doctor.sh ;;
     shell) "$engine" run --rm -it --volume "$FLOW_DIR/..:/work" --workdir /work "$image" bash ;;
+    # The command sees the current directory, and nothing else of this machine.
+    run) "$engine" run --rm --volume "$PWD:$PWD" --workdir "$PWD" "$image" "${@:2}" ;;
     *)
-        echo "usage: $0 <name|build|pull|push|doctor|shell>" >&2
+        echo "usage: $0 <name|exists|build|pull|push|doctor|shell|run <command...>>" >&2
         exit 2
         ;;
 esac
