@@ -6,8 +6,8 @@ use pliron::{context::Context, linked_list::ContainsLinkedList, op::Op, operatio
 use pliron_circt::{
     hw::ModuleOp,
     netlist::{
-        Abc, ClockPeriod, LibraryOp, Timing, buffer_fanout, map_registers, map_ties, map_with_abc,
-        read_liberty, write_sdc,
+        Abc, ClockPeriod, CoverEffort, GateSet, LibraryOp, Timing, buffer_fanout, map_for_area,
+        map_registers, map_ties, map_with_abc, read_liberty, write_sdc,
     },
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
@@ -52,10 +52,31 @@ fn to_strict_aig(ctx: &mut Context, module: &ModuleOp) {
     lower_to_strict_aig(ctx, body).expect("strict AIG");
 }
 
+/// Who chooses the cells of the logic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mapper {
+    Abc,
+    /// `map_for_area`
+    Own,
+}
+
 /// Take a module in synth form to a fully mapped netlist.
-pub fn map_all(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp, abc: &Abc) -> Counts {
+pub fn map_all(
+    ctx: &mut Context,
+    module: &ModuleOp,
+    library: &LibraryOp,
+    abc: &Abc,
+    mapper: Mapper,
+) -> Counts {
     to_strict_aig(ctx, module);
-    let logic = map_with_abc(ctx, module, library, abc).expect("map the logic");
+    let logic = match mapper {
+        Mapper::Abc => map_with_abc(ctx, module, library, abc),
+        Mapper::Own => {
+            let gates = GateSet::new(ctx, library);
+            map_for_area(ctx, module, library, &gates, CoverEffort::default())
+        }
+    };
+    let logic = logic.expect("map the logic");
     let flops = map_registers(ctx, module, library).expect("map the registers");
     let ties = map_ties(ctx, module, library).expect("map the constants");
     let buffer = format!("{LIBRARY}__buf_4");
@@ -89,14 +110,19 @@ pub fn strict_aig(ctx: &mut Context, design: &str) -> ModuleOp {
 }
 
 /// Import `design` and take it to a fully mapped netlist.
-pub fn mapped(ctx: &mut Context, tools: &Tools, design: &str) -> (ModuleOp, LibraryOp) {
+pub fn mapped(
+    ctx: &mut Context,
+    tools: &Tools,
+    design: &str,
+    mapper: Mapper,
+) -> (ModuleOp, LibraryOp) {
     let abc = Abc {
         program: tools.abc.clone().into(),
         liberty: liberty_files().expect("the library").join(CORNER),
     };
     let library = library(ctx, &abc);
     let module = import(ctx, design);
-    map_all(ctx, &module, &library, &abc);
+    map_all(ctx, &module, &library, &abc, mapper);
     (module, library)
 }
 

@@ -1,5 +1,5 @@
-//! Mapping R1–R5 to the cells of `sky130_fd_sc_hd` with the pinned ABC
-//! (`make tools`).
+//! Mapping R1–R5 to the cells of `sky130_fd_sc_hd`, with the pinned ABC
+//! (`make tools`) and with `map_for_area`.
 //!
 //! For each design:
 //!
@@ -25,7 +25,7 @@ mod common;
 
 use std::collections::{BTreeMap, HashMap};
 
-use common::mapping::{CORNER, LIBRARY, MAX_FANOUT, all, library, map_all};
+use common::mapping::{CORNER, LIBRARY, MAX_FANOUT, Mapper, all, library, map_all};
 use common::tools::{Tools, liberty_files};
 use common::{SMALL, config, lower, sources};
 use pliron::{
@@ -188,6 +188,12 @@ fn check(design: &str) {
 }
 
 fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) {
+    for mapper in [Mapper::Abc, Mapper::Own] {
+        check_mapper(design, mapper, &import);
+    }
+}
+
+fn check_mapper(design: &str, mapper: Mapper, import: &(impl Fn(&mut Context) -> ModuleOp + Sync)) {
     let (Some(tools), Some(lib)) = (Tools::find("map", design), liberty_files()) else {
         return;
     };
@@ -202,7 +208,7 @@ fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) 
         let module = import(&mut ctx);
         let source = graph(&ctx, &module);
         let bits = register_bits(&ctx, &module);
-        let counts = map_all(&mut ctx, &module, &library, &abc);
+        let counts = map_all(&mut ctx, &module, &library, &abc, mapper);
 
         check_netlist(&ctx, &module, &[library], NetlistForm::Mapped).expect("fully mapped");
         assert!(worst_fanout(&ctx, &module) <= MAX_FANOUT, "{design}");
@@ -369,7 +375,7 @@ fn excluded_cells_are_not_chosen() {
             library.mark_dont_use(&ctx, cell).expect("a cell");
         }
         let module = import(&mut ctx, "R1");
-        map_all(&mut ctx, &module, &library, &abc);
+        map_all(&mut ctx, &module, &library, &abc, Mapper::Abc);
         histogram(&ctx, &module)
     };
     let first = map(&[]);

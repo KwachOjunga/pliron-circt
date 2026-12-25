@@ -125,6 +125,11 @@ impl GateSet {
         Some((self.classes.get(*class)?, *transform))
     }
 
+    /// The gates of each class, the cheapest first.
+    pub(super) fn classes(&self) -> impl Iterator<Item = &[LibraryGate]> {
+        self.classes.iter().map(Vec::as_slice)
+    }
+
     /// The number of classes that have a gate.
     pub fn class_count(&self) -> usize {
         self.classes.len()

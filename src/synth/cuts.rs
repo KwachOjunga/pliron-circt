@@ -54,6 +54,11 @@ impl Cut {
         TruthTable::from_bits(self.leaves().len(), self.function)
     }
 
+    /// The function as a word, for a table. See [`TruthTable::as_word`].
+    pub fn word(&self) -> u64 {
+        self.function
+    }
+
     /// Whether every leaf is also one of `other`. Then `other` is of no use.
     fn dominates(&self, other: &Cut) -> bool {
         let mut rest = other.leaves().iter();
@@ -118,11 +123,22 @@ pub struct CutLimits {
     /// The most cuts of a node, without the one that is only the node itself. This
     /// bounds the time and the space for each node.
     pub cuts: usize,
+    /// Whether to keep a cut that has all the leaves of another one.
+    ///
+    /// For lookup tables it is of no use. For cells it can be: `a ^ b` from `a`, `b` and
+    /// `a & b` is a small cell, and the third one may be there already. Two cuts can then
+    /// have the same leaves and different functions, which are equal for all values that
+    /// the leaves can have.
+    pub redundant: bool,
 }
 
 impl Default for CutLimits {
     fn default() -> Self {
-        CutLimits { leaves: 6, cuts: 8 }
+        CutLimits {
+            leaves: 6,
+            cuts: 8,
+            redundant: false,
+        }
     }
 }
 
@@ -137,7 +153,8 @@ pub struct CutSets {
 
 impl CutSets {
     /// Find cuts from the inputs to the outputs. A cut of an AND is made of one of
-    /// each operand. Of two cuts, one with all the leaves of the other is dropped.
+    /// each operand. Of two cuts, one with all the leaves of the other is dropped, unless
+    /// [`CutLimits::redundant`] says otherwise.
     ///
     /// `rank` gets the cuts of a node, and must put the best ones first: only
     /// [`CutLimits::cuts`] of them stay. It is called for each AND in the order of
@@ -166,10 +183,15 @@ impl CutSets {
                 for y in of(b) {
                     let merged = Cut::merge((x, a.is_inverted()), (y, b.is_inverted()), most);
                     let Some(cut) = merged else { continue };
-                    if found.iter().any(|old| old.dominates(&cut)) {
+                    if limits.redundant {
+                        if found.contains(&cut) {
+                            continue;
+                        }
+                    } else if found.iter().any(|old| old.dominates(&cut)) {
                         continue;
+                    } else {
+                        found.retain(|old| !cut.dominates(old));
                     }
-                    found.retain(|old| !cut.dominates(old));
                     found.push(cut);
                 }
             }

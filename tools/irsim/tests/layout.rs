@@ -27,7 +27,7 @@ mod common;
 use common::config;
 use common::flow::Flow;
 use common::gate_sim::{GateSim, source_trace};
-use common::mapping::{constraints, mapped};
+use common::mapping::{Mapper, constraints, mapped};
 use common::package::Package;
 use common::proof::{Proof, Verdict};
 use common::signoff::{MOST, Signoff, instances};
@@ -212,9 +212,9 @@ fn check(design: &str) {
     }
     let mut ctx = Context::new();
     pliron_circt::register_all(&mut ctx);
-    let (module, library) = mapped(&mut ctx, &tools, design);
+    let (module, library) = mapped(&mut ctx, &tools, design, Mapper::Abc);
     let sdc = constraints(&ctx, &module, &library, design);
-    let proof = Proof::new(&tools, design);
+    let proof = Proof::new(&tools, design, Mapper::Abc);
     let settings = common::designs().join("../flow/designs/sky130hd");
     let write = |file: &str, text: &str| {
         std::fs::write(tools.dir.join(file), text).expect("write the file");

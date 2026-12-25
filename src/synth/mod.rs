@@ -37,7 +37,7 @@ pub(crate) mod npn_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod truth_table_tests;
+pub(crate) mod truth_table_tests;
 
 // Re-exports
 pub use aig_view::AigView;

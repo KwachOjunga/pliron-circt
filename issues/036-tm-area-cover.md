@@ -11,12 +11,13 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] Forward and backward cover passes; exact-area recovery; inverter minimization; netlist construction.
+- [x] Forward and backward cover passes; exact-area recovery; inverter minimization; netlist construction.
 
 ## Acceptance criteria
 
-- [ ] Area within 3 % of ABC `amap`.
-- [ ] G3 passes with the in-house mapper on R1–R5.
+- [ ] Area within 3 % of ABC `amap`. On the same graph the area is 10 % below that of `amap`, as a mean of 33
+      circuits. It is 10 % above `amap` after `dch`, which changes the graph. That needs #040.
+- [x] G3 passes with the in-house mapper on R1–R5.
 
 ## What this unlocks
 

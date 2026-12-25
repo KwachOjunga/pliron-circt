@@ -21,7 +21,7 @@ mod common;
 
 use common::config;
 use common::flow::Flow;
-use common::mapping::{CORNER, constraints, mapped};
+use common::mapping::{CORNER, Mapper, constraints, mapped};
 use common::tools::Tools;
 use pliron::context::Context;
 use pliron_circt::netlist::write_verilog;
@@ -86,7 +86,7 @@ fn check(design: &str) {
     let period_ps = config.clock_period_ps.expect("clock_period_ns");
     let mut ctx = Context::new();
     pliron_circt::register_all(&mut ctx);
-    let (module, library) = mapped(&mut ctx, &tools, design);
+    let (module, library) = mapped(&mut ctx, &tools, design, Mapper::Abc);
     let netlist = write_verilog(&ctx, &[module], &[], &[library]).expect("a netlist");
     std::fs::write(tools.dir.join(format!("{top}.v")), netlist).expect("write the netlist");
     let sdc = constraints(&ctx, &module, &library, design);

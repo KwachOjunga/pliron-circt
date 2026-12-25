@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::equations::{Ours, build, copy, names, obligations, read_source, value};
-use super::mapping::{all, mapped};
+use super::mapping::{Mapper, all, mapped};
 use super::tools::{Tools, liberty_files};
 use super::{SMALL, config, designs, sources};
 use pliron::{builtin::op_interfaces::SymbolOpInterface, context::Context};
@@ -19,10 +19,10 @@ struct Netlist {
     flops: Vec<String>,
 }
 
-fn write_netlist(tools: &Tools, design: &str) -> Netlist {
+fn write_netlist(tools: &Tools, design: &str, mapper: Mapper) -> Netlist {
     let mut ctx = Context::new();
     pliron_circt::register_all(&mut ctx);
-    let (module, library) = mapped(&mut ctx, tools, design);
+    let (module, library) = mapped(&mut ctx, tools, design, mapper);
     let text = write_verilog(&ctx, &[module], &[], &[library]).expect("a netlist");
     let cells = library.cells(&ctx).into_iter();
     let flops: BTreeSet<String> = cells
@@ -212,12 +212,12 @@ pub struct Proof<'a> {
 }
 
 impl<'a> Proof<'a> {
-    pub fn new(tools: &'a Tools, design: &'a str) -> Self {
+    pub fn new(tools: &'a Tools, design: &'a str, mapper: Mapper) -> Self {
         let (source, is_async) = read_source(tools, design);
         assert_eq!(!is_async.is_empty(), design == "R4", "{is_async:?}");
         let wanted: BTreeSet<&str> = source.latches.iter().flat_map(|l| names(&l.name)).collect();
         let ours = build(design, &sources(design), SMALL, &wanted);
-        let Netlist { text, flops } = write_netlist(tools, design);
+        let Netlist { text, flops } = write_netlist(tools, design, mapper);
         let is_async = expected_async(&source, &is_async, &ours, &flops);
         Proof {
             tools,
