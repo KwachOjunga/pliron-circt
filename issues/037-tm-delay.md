@@ -11,11 +11,13 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] Arrival and required times; delay-optimal selection; area recovery under timing; register boundaries.
+- [x] Arrival and required times; delay-optimal selection; area recovery under timing; register boundaries.
 
 ## Acceptance criteria
 
-- [ ] Delay equal to ABC `map`; area within 2 %.
+- [ ] Delay equal to ABC `map`; area within 2 %. On the same graph the delay is 3 % above that of `map` and the area
+      1 % below it, as a mean of 36 circuits. Against `map` after `dch`, which changes the graph, the delay is 21 %
+      above and the area 7 % above. That needs #040, and delays that know the load (#038).
 
 ## What this unlocks
 

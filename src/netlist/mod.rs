@@ -49,7 +49,10 @@ pub use cell::CellOp;
 pub use check::{NetlistForm, check_netlist, is_fully_mapped};
 pub use cones::{Cones, Source};
 pub use constants::map_ties;
-pub use cover::{Cover, CoverCell, CoverEffort, CoverError, map_for_area};
+pub use cover::{
+    Cover, CoverCell, CoverEffort, CoverError, CoverTiming, DelayGoal, GateDelays, RegisterDelays,
+    map_for_area, map_for_delay,
+};
 pub use expand::expand_cells;
 pub use fanout::buffer_fanout;
 pub use gate_set::{GateSet, LibraryGate, Match, Skipped};

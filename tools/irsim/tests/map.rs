@@ -1,5 +1,6 @@
 //! Mapping R1–R5 to the cells of `sky130_fd_sc_hd`, with the pinned ABC
-//! (`make tools`) and with `map_for_area`.
+//! (`make tools`) and with `map_for_area` and
+//! `map_for_delay`.
 //!
 //! For each design:
 //!
@@ -188,7 +189,7 @@ fn check(design: &str) {
 }
 
 fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) {
-    for mapper in [Mapper::Abc, Mapper::Own] {
+    for mapper in [Mapper::Abc, Mapper::Own, Mapper::OwnDelay] {
         check_mapper(design, mapper, &import);
     }
 }

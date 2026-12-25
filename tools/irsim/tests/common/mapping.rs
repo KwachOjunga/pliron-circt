@@ -6,11 +6,13 @@ use pliron::{context::Context, linked_list::ContainsLinkedList, op::Op, operatio
 use pliron_circt::{
     hw::ModuleOp,
     netlist::{
-        Abc, ClockPeriod, CoverEffort, GateSet, LibraryOp, Timing, buffer_fanout, map_for_area,
-        map_registers, map_ties, map_with_abc, read_liberty, write_sdc,
+        Abc, ClockPeriod, CoverEffort, DelayGoal, GateDelays, GateSet, LibraryOp, RegisterDelays,
+        Timing, buffer_fanout, map_for_area, map_for_delay, map_registers, map_ties, map_with_abc,
+        read_liberty, read_timing, write_sdc,
     },
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
+use std::path::Path;
 use v_parser::driver::compile_sources;
 
 pub const LIBRARY: &str = "sky130_fd_sc_hd";
@@ -58,6 +60,29 @@ pub enum Mapper {
     Abc,
     /// `map_for_area`
     Own,
+    /// `map_for_delay`
+    OwnDelay,
+}
+
+/// The slew in ns and the load in pF for which our mapper takes the delays.
+pub const NOMINAL: (f64, f64) = (0.2, 0.004);
+
+/// The delays of `gates` at [`NOMINAL`], and those of a flop.
+pub fn delays(
+    ctx: &Context,
+    library: &LibraryOp,
+    gates: &GateSet,
+    liberty: &Path,
+) -> (GateDelays, RegisterDelays) {
+    let text = std::fs::read_to_string(liberty).expect("the Liberty file");
+    let timing = read_timing(&text).expect("the delays");
+    let (slew, load) = NOMINAL;
+    let delays = GateDelays::new(ctx, library, gates, &timing, slew, load);
+    let flop = RegisterDelays::of_cell(&timing, &format!("{LIBRARY}__dfxtp_1"), slew, load);
+    (
+        delays.expect("the delays of all gates"),
+        flop.expect("a flop"),
+    )
 }
 
 /// Take a module in synth form to a fully mapped netlist.
@@ -74,6 +99,18 @@ pub fn map_all(
         Mapper::Own => {
             let gates = GateSet::new(ctx, library);
             map_for_area(ctx, module, library, &gates, CoverEffort::default())
+        }
+        Mapper::OwnDelay => {
+            let gates = GateSet::new(ctx, library);
+            let (delays, registers) = delays(ctx, library, &gates, &abc.liberty);
+            let goal = DelayGoal {
+                delays: &delays,
+                registers,
+                target: None,
+            };
+            let effort = CoverEffort::default();
+            let found = map_for_delay(ctx, module, library, &gates, effort, &goal);
+            found.map(|(cells, _)| cells)
         }
     };
     let logic = logic.expect("map the logic");

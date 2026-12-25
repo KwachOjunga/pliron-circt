@@ -172,3 +172,114 @@ fn a_cover_computes_the_graph() {
         }
     }
 }
+
+/// A delay for each input of each gate. The first input of a gate is the slowest.
+fn delays(set: &GateSet) -> GateDelays {
+    let gates = set.gates().map(|gate| {
+        let of_input = |i: usize| {
+            let base = gate.area / 10.0 + 0.3 / (i + 1) as f64;
+            let (rise, fall) = (base, base + 0.05);
+            let never = f64::NEG_INFINITY;
+            match gate.cell.as_str() {
+                "and2" => [[rise, never], [never, fall]],
+                "xor2" => [[rise, fall], [rise, fall]],
+                _ => [[never, fall], [rise, never]],
+            }
+        };
+        let pins = (0..gate.inputs.len()).map(of_input).collect();
+        ((gate.cell.clone(), gate.output), pins)
+    });
+    GateDelays {
+        gates: gates.collect(),
+    }
+}
+
+/// The time of the last output, one cell after the other.
+fn last(aig: &Aig, cover: &Cover, timing: &CoverTiming) -> f64 {
+    let mut times: HashMap<AigLit, [f64; 2]> =
+        HashMap::from([(AigLit::FALSE, [0.0; 2]), (AigLit::TRUE, [0.0; 2])]);
+    for i in 0..aig.inputs.len() {
+        let time = timing.arrivals.get(i).copied().unwrap_or(0.0);
+        times.insert(lit(i as u32 + 1), [time; 2]);
+    }
+    for cell in &cover.cells {
+        let mut output = [f64::NEG_INFINITY; 2];
+        for (i, input) in cell.inputs.iter().enumerate() {
+            let delay = timing.delays.delay(cell.gate, i).unwrap();
+            for (from, row) in delay.iter().enumerate() {
+                for (to, delay) in row.iter().enumerate() {
+                    output[to] = output[to].max(times[input][from] + delay);
+                }
+            }
+        }
+        times.insert(cell.output, output);
+    }
+    let ends = cover.outputs.iter().enumerate().map(|(i, lit)| {
+        let margin = timing.margins.get(i).copied().unwrap_or(0.0);
+        times[lit][0].max(times[lit][1]) + margin
+    });
+    ends.fold(0.0, f64::max)
+}
+
+#[test]
+fn a_cover_is_as_fast_as_it_says() {
+    let set = gates(&[INV, NAND, NOR, AND, XOR, AOI]);
+    let delays = delays(&set);
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    let mut areas = [0.0; 3];
+    for round in 0..60 {
+        let g = random_graph(&mut random, 3 + round % 4, 10 + round % 40);
+        let arrivals = (0..round % 5).map(|i| i as f64 / 4.0).collect();
+        let mut timing = CoverTiming {
+            arrivals,
+            margins: vec![0.0, 0.7],
+            ..CoverTiming::fastest(&delays)
+        };
+        let find = |timing: &CoverTiming, rounds| {
+            let effort = CoverEffort {
+                flow_rounds: rounds,
+                exact_rounds: rounds,
+                ..CoverEffort::default()
+            };
+            let cover = Cover::with_timing(&g, &set, effort, timing).unwrap();
+            check(&g, &cover);
+            let delay = cover.delay.unwrap();
+            assert!((delay - last(&g, &cover, timing)).abs() < 1e-6);
+            (delay, cover.area())
+        };
+        let fastest = find(&timing, 0);
+        // Less area, but not later.
+        let recovered = find(&timing, 2);
+        assert!(recovered.0 <= fastest.0 + 1e-6, "{fastest:?} {recovered:?}");
+        // With more time, the target is kept.
+        timing.target = Some(fastest.0 * 1.3);
+        let relaxed = find(&timing, 2);
+        assert!(relaxed.0 <= fastest.0 * 1.3 + 1e-6);
+        // A target that cannot be reached is the same as none.
+        timing.target = Some(fastest.0 / 2.0);
+        assert_eq!(find(&timing, 2), recovered);
+        for (sum, area) in areas.iter_mut().zip([fastest.1, recovered.1, relaxed.1]) {
+            *sum += area;
+        }
+        // The area alone does not make it faster.
+        let small = Cover::new(&g, &set, CoverEffort::default()).unwrap();
+        assert!(last(&g, &small, &timing) >= fastest.0 - 1e-6);
+        assert_eq!(small.delay, None);
+    }
+    assert!(areas.is_sorted_by(|a, b| a > b), "{areas:?}");
+}
+
+#[test]
+fn the_latest_input_gets_the_fastest_pin() {
+    let set = gates(&[INV, NAND]);
+    let delays = delays(&set);
+    let g = aig(2, vec![[lit(2), lit(1)]], &[!lit(3)]);
+    for late in 0..2 {
+        let mut timing = CoverTiming::fastest(&delays);
+        timing.arrivals = vec![0.0; 2];
+        timing.arrivals[late] = 1.0;
+        let cover = Cover::with_timing(&g, &set, CoverEffort::default(), &timing).unwrap();
+        // The second input is the faster one.
+        assert_eq!(cover.cells[0].inputs[1], lit(late as u32 + 1));
+    }
+}

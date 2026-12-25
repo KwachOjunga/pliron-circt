@@ -13,6 +13,8 @@
 //! | `map` | ABC, for delay first |
 //! | `amap` | ABC, for area only |
 //! | `amap-same` | the same without `dch`, which finds other ways to build the logic |
+//! | `map-same` | `map` without `dch` |
+//! | `own-delay` | `Cover`, for delay first, to compare with `map-same` |
 //! | `own` | `Cover`, for area only. It has nothing like `dch`, so `amap-same` is the fair comparison, and `amap` the goal |
 //!
 //! The cells, area and delay must be those in `qor.csv`: ABC is pinned, so another
@@ -33,22 +35,28 @@ use std::time::Instant;
 
 use common::circuits::{Circuit, files};
 use common::env;
-use common::mapping::{CORNER, DONT_USE, library, strict_aig};
+use common::mapping::{CORNER, DONT_USE, delays, library, strict_aig};
 use common::tools::{Tools, benchmarks, liberty_files};
 use pliron::{builtin::op_interfaces::SymbolOpInterface, context::Context};
-use pliron_circt::netlist::{Abc, Cones, Cover, CoverEffort, GateSet, Pin};
+use pliron_circt::netlist::{
+    Abc, Cones, Cover, CoverEffort, CoverTiming, GateDelays, GateSet, Pin,
+};
 use pliron_circt::synth::{Aig, AigLit};
 
 /// A name, and the commands of ABC from a structurally hashed graph to cells.
-const MAPPERS: [(&str, &str); 4] = [
+const MAPPERS: [(&str, &str); 6] = [
     ("map", "dch; map"),
     ("amap", "dch; amap"),
     ("amap-same", "amap"),
     (OWN, ""),
+    ("map-same", "map"),
+    (OWN_DELAY, ""),
 ];
 
 /// The mapper that is not ABC.
 const OWN: &str = "own";
+/// The same, for delay.
+const OWN_DELAY: &str = "own-delay";
 
 /// A circuit of 214335 nodes and 24801 levels. `dch` takes more than 15 minutes for
 /// it, and so does the proof. It is mapped without `dch`, and is not proved.
@@ -107,6 +115,7 @@ fn map(tools: &Tools, name: &str, mapper: &str, commands: &str) -> f64 {
 /// Our cells, with the names of their pins.
 struct Own {
     gates: GateSet,
+    delays: GateDelays,
     pins: HashMap<String, (Vec<String>, Vec<String>)>,
 }
 
@@ -125,19 +134,29 @@ impl Own {
             let outputs = names(cell.outputs(ctx).expect("outputs"));
             (cell.get_symbol_name(ctx).to_string(), (inputs, outputs))
         });
+        let pins = pins.collect();
+        let gates = GateSet::new(ctx, &library);
+        let (delays, _) = delays(ctx, &library, &gates, &abc.liberty);
         Own {
-            pins: pins.collect(),
-            gates: GateSet::new(ctx, &library),
+            pins,
+            gates,
+            delays,
         }
     }
 
-    /// Map a graph to `<name>.own.blif`, and return the time in seconds.
-    fn map(&self, tools: &Tools, circuit: &Circuit) -> f64 {
+    /// Map a graph to `<name>.<mapper>.blif`, and return the time in seconds.
+    fn map(&self, tools: &Tools, circuit: &Circuit, mapper: &str) -> f64 {
         let start = Instant::now();
-        let cover = Cover::new(&circuit.aig, &self.gates, CoverEffort::default());
+        let effort = CoverEffort::default();
+        let cover = if mapper == OWN {
+            Cover::new(&circuit.aig, &self.gates, effort)
+        } else {
+            let timing = CoverTiming::fastest(&self.delays);
+            Cover::with_timing(&circuit.aig, &self.gates, effort, &timing)
+        };
         let time = start.elapsed().as_secs_f64();
         let text = self.write(&circuit.aig, &cover.expect("a cover"));
-        let file = tools.dir.join(format!("{}.{OWN}.blif", circuit.name));
+        let file = tools.dir.join(format!("{}.{mapper}.blif", circuit.name));
         std::fs::write(file, text).expect("write the cells");
         time
     }
@@ -254,7 +273,7 @@ fn run(tools: &Tools, own: &Own, circuits: &[Circuit]) -> BTreeMap<(usize, usize
                     let name = &circuits[c].name;
                     let commands = commands(&circuits[c], m).expect("commands");
                     let runtime = match MAPPERS[m].0 {
-                        OWN => own.map(tools, &circuits[c]),
+                        mapper @ (OWN | OWN_DELAY) => own.map(tools, &circuits[c], mapper),
                         mapper => map(tools, name, mapper, commands),
                     };
                     let mapped = format!("{name}.{}.blif", MAPPERS[m].0);
