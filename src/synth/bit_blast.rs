@@ -112,6 +112,7 @@ pub(crate) fn erase_unused_routing(ctx: &mut Context, block: Ptr<BasicBlock>) ->
 }
 
 /// Erase the nodes, routing ops and constants in `block` that have no use.
+#[cfg(feature = "netlist")]
 pub(crate) fn erase_unused_nodes(ctx: &mut Context, block: Ptr<BasicBlock>) -> usize {
     let is_logic = |op: Ptr<Operation>| {
         is_routing(ctx, op)
