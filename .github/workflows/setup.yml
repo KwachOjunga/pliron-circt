@@ -1,0 +1,42 @@
+# scripts/setup.sh on an empty system, twice: the second run must find everything.
+name: Setup script
+
+on:
+  push:
+    branches: [ "main" ]
+    paths: &paths
+      - "scripts/setup.sh"
+      - "flow/fetch-tools.sh"
+      - "flow/fetch-benchmarks.sh"
+      - ".github/workflows/setup.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+    - name: Run it in Kali
+      run: |
+        docker run --rm --volume "$PWD:/source:ro" docker.io/kalilinux/kali-rolling bash -euxc '
+          apt-get update -q
+          apt-get install -qy sudo
+          useradd --create-home --shell /bin/bash dev
+          echo "dev ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/dev
+          cp -r /source /home/dev/pliron-circt
+          chown -R dev /home/dev/pliron-circt
+          sudo -iu dev pliron-circt/scripts/setup.sh --fpga
+          sudo -iu dev pliron-circt/scripts/setup.sh --fpga
+          sudo -iu dev git config --global user.email ci@example.com
+          sudo -iu dev pliron-circt/scripts/setup.sh --check --fpga | tee /tmp/check || true
+          # Nobody is logged in to GitHub here.
+          test "$(grep -c ^missing /tmp/check)" = 1
+          sudo -iu dev bash -c "cd pliron-circt && ~/.cargo/bin/cargo check --locked"
+          sudo -iu dev bash -c ".cache/pliron-circt/oss-cad-suite-*/bin/nextpnr-ice40 --version"
+        '
