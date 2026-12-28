@@ -111,6 +111,21 @@ pub(crate) fn erase_unused_routing(ctx: &mut Context, block: Ptr<BasicBlock>) ->
     erase_unused(ctx, &ops)
 }
 
+/// Erase the nodes, routing ops and constants in `block` that have no use.
+pub(crate) fn erase_unused_nodes(ctx: &mut Context, block: Ptr<BasicBlock>) -> usize {
+    let is_logic = |op: Ptr<Operation>| {
+        is_routing(ctx, op)
+            || Operation::is_op::<ConstantOp>(op, ctx)
+            || Operation::is_op::<AndInvOp>(op, ctx)
+    };
+    let ops: Vec<Ptr<Operation>> = block
+        .deref(ctx)
+        .iter(ctx)
+        .filter(|op| is_logic(*op))
+        .collect();
+    erase_unused(ctx, &ops)
+}
+
 /// Erase those of `ops`, which have one result each, that have no use, also
 /// when their only users are among the erased ones. Returns how many.
 fn erase_unused(ctx: &mut Context, ops: &[Ptr<Operation>]) -> usize {

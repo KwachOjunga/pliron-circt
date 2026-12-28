@@ -23,7 +23,7 @@ use super::ops::AndInvOp;
 use crate::{
     comb::{ConcatOp, ExtractOp, ReplicateOp},
     hw::{ConstantOp, InstanceOp, ModuleOp, OutputOp},
-    seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ResetType, ToResetOp},
+    seq::{ClockGateOp, ClockType, CompRegOp, FirRegOp, FromResetOp, ResetType, ToResetOp},
 };
 
 /// A form of a module. Each form includes the ones before it.
@@ -31,7 +31,7 @@ use crate::{
 pub enum Form {
     /// Only `synth.and_inv`, constants, bit routing (`comb.concat`,
     /// `comb.extract`, `comb.replicate`), registers with constant reset
-    /// values, conversions between resets and `i1`, instances and `hw.output`,
+    /// values, clock gates, conversions between resets and `i1`, instances and `hw.output`,
     /// on integers, clocks and resets.
     Synth,
     /// Every `synth.and_inv` is on `i1`. Words exist only at ports,
@@ -45,13 +45,36 @@ pub enum Form {
 /// Fail unless `module` verifies and is in `form`. The error names the first
 /// op that is not allowed.
 pub fn check_form(ctx: &Context, module: &ModuleOp, form: Form) -> Result<()> {
+    check_form_with(ctx, module, form, &|_| false)
+}
+
+/// Like [`check_form`], but any op for which `is_known` holds is allowed too, as if it were
+/// an instance. The caller must know what it does.
+pub(crate) fn check_form_with(
+    ctx: &Context,
+    module: &ModuleOp,
+    form: Form,
+    is_known: &dyn Fn(Ptr<Operation>) -> bool,
+) -> Result<()> {
     verify_op(module, ctx)?;
-    check_block(ctx, module.get_body(ctx), form)
+    check_ops(ctx, module.get_body(ctx), form, is_known)
 }
 
 /// Fail unless `body`, which must verify, is in `form`.
 pub(super) fn check_block(ctx: &Context, body: Ptr<BasicBlock>, form: Form) -> Result<()> {
+    check_ops(ctx, body, form, &|_| false)
+}
+
+fn check_ops(
+    ctx: &Context,
+    body: Ptr<BasicBlock>,
+    form: Form,
+    is_known: &dyn Fn(Ptr<Operation>) -> bool,
+) -> Result<()> {
     for op in body.deref(ctx).iter(ctx) {
+        if is_known(op) {
+            continue;
+        }
         check_synth(ctx, op)?;
         if form >= Form::BitBlasted {
             check_bit_blasted(ctx, body, op)?;
@@ -107,6 +130,7 @@ fn check_synth(ctx: &Context, op: Ptr<Operation>) -> Result<()> {
         || Operation::is_op::<ReplicateOp>(op, ctx)
         || Operation::is_op::<FromResetOp>(op, ctx)
         || Operation::is_op::<ToResetOp>(op, ctx)
+        || Operation::is_op::<ClockGateOp>(op, ctx)
         || Operation::is_op::<InstanceOp>(op, ctx)
         || Operation::is_op::<OutputOp>(op, ctx);
     let name = Operation::get_opid(op, ctx);

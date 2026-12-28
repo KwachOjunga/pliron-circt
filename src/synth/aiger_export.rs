@@ -19,7 +19,7 @@ use super::{
 use crate::{
     comb::{CombFn, ConcatOp, ExtractOp, eval::get_constant_value, types::get_integer_width},
     hw::{InstanceOp, ModuleOp, OutputOp, compute_type_bitwidth},
-    seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
+    seq::{ClockGateOp, ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
 };
 
 /// What the latches of an exported module hold before the first clock edge.
@@ -45,7 +45,7 @@ pub enum InitialState {
 /// - The clock is implicit, so its port is not an input.
 ///
 /// The module must be in [`Form::StrictAig`], without instances, clock
-/// outputs, or registers on different clocks.
+/// outputs, clock gates, or registers on different clocks.
 pub fn module_to_aig(ctx: &Context, module: &ModuleOp, initial: InitialState) -> Result<Aig> {
     check_form(ctx, module, Form::StrictAig)?;
     let body = module.get_body(ctx);
@@ -84,6 +84,13 @@ pub fn module_to_aig(ctx: &Context, module: &ModuleOp, initial: InitialState) ->
             return verify_err!(
                 loc,
                 "AIGER has no hierarchy: an hw.instance must be flattened first"
+            );
+        }
+        if Operation::is_op::<ClockGateOp>(op, ctx) {
+            return verify_err!(
+                loc,
+                "AIGER has no gated clocks: a register behind a seq.clock_gate would load at every \
+                 step"
             );
         }
         let Some(register) = Register::new(ctx, op)? else {
