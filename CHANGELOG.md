@@ -9,6 +9,8 @@
 
 ## Added
 
+  - `scripts/setup.sh` sets up a new machine: Rust, Verilator and the pinned tools, and on request the
+    container image for place and route.
   - `netlist::map_for_delay` maps logic to cells for the least delay, or for a target, and saves
     area where there is time left. `GateDelays` has the delays of a library for one slew and load.
   - `netlist::map_for_area` maps logic to cells for the least area, without ABC. It needs less

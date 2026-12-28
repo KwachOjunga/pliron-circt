@@ -4,6 +4,9 @@
 # Does nothing for a tool that is already there. An archive is used only if its
 # checksum matches, and is deleted once it is unpacked. Needs curl, tar,
 # sha256sum, and zstd or Python 3.14.
+#
+# With PLIRON_CIRCT_FPGA=1 the suite keeps nextpnr and the data of the FPGAs, which this
+# project does not use. If the suite is there without them, it is downloaded again.
 
 set -euo pipefail
 source "$(dirname "$0")/tools.sh"
@@ -31,17 +34,27 @@ fetch() {
 staging="$(mktemp -d "$TOOLS_DIR/unpack.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 
+# Without FPGA place and route, waveform viewers and VHDL. This saves almost 40% of the
+# space.
+leave_out=(--exclude='*/surfer' --exclude='*ghdl*' --exclude='*gtkwave*' --exclude='*/examples')
+needed=(iverilog)
+if [ "${PLIRON_CIRCT_FPGA:-0}" = 1 ]; then
+    needed+=(nextpnr-ice40)
+else
+    leave_out+=(--exclude='*nextpnr*' --exclude='*/icebox' --exclude='*/trellis'
+        --exclude='*prjoxide*')
+fi
+
 # Not only the directory: an older copy of this script left out Icarus Verilog.
-if [ ! -x "$SUITE_DIR/bin/iverilog" ]; then
+complete=1
+for program in "${needed[@]}"; do
+    [ -x "$SUITE_DIR/bin/$program" ] || complete=0
+done
+if [ "$complete" = 0 ]; then
     archive="$TOOLS_DIR/downloads/oss-cad-suite-$OSS_CAD_SUITE.tgz"
     fetch "$OSS_CAD_SUITE_URL" "$OSS_CAD_SUITE_SHA256" "$archive"
     echo "unpacking the OSS CAD Suite into $SUITE_DIR"
-    # Without FPGA place and route, waveform viewers and VHDL. This saves
-    # almost 40% of the space.
-    tar -xzf "$archive" -C "$staging" \
-        --exclude='*nextpnr*' --exclude='*/icebox' --exclude='*/trellis' \
-        --exclude='*prjoxide*' --exclude='*/surfer' --exclude='*ghdl*' \
-        --exclude='*gtkwave*' --exclude='*/examples'
+    tar -xzf "$archive" -C "$staging" "${leave_out[@]}"
     rm -rf "$SUITE_DIR"
     mv "$staging/oss-cad-suite" "$SUITE_DIR"
     rm "$archive"

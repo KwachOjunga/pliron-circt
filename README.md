@@ -18,6 +18,9 @@ A list of currently supported dialects and their equivalent in the upstream CIRC
 New to hardware or to this project? Start with the book in
 [pliron-circt-book](pliron-circt-book/README.md).
 
+To set up a machine for work on this project, run [scripts/setup.sh](scripts/setup.sh). Where the work
+stands is in [docs/status.md](docs/status.md).
+
 To take a reference design from Verilog to a checked GDSII file with one command, see
 [docs/gdsii_flow.md](docs/gdsii_flow.md).
 
