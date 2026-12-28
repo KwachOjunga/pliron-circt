@@ -7,8 +7,9 @@ use pliron_circt::{
     hw::ModuleOp,
     netlist::{
         Abc, ClockPeriod, CoverEffort, DelayGoal, GateDelays, GateSet, LibraryOp, LibraryTiming,
-        RegisterDelays, Sizing, TimerOptions, Timing, buffer_fanout, map_for_area, map_for_delay,
-        map_registers, map_ties, map_with_abc, read_liberty, read_timing, size_cells, write_sdc,
+        RegisterDelays, RegisterOptions, Sizing, TimerOptions, Timing, buffer_fanout, map_enables,
+        map_for_area, map_for_delay, map_registers, map_ties, map_with_abc, read_liberty,
+        read_timing, size_cells, write_sdc,
     },
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
@@ -42,6 +43,8 @@ pub fn all<T: Op>(ctx: &Context, module: &ModuleOp) -> Vec<T> {
 pub struct Counts {
     pub logic: usize,
     pub flops: usize,
+    /// Bits with an enable, whose flops are not in `flops` with the rest of their register.
+    pub enables: usize,
     pub ties: usize,
     pub buffers: usize,
     pub sizing: Sizing,
@@ -120,6 +123,16 @@ pub fn map_all(
     mapper: Mapper,
 ) -> Counts {
     to_strict_aig(ctx, module);
+    // ABC makes the netlist as before, so that there is one to compare with.
+    let enables = match mapper {
+        Mapper::Abc => 0,
+        _ => {
+            let gates = GateSet::new(ctx, library);
+            let options = RegisterOptions::default();
+            let enables = map_enables(ctx, module, library, &gates, options);
+            enables.expect("map the enables")
+        }
+    };
     let logic = match mapper {
         Mapper::Abc => map_with_abc(ctx, module, library, abc),
         Mapper::Own => {
@@ -158,6 +171,7 @@ pub fn map_all(
     Counts {
         logic,
         flops,
+        enables,
         ties,
         buffers: buffers + sizing.buffers,
         sizing,
