@@ -30,6 +30,9 @@ Fuzzing and mutation testing run locally only. They are not part of CI or
 
 ## External tools
 
+`scripts/setup.sh` installs everything on a new machine, and `scripts/setup.sh --check` says what is missing.
+The rest of this section is about the pinned tools alone.
+
 Gates G2 and G3 need Yosys, ABC, `eqy` and the `sky130_fd_sc_hd` cells. They
 are pinned by checksum in [flow/versions.lock](../flow/versions.lock), and need
 no root access:
