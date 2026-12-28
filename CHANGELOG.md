@@ -1,4 +1,10 @@
-# Unreleased
+# v0.4.0
+
+A breaking release, for one attribute of `seq.hlmem`. It adds the way from the
+dialects to gates and to a layout: the `synth` dialect (and-inverter graphs), the
+`netlist` dialect (cell libraries, technology mapping, timing and sizing), and a flow
+that takes the reference designs from Verilog to GDSII. Both dialects are on by
+default.
 
 ## Breaking
 
@@ -9,6 +15,8 @@
 
 ## Added
 
+  - Releases on GitHub have `v-parser`, the SystemVerilog importer, as a binary for
+    Linux, macOS and Windows.
   - `netlist::Timer` is a static timing analysis of a mapped module, with the slews and loads that
     each cell has. `netlist::size_cells` chooses drive strengths with it, and adds buffers where a
     limit of the library needs them.
