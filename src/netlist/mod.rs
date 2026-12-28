@@ -8,12 +8,15 @@ pub(crate) mod abc_bridge;
 pub(crate) mod attributes;
 pub(crate) mod cell;
 pub(crate) mod check;
+pub(crate) mod clock_gates;
 pub(crate) mod cones;
 pub(crate) mod constants;
 pub(crate) mod construct;
 pub(crate) mod cover;
+pub(crate) mod enables;
 pub(crate) mod expand;
 pub(crate) mod fanout;
+pub(crate) mod flops;
 pub(crate) mod gate_set;
 pub(crate) mod liberty;
 pub(crate) mod library;
@@ -48,12 +51,14 @@ pub use abc_bridge::{Abc, map_with_abc};
 pub use attributes::*;
 pub use cell::CellOp;
 pub use check::{NetlistForm, check_netlist, is_fully_mapped};
+pub use clock_gates::map_clock_gates;
 pub use cones::{Cones, Source};
 pub use constants::map_ties;
 pub use cover::{
     Cover, CoverCell, CoverEffort, CoverError, CoverTiming, DelayGoal, GateDelays, RegisterDelays,
     map_for_area, map_for_delay,
 };
+pub use enables::map_enables;
 pub use expand::expand_cells;
 pub use fanout::buffer_fanout;
 pub use gate_set::{GateSet, LibraryGate, Match, Skipped};
@@ -63,7 +68,7 @@ pub use liberty::{
 };
 pub use library::{CellDefOp, LibraryOp, YieldOp};
 pub use matching::{CutGates, CutMatch};
-pub use registers::map_registers;
+pub use registers::{RegisterOptions, map_registers, map_registers_with};
 pub use sdc::{ClockPeriod, Timing, write_sdc};
 pub use tie::TieOp;
 pub use timer::{Sizing, Timer, TimerOptions, Violation, size_cells};

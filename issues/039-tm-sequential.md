@@ -11,11 +11,17 @@ See the referenced phase of the technology-mapping work plan. ABC remains the or
 
 ## Scope
 
-- [ ] Generalize register mapping; clock-gate cells; `dont_touch` synchronizers; XOR, MUX, AOI/OAI and adder cells.
+- [x] Generalize register mapping: flops with an enable (`map_enables`) and scan flops.
+- [x] Clock-gate cells (`map_clock_gates`).
+- [x] XOR, MUX and AOI/OAI cells: the cover matches them like any other cell since #036.
+- [ ] `dont_touch` synchronizers: they wait for the `seq` ops of step P5-2 of the industrial plan, in #049.
+- [ ] Adder cells with two outputs: moved to #040.
 
 ## Acceptance criteria
 
-- [ ] Every register idiom maps to the cheapest legal cell.
+- [x] Every register idiom maps to the cheapest legal cell. In `sky130_fd_sc_hd` this is never a flop
+      with an enable: a plain flop with an `o21ai` and a `nand2` is smaller. See "Flops with an enable" in
+      `docs/netlist_dialect.md`.
 
 ## What this unlocks
 

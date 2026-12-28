@@ -14,6 +14,7 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Timing analysis | implemented (`Timer`), see [Timing](#timing) |
 | Drive strengths, and the limits of the library | implemented (`size_cells`), see [Sizing](#sizing) |
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
+| Flops with an enable, scan flops and clock gates | implemented (`map_enables`, `RegisterOptions`, `map_clock_gates`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
 | Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
 | Timing constraints (SDC) | implemented (`write_sdc`), see [Timing constraints](#timing-constraints) |
@@ -529,7 +530,9 @@ flop: tables(clock slew, load) ─► net: arrival, slew ─► cell: tables(sle
   the wires are an estimate, and their resistance is not counted.
 - **Several inputs:** the latest arrival and the largest slew count, even if they come from different inputs. That is
   never too early.
-- **Paths** start at a port or a flop, and end there. There is one clock, which reaches every flop at the same time.
+- **Paths** start at a port or a flop, and end there or at the enable of a clock gate. There is one clock, which
+  reaches every flop and every clock gate at the same time, also through a gate: the clock tree has to balance that.
+  The nets of clocks have no arrival and no limits.
   A path from an asynchronous reset is not timed, as in [the constraints](#timing-constraints). Hold times are not
   checked, as they depend on the clock tree.
 - **After a change of one cell**, only the nets that can change are computed again: those that it reads, and what
@@ -613,16 +616,18 @@ So one register can use two kinds of flop.
 
 - **Which flops count:** those that take their input at the rising edge, where `seq`
   registers do, whose next state is exactly the data pin, and which show the state on
-  an output. Flops with a scan input or an enable are left out, and so are those with
-  both a `clear` and a `preset`, whose unused pin would need a tie. Of the rest the
-  one with the smallest `area` is taken, unless it is `dont_use`.
+  an output. Flops with an enable are for [`map_enables`](#flops-with-an-enable), and those
+  with scan pins for [`RegisterOptions`](#scan-flops). Those with both a `clear` and a
+  `preset`, whose unused pin would need a tie, are left out. Of the rest the one with the
+  smallest `area` is taken, unless it is `dont_use`.
 - **Polarity:** a flop whose pin is active at the level of the reset is preferred, also
   if it is larger. Otherwise the smallest inverter adapts the reset, between
   `seq.from_reset` and `seq.to_reset`. All flops on one reset share it.
 - **Order of the passes:**
 
 ```text
-strict AIG ─► lower_sync_resets ─► lower_to_strict_aig ─► map_with_abc ─► map_registers
+strict AIG ─► lower_sync_resets ─► lower_to_strict_aig ─► map_enables (optional)
+           ─► map_with_abc, map_for_area or map_for_delay ─► map_clock_gates ─► map_registers
            ─► map_ties ─► buffer_fanout ─► fully mapped
 ```
 
@@ -638,6 +643,57 @@ a `preset` pin.
 The test `tools/irsim/tests/map.rs` does all of this for R1–R5. It counts that a bit has
 an asynchronous reset to 0 or to 1 exactly if it has one in the source, and has ABC
 prove that the next states are the same, with each reset as logic.
+
+### Flops with an enable
+
+`map_enables(ctx, module, library, gates, options)` finds the register bits that load a value
+or keep their own, and gives them a flop that does this by itself:
+
+```text
+next = enable ? data : state        becomes        flop(clock, data, enable)
+```
+
+- **It runs before the logic is mapped**, on the strict AIG. Afterwards the multiplexer would
+  be hidden in other cells. The mappers therefore accept cells that are there already, and
+  treat their pins like those of a register.
+- **Only where it is smaller:** the flop must have less area than the flop without an enable
+  and the cheapest cells for one multiplexer together. The inverses of the enable and of the
+  data count as free, because words share them. The logic must have no other reader, as it
+  would stay otherwise.
+- **Not in `sky130_fd_sc_hd`:** its flop with an enable has 30.03 µm², but a flop, an `o21ai`
+  and a `nand2` have 28.78. With a `mux2` as the measure, which gives 31.28, R3 became 1.7%
+  larger and R5 0.1%. The test on R3 therefore takes the complex gates away.
+- **All polarities** of the enable and of the data count. An inverse that is needed becomes a
+  node, and is mapped with the logic.
+- **Whole registers:** if one bit gets an enable, all bits of the register become flops now, so
+  that the order of the flops stays that of the registers. Gate G3 pairs them by it.
+- **Preserved:** the clock, the reset and the next state of each bit. **Discarded:** that the
+  state was logic in front of the register.
+- **Not done:** an enable is not looked for behind other logic, such as a synchronous reset
+  that comes after the multiplexer.
+
+### Scan flops
+
+`map_registers_with` and `map_enables` take `RegisterOptions { scan }`. With `scan`, only flops
+with scan pins are used, and their pins are tied to the level at which the flop works as if it
+had none. The function is the same, and the area is larger. Connecting the pins to a chain is
+left to a later step.
+
+### Clock gates
+
+`map_clock_gates` replaces each `seq.clock_gate` by the smallest clock gate cell of the library.
+
+- **It never becomes logic.** An AND in the clock could let a glitch through, so a library
+  without such a cell is an error, and the module stays as it was.
+- **When the enable counts:** the cell samples it while the clock is low, as the op does. The
+  reader of Liberty files takes no other kind.
+- **A pin for testing** is tied to 0, for which it does nothing.
+- **Names:** the gate for a clock `slow` is the instance `slow_gate`.
+- **Later steps** leave the net behind it alone, like every clock: no buffer is put there, and
+  its load and slew are not checked, because place and route builds the clock tree. The
+  constraints name only the clock at the port, as tools follow it through the cell.
+- **Proofs:** `expand_cells` turns it back into `seq.clock_gate`. AIGER cannot express one, so
+  `module_to_aig` refuses it, and ABC cannot prove such a design.
 
 ## Constants and fanout
 
@@ -770,13 +826,14 @@ in that list. Each connection is evaluated for every input.
 `expand_cells(ctx, module, libraries)` goes back from cells to `synth`, for checking. Logic
 cells become `synth.and_inv`, and ties become constants. A flop becomes one register:
 `seq.firreg` with an asynchronous reset if it has a clear or a preset, else
-`seq.compreg`. The registers have the order of the flops.
+`seq.compreg`. An enable becomes logic in front of it. The registers have the order of the flops. A clock gate
+becomes `seq.clock_gate`.
 
 - **Preserved:** the function of every output and register, and the kind, polarity and
   value of each reset.
 - **Dropped:** which cells there were, their instance names and `dont_touch`.
-- **Errors:** a cell without a function (latch, clock gate, macro), a flop of the falling
-  edge, and one with both a clear and a preset. The module is then not changed.
+- **Errors:** a cell without a function (latch, macro), a clock gate whose pin for testing is not
+  tied to 0, a flop of the falling edge, and one with both a clear and a preset. The module is then not changed.
 
 ## Gate G3
 
@@ -808,8 +865,9 @@ wrong when the second one fails.
   transparent latch, or through combinational paths of a macro, is not found.
 - The verifier of `hw.module` follows no path through a `netlist.cell`, because
   it does not know the library. Only `check_netlist` finds such loops.
-- `map_registers` uses no enable flops, although the enable is then a multiplexer in
-  front of each bit, and no flops of a falling edge.
+- `map_registers` uses no flops of a falling edge, and none for their `QN` output.
+- Synchronizers are not mapped, as `seq` has no ops for them yet. A cell can be kept with
+  `dont_touch`.
 - `buffer_fanout` counts readers, not their capacitance. A word that goes straight from an
   input to an output port counts as no reader of its bits.
 - That each macro has a LEF is not checked.

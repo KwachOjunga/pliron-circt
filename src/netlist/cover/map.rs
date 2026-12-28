@@ -16,7 +16,7 @@ use super::{Cover, CoverEffort, CoverTiming, GateDelays};
 use crate::{
     hw::ModuleOp,
     netlist::{
-        ArcKind, ArcTables, CellDefOp, GateSet, LibraryOp, LibraryTiming,
+        ArcKind, ArcTables, CellDefOp, CellOp, GateSet, LibraryOp, LibraryTiming,
         cones::{Cones, Source},
         construct::{Nets, Part, build},
     },
@@ -117,7 +117,7 @@ pub fn map_for_delay(
 ) -> Result<(usize, f64)> {
     let cones = Cones::new(ctx, module)?;
     let arrival = |leaf: &Value| {
-        let from_register = comes_from_register(ctx, *leaf);
+        let from_register = comes_from_register(ctx, library, *leaf);
         if from_register {
             goal.registers.clock_to_output
         } else {
@@ -127,7 +127,7 @@ pub fn map_for_delay(
     let mut margins = vec![0.0; cones.aig.outputs.len()];
     for (root, source) in &cones.roots {
         if let Source::Output(index) = source
-            && goes_to_register(ctx, *root)
+            && goes_to_register(ctx, library, *root)
             && let Some(margin) = margins.get_mut(*index)
         {
             *margin = goal.registers.setup;
@@ -146,18 +146,23 @@ pub fn map_for_delay(
     Ok((count, delay))
 }
 
-fn is_register(ctx: &Context, op: Ptr<Operation>) -> bool {
-    Operation::is_op::<CompRegOp>(op, ctx) || Operation::is_op::<FirRegOp>(op, ctx)
+/// Whether `op` is a register, or a flop that is mapped already.
+fn is_register(ctx: &Context, library: &LibraryOp, op: Ptr<Operation>) -> bool {
+    let cell = Operation::get_op::<CellOp>(op, ctx).and_then(|cell| cell.cell(ctx).ok());
+    let def = cell.and_then(|cell| library.cell(ctx, cell.cell.as_ref()));
+    Operation::is_op::<CompRegOp>(op, ctx)
+        || Operation::is_op::<FirRegOp>(op, ctx)
+        || def.is_some_and(|def| def.flop(ctx).is_some())
 }
 
 /// Whether a bit is one of a register, looking through the routing of bits.
-fn comes_from_register(ctx: &Context, bit: Value) -> bool {
+fn comes_from_register(ctx: &Context, library: &LibraryOp, bit: Value) -> bool {
     let mut waiting = vec![bit];
     while let Some(value) = waiting.pop() {
         let Some(op) = value.defining_op() else {
             continue;
         };
-        if is_register(ctx, op) {
+        if is_register(ctx, library, op) {
             return true;
         }
         if is_routing(ctx, op) {
@@ -168,11 +173,11 @@ fn comes_from_register(ctx: &Context, bit: Value) -> bool {
 }
 
 /// Whether a register reads a bit, looking through the routing of bits.
-fn goes_to_register(ctx: &Context, bit: Value) -> bool {
+fn goes_to_register(ctx: &Context, library: &LibraryOp, bit: Value) -> bool {
     let mut waiting = vec![bit];
     while let Some(value) = waiting.pop() {
         for user in value.uses(ctx).into_iter().map(|u| u.user_op()) {
-            if is_register(ctx, user) {
+            if is_register(ctx, library, user) {
                 return true;
             }
             if is_routing(ctx, user) {

@@ -1,3 +1,20 @@
+# Unreleased
+
+## Added
+
+  - `netlist::map_enables` gives registers that keep their value flops with an enable, where
+    that is smaller than a multiplexer in front of a flop.
+  - `netlist::map_registers_with` can choose scan flops, with their scan pins tied off.
+  - `netlist::map_clock_gates` maps `seq.clock_gate` to a clock gate cell, and never to logic.
+    `netlist::expand_cells` turns it back.
+  - The forms of `synth` allow `seq.clock_gate`. `synth::module_to_aig` refuses it, as AIGER
+    has no gated clocks.
+
+## Changed
+
+  - `netlist::Timer` does not time the nets of clocks, so that `netlist::size_cells` puts no
+    buffer behind a clock gate.
+
 # v0.4.0
 
 A breaking release, for one attribute of `seq.hlmem`. It adds the way from the
