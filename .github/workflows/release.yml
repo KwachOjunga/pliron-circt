@@ -1,0 +1,107 @@
+# Builds v-parser for each platform, and packages the crate. For a tag v*, the files go
+# to a draft release on GitHub. Publishing the draft, and the crate, is done by hand.
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - ".github/workflows/release.yml"
+      - "Cargo.toml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  binary:
+    name: v-parser (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        # The oldest runners, so that the binaries need no recent glibc.
+        - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+        - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+        - { os: macos-15-intel, target: x86_64-apple-darwin }
+        - { os: macos-latest, target: aarch64-apple-darwin }
+        - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ matrix.target }}
+    - name: Build
+      run: cargo build --locked --release -p v-parser --target ${{ matrix.target }}
+    - name: Import an example
+      run: |
+        "target/${{ matrix.target }}/release/v-parser" --format compact \
+          --reset rst --reset-kind sync v-parser/examples/counter/counter.sv | tee out.txt
+        grep -q '^module counter' out.txt
+    - name: Package
+      run: |
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+        name="v-parser-pliron-circt-v$version-${{ matrix.target }}"
+        mkdir -p "$name" dist
+        cp "target/${{ matrix.target }}/release/v-parser"* "$name/"
+        rm -f "$name"/*.d "$name"/*.pdb
+        cp -r v-parser/README.md v-parser/examples CHANGELOG.md LICENSE "$name/"
+        if [ "$RUNNER_OS" = Windows ]; then
+          7z a "dist/$name.zip" "$name"
+        else
+          tar -czf "dist/$name.tar.gz" "$name"
+        fi
+    - uses: actions/upload-artifact@v4
+      with:
+        name: release-${{ matrix.target }}
+        if-no-files-found: error
+        path: dist/*
+
+  crate:
+    name: Crate
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@stable
+    - name: The tag is the version of the crate
+      if: github.ref_type == 'tag'
+      run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+    - run: cargo package --locked -p pliron-circt
+    - uses: actions/upload-artifact@v4
+      with:
+        name: release-crate
+        if-no-files-found: error
+        path: target/package/*.crate
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [binary, crate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: release-*
+        merge-multiple: true
+        path: dist
+    - name: Create the draft
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The entry of this version in the changelog.
+        awk -v h="# $GITHUB_REF_NAME" '/^# /{on=($0==h);next} on' CHANGELOG.md > notes.md
+        test -s notes.md
+        (cd dist && sha256sum * > SHA256SUMS)
+        gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+          --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
