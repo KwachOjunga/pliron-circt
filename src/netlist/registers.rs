@@ -21,8 +21,9 @@ use pliron::{
 };
 
 use super::{
-    attributes::{ActiveLevel, CellClass, ClockEdge, FlopOutput, PinKind},
+    attributes::{ActiveLevel, CellClass, PinKind},
     cell::CellOp,
+    flops::{Async, Flop, Role, choose, usable_flops},
     library::{CellDefOp, LibraryOp, area},
     names::InstanceNames,
     tie::TieOp,
@@ -32,7 +33,7 @@ use crate::{
     hw::ModuleOp,
     seq::{CompRegOp, FirRegOp, FromResetOp, ToResetOp},
     synth::{
-        AndInvOp,
+        AndInvOp, Literal,
         bit_blast::{bit_of, erase_unused_routing},
         builder::index_attr,
     },
@@ -43,7 +44,8 @@ use crate::{
 ///
 /// A bit gets the smallest flop that
 /// - takes its input at the rising edge, which is when `seq` registers do, and
-///   does nothing else with it: no scan input and no enable;
+///   does nothing else with it: no scan input and no enable, for which there is
+///   [`map_enables`](super::map_enables);
 /// - has a pin that sets the state to the reset value of the bit, if the
 ///   register has an asynchronous reset, and no asynchronous pin otherwise.
 ///
@@ -60,13 +62,41 @@ use crate::{
 /// net `count_k`. Without a name it is `reg_k`. An input bit that is constant
 /// gets a `netlist.tie` without a cell.
 pub fn map_registers(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) -> Result<usize> {
-    let flops = usable_flops(ctx, library)?;
+    map_registers_with(ctx, module, library, RegisterOptions::default())
+}
+
+/// How registers become flops.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RegisterOptions {
+    /// Use only flops with scan pins, and tie these so that the flops work as if they had
+    /// none. A later step can then connect the scan chain.
+    pub scan: bool,
+}
+
+/// Like [`map_registers`], with a choice of flops.
+pub fn map_registers_with(
+    ctx: &mut Context,
+    module: &ModuleOp,
+    library: &LibraryOp,
+    options: RegisterOptions,
+) -> Result<usize> {
+    let flops = usable_flops(ctx, library, options.scan)?;
     let mut plans = Vec::new();
     for op in module.get_body(ctx).deref(ctx).iter(ctx) {
         if let Some(plan) = Plan::new(ctx, op, &flops)? {
             plans.push(plan);
         }
     }
+    replace_registers(ctx, module, library, &plans)
+}
+
+/// Put the flops of `plans` into `module`. Returns how many there are.
+pub(super) fn replace_registers(
+    ctx: &mut Context,
+    module: &ModuleOp,
+    library: &LibraryOp,
+    plans: &[Plan],
+) -> Result<usize> {
     let inverter = if plans.iter().any(Plan::needs_inverter) {
         let Some(cell) = smallest_inverter(ctx, library)? else {
             return verify_err!(
@@ -87,9 +117,10 @@ pub fn map_registers(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) 
         inverter,
         inverted: HashMap::new(),
         ties: HashMap::new(),
+        complements: HashMap::new(),
         count: 0,
     };
-    for plan in &plans {
+    for plan in plans {
         mapper.register(plan)?;
     }
     let count = mapper.count;
@@ -97,70 +128,6 @@ pub fn map_registers(ctx: &mut Context, module: &ModuleOp, library: &LibraryOp) 
     flatten_concats(ctx, module);
     erase_unused_routing(ctx, body);
     Ok(count)
-}
-
-/// The pin that resets a flop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Async {
-    /// The state that it sets.
-    value: bool,
-    active: ActiveLevel,
-}
-
-/// A flop that a register bit can become.
-#[derive(Clone, Copy)]
-struct Flop {
-    def: CellDefOp,
-    reset: Option<Async>,
-    /// Which output shows the state.
-    output: usize,
-    area: f64,
-}
-
-/// The flops that only store their input, smallest first.
-fn usable_flops(ctx: &Context, library: &LibraryOp) -> Result<Vec<Flop>> {
-    let mut flops = Vec::new();
-    for def in library.cells(ctx) {
-        let Some(flop) = def.flop(ctx) else {
-            continue;
-        };
-        if def.is_dont_use(ctx) || flop.edge != ClockEdge::Rising {
-            continue;
-        }
-        let reset = match (flop.clear, flop.preset) {
-            (None, None) => None,
-            (Some(pin), None) => Some((false, pin.active)),
-            (None, Some(pin)) => Some((true, pin.active)),
-            // The other pin would have to be tied to a level.
-            (Some(_), Some(_)) => continue,
-        };
-        // The arguments are the inputs without the clock and the asynchronous
-        // pins, and then the state.
-        let data = def.inputs(ctx)?.into_iter();
-        let data: Vec<PinKind> = data
-            .map(|p| p.kind)
-            .filter(|k| !matches!(k, PinKind::Clock | PinKind::AsyncReset | PinKind::AsyncSet))
-            .collect();
-        let Some(function) = def.function(ctx) else {
-            continue;
-        };
-        let first = function.deref(ctx).arguments().next();
-        let stores_its_input =
-            data == [PinKind::Data] && def.yielded(ctx).first().copied() == first;
-        let output = flop.outputs.iter().position(|o| *o == FlopOutput::State);
-        let (true, Some(output)) = (stores_its_input, output) else {
-            continue;
-        };
-        flops.push(Flop {
-            def,
-            reset: reset.map(|(value, active)| Async { value, active }),
-            output,
-            area: area(ctx, &def),
-        });
-    }
-    // Of two with the same area, the first in the library stays first.
-    flops.sort_by(|a, b| a.area.total_cmp(&b.area));
-    Ok(flops)
 }
 
 /// The smallest cell that computes the inverse of its only input.
@@ -194,16 +161,25 @@ fn smallest_inverter(ctx: &Context, library: &LibraryOp) -> Result<Option<CellDe
 }
 
 /// A register, and what each of its bits becomes, lowest first.
-struct Plan {
-    op: Ptr<Operation>,
+pub(super) struct Plan {
+    pub op: Ptr<Operation>,
     /// The level at which its reset is active, if it has one.
     reset: Option<ActiveLevel>,
-    flops: Vec<Flop>,
+    pub flops: Vec<Flop>,
+    /// The data and the enable of each bit whose flop has an enable.
+    pub holds: HashMap<usize, Hold>,
+}
+
+/// What a bit loads, and when. Otherwise it keeps its state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Hold {
+    pub data: Literal,
+    pub enable: Literal,
 }
 
 impl Plan {
     /// A plan for `op`, or `None` if it is not a register.
-    fn new(ctx: &Context, op: Ptr<Operation>, flops: &[Flop]) -> Result<Option<Self>> {
+    pub fn new(ctx: &Context, op: Ptr<Operation>, flops: &[Flop]) -> Result<Option<Self>> {
         let loc = op.deref(ctx).loc();
         let reset = if Operation::is_op::<CompRegOp>(op, ctx) {
             None
@@ -241,7 +217,7 @@ impl Plan {
                     })
                 }
             };
-            let Some(flop) = choose(flops, wanted) else {
+            let Some(flop) = choose(flops, wanted, false) else {
                 return verify_err!(
                     loc,
                     "the library has no flop for a register bit {}",
@@ -252,12 +228,13 @@ impl Plan {
                     }
                 );
             };
-            chosen.push(flop);
+            chosen.push(flop.clone());
         }
         Ok(Some(Plan {
             op,
             reset: reset.map(|(active, _)| active),
             flops: chosen,
+            holds: HashMap::new(),
         }))
     }
 
@@ -269,15 +246,6 @@ impl Plan {
     }
 }
 
-/// The first flop that resets as `wanted` says, or else the first that needs
-/// the reset inverted.
-fn choose(flops: &[Flop], wanted: Option<Async>) -> Option<Flop> {
-    let same = flops.iter().find(|f| f.reset == wanted);
-    let value = |a: Option<Async>| a.map(|a| a.value);
-    same.or_else(|| flops.iter().find(|f| value(f.reset) == value(wanted)))
-        .copied()
-}
-
 struct Mapper<'a> {
     ctx: &'a mut Context,
     library: &'a LibraryOp,
@@ -287,6 +255,8 @@ struct Mapper<'a> {
     /// The inverse of each reset that has been needed so far.
     inverted: HashMap<Value, Value>,
     ties: HashMap<bool, Value>,
+    /// The inverse of each net of logic that has been needed so far.
+    complements: HashMap<Value, Value>,
     count: usize,
 }
 
@@ -313,6 +283,7 @@ impl Mapper<'_> {
         let wide = plan.flops.len() > 1;
         let mut bits = Vec::new();
         for (index, (flop, data)) in plan.flops.iter().zip(inputs).enumerate() {
+            let hold = plan.holds.get(&index).copied();
             let reset = match (signal, flop.reset) {
                 (Some(signal), Some(pin)) if plan.reset != Some(pin.active) => {
                     Some(self.invert(signal, at, &loc)?)
@@ -320,11 +291,19 @@ impl Mapper<'_> {
                 _ => signal,
             };
             let mut nets = Vec::new();
-            for pin in flop.def.inputs(self.ctx)? {
-                nets.extend(match pin.kind {
-                    PinKind::Clock => Some(*clock),
-                    PinKind::AsyncReset | PinKind::AsyncSet => reset,
-                    _ => Some(data),
+            for role in &flop.roles {
+                nets.extend(match role {
+                    Role::Clock => Some(*clock),
+                    Role::Reset => reset,
+                    Role::Data => Some(match hold {
+                        Some(hold) => self.literal(hold.data, at, &loc),
+                        None => data,
+                    }),
+                    Role::Enable(level) => hold.map(|hold| {
+                        let (enable, inverted) = hold.enable;
+                        self.literal((enable, inverted == *level), at, &loc)
+                    }),
+                    Role::Constant(level) => Some(self.tie(*level, at, &loc)),
                 });
             }
             let suffix = if wide {
@@ -353,23 +332,40 @@ impl Mapper<'_> {
         Ok(())
     }
 
+    /// A constant net. All of the same value are one.
+    fn tie(&mut self, bit: bool, at: Ptr<Operation>, loc: &Location) -> Value {
+        if let Some(net) = self.ties.get(&bit) {
+            return *net;
+        }
+        let tie = TieOp::new(self.ctx, bit);
+        self.insert(&tie, at, loc);
+        let net = tie.result(self.ctx);
+        self.ties.insert(bit, net);
+        net
+    }
+
+    /// The net of a literal, with a node if it is inverted.
+    fn literal(&mut self, (v, inverted): Literal, at: Ptr<Operation>, loc: &Location) -> Value {
+        if !inverted {
+            return v;
+        }
+        if let Some(net) = self.complements.get(&v) {
+            return *net;
+        }
+        let node = AndInvOp::new(self.ctx, &[(v, true)], v.get_type(self.ctx));
+        self.insert(&node, at, loc);
+        let net = node.result(self.ctx);
+        self.complements.insert(v, net);
+        net
+    }
+
     /// The bits of `v`, which goes into a register, lowest first.
     fn input_bits(&mut self, v: Value, at: Ptr<Operation>, loc: &Location) -> Result<Vec<Value>> {
         let width = get_integer_width(self.ctx, v.get_type(self.ctx))?;
         if let Some(constant) = get_constant_value(self.ctx, v) {
             let mut bits = Vec::new();
             for bit in (0..width).filter_map(|i| bit_of(&constant, i)) {
-                let net = match self.ties.get(&bit) {
-                    Some(net) => *net,
-                    None => {
-                        let tie = TieOp::new(self.ctx, bit);
-                        self.insert(&tie, at, loc);
-                        let net = tie.result(self.ctx);
-                        self.ties.insert(bit, net);
-                        net
-                    }
-                };
-                bits.push(net);
+                bits.push(self.tie(bit, at, loc));
             }
             return Ok(bits);
         }

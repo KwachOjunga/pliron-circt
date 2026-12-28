@@ -23,7 +23,7 @@ use pliron::{
 };
 
 use super::{
-    attributes::{ActiveLevel, CellRefAttr, ClockEdge, FlopAttr, FlopOutput, PinKind},
+    attributes::{ActiveLevel, CellClass, CellRefAttr, ClockEdge, FlopAttr, FlopOutput, PinKind},
     cell::CellOp,
     check::{NetlistForm, check_netlist},
     library::{CellDefOp, LibraryOp},
@@ -31,7 +31,7 @@ use super::{
 };
 use crate::{
     hw::{ConstantOp, ModuleOp},
-    seq::{CompRegOp, FirRegOp},
+    seq::{ClockGateOp, CompRegOp, FirRegOp},
     synth::AndInvOp,
 };
 
@@ -41,6 +41,8 @@ use crate::{
 /// Logic becomes `synth.and_inv`. A flop becomes one register, in the same place:
 /// `seq.firreg` with an asynchronous reset if it has a clear or preset pin, and
 /// `seq.compreg` if not. So the registers have the order of the flops.
+///
+/// A clock gate becomes `seq.clock_gate`.
 ///
 /// This is for checking, and undoes no optimization. A cell without a function,
 /// a flop of the falling edge, and one with both a clear and a preset are
@@ -66,12 +68,17 @@ pub fn expand_cells(
     // Find out first whether all of it can be done.
     let mut cells = Vec::new();
     let mut ties = Vec::new();
+    let mut gates = Vec::new();
     for op in module.get_body(ctx).deref(ctx).iter(ctx) {
         if let Some(cell) = Operation::get_op::<CellOp>(op, ctx) {
             let reference = cell.cell(ctx)?;
             let Some(def) = definitions.get(&reference).copied() else {
                 return verify_err!(op.deref(ctx).loc(), "cell {} is unknown", reference.cell);
             };
+            if def.class(ctx)? == CellClass::ClockGate {
+                gates.push((cell, def));
+                continue;
+            }
             let reason = match (def.function(ctx), def.flop(ctx)) {
                 (None, _) => "its function is not known",
                 (_, Some(f)) if f.edge != ClockEdge::Rising => "it uses the falling edge",
@@ -89,7 +96,20 @@ pub fn expand_cells(
         ties.extend(Operation::get_op::<TieOp>(op, ctx));
     }
 
+    for (cell, def) in &gates {
+        clock_gate_inputs(ctx, cell, def)?;
+    }
     let count = cells.len().saturating_add(ties.len());
+    let count = count.saturating_add(gates.len());
+    for (cell, def) in gates {
+        let (clock, enable) = clock_gate_inputs(ctx, &cell, &def)?;
+        let op = cell.get_operation();
+        let gate = ClockGateOp::new(ctx, clock, enable, clock.get_type(ctx));
+        insert(ctx, &gate, op);
+        let (old, new) = (op.deref(ctx).get_result(0), gate.result(ctx));
+        replace(ctx, old, new);
+        Operation::erase(op, ctx);
+    }
     for (cell, def) in cells {
         expand_cell(ctx, cell.get_operation(), &def)?;
     }
@@ -100,6 +120,32 @@ pub fn expand_cells(
         Operation::erase(op, ctx);
     }
     Ok(count)
+}
+
+/// The clock and the enable of a clock gate. Its pin for testing must be 0, as the function
+/// is not known otherwise.
+fn clock_gate_inputs(ctx: &Context, cell: &CellOp, def: &CellDefOp) -> Result<(Value, Value)> {
+    let loc = cell.loc(ctx);
+    let (mut clock, mut enable) = (None, None);
+    let nets: Vec<Value> = cell.get_operation().deref(ctx).operands().collect();
+    for (pin, net) in def.inputs(ctx)?.iter().zip(nets) {
+        match pin.kind {
+            PinKind::Clock => clock = Some(net),
+            PinKind::Data if enable.is_none() => enable = Some(net),
+            PinKind::ScanEnable => {
+                let tie = net.defining_op();
+                let tie = tie.and_then(|op| Operation::get_op::<TieOp>(op, ctx));
+                if tie.map(|tie| tie.value(ctx)).transpose()? != Some(false) {
+                    return verify_err!(loc, "the test pin of a clock gate must be tied to 0");
+                }
+            }
+            _ => return verify_err!(loc, "a clock gate has a pin that is not known"),
+        }
+    }
+    let (Some(clock), Some(enable)) = (clock, enable) else {
+        return verify_err!(loc, "a clock gate must have a clock and an enable");
+    };
+    Ok((clock, enable))
 }
 
 fn expand_cell(ctx: &mut Context, op: Ptr<Operation>, def: &CellDefOp) -> Result<()> {

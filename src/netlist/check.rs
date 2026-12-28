@@ -26,7 +26,7 @@ use super::{
 use crate::{
     comb::{ConcatOp, ExtractOp},
     hw::{ConstantOp, InstanceOp, ModuleOp, OutputOp, cycles::check_comb_cycles_with},
-    seq::{CompRegOp, FirRegOp, FromResetOp, ToResetOp},
+    seq::{ClockGateOp, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
     state_boundary::breaks_path,
     synth::{
         AndInvOp,
@@ -99,11 +99,12 @@ pub fn is_fully_mapped(ctx: &Context, module: &ModuleOp, libraries: &[LibraryOp]
     check_netlist(ctx, module, libraries, NetlistForm::Mapped).is_ok()
 }
 
-/// Whether `op` is logic or a register that no cell implements yet.
+/// Whether `op` is logic, a register or a clock gate that no cell implements yet.
 pub(super) fn is_unmapped_logic(ctx: &Context, op: Ptr<Operation>) -> bool {
     Operation::is_op::<AndInvOp>(op, ctx)
         || Operation::is_op::<CompRegOp>(op, ctx)
         || Operation::is_op::<FirRegOp>(op, ctx)
+        || Operation::is_op::<ClockGateOp>(op, ctx)
 }
 
 struct Checker<'a> {

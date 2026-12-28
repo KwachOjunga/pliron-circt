@@ -6,11 +6,13 @@ use pliron::{
     context::Context, op::Op, operation::Operation, result::Result, value::Value, verify_error,
 };
 
+use super::{cell::CellOp, tie::TieOp};
 use crate::{
     comb::{CombFn, ExtractOp, eval::get_constant_value},
     hw::ModuleOp,
     synth::{
-        Aig, AigLit, AigOutput, AigerError, AndInvOp, Form, check_form, strict_aig::operands_first,
+        Aig, AigLit, AigOutput, AigerError, AndInvOp, Form, forms::check_form_with,
+        strict_aig::operands_first,
     },
 };
 
@@ -27,7 +29,7 @@ pub enum Source {
 /// The `synth.and_inv` nodes of a module, as a graph without latches.
 ///
 /// The graph is cut where the nodes meet anything else. A **leaf** is a bit
-/// that a node reads from a port, a register or an instance, and is input `i<n>`
+/// that a node reads from a port, a register, a cell or an instance, and is input `i<n>`
 /// of the graph. A **root** is a node that anything else reads. So registers
 /// stay in the module, with their clock and reset.
 pub struct Cones {
@@ -45,8 +47,8 @@ pub struct Cones {
 }
 
 impl Cones {
-    /// Cut the nodes out of `module`, which must be a strict AIG. This does not
-    /// change the module.
+    /// Cut the nodes out of `module`, which must be a strict AIG. It may have
+    /// cells and ties already, which stay as they are. This does not change the module.
     pub fn new(ctx: &Context, module: &ModuleOp) -> Result<Self> {
         cut(ctx, module)
     }
@@ -63,7 +65,8 @@ pub(super) fn output_name(index: usize) -> String {
 }
 
 fn cut(ctx: &Context, module: &ModuleOp) -> Result<Cones> {
-    check_form(ctx, module, Form::StrictAig)?;
+    let is_cell = |op| Operation::is_op::<CellOp>(op, ctx) || Operation::is_op::<TieOp>(op, ctx);
+    check_form_with(ctx, module, Form::StrictAig, &is_cell)?;
     let loc = module.loc(ctx);
     let to_ir = |e: AigerError| verify_error!(loc.clone(), "AIGER: {}", e);
     let missing = || verify_error!(loc.clone(), "a node reads a value without a literal");
