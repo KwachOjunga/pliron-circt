@@ -435,7 +435,8 @@ impl Design {
     }
 }
 
-/// Flops, an inverter and a NAND. A multiplexer takes 3 NANDs and an inverter: 8.
+/// Flops, an inverter and a NAND. A multiplexer takes 3 NANDs, and the inverse of the enable
+/// does not count: 6.
 fn with_enable(area: u32) -> String {
     let dffe = flop("dffe", area, "(D & E) | (IQ & !E)", "", E);
     flop("dff", 5, "D", "", "") + &dffe + INVERTERS + GATES
@@ -446,7 +447,7 @@ fn a_register_that_keeps_its_value_gets_an_enable() {
     // Every polarity of the enable, the data and the multiplexer.
     for case in 0..8 {
         let (off, low, invert) = (case & 1 != 0, case & 2 != 0, case & 4 != 0);
-        let mut d = Design::new(&with_enable(12), &[1, 1]);
+        let mut d = Design::new(&with_enable(10), &[1, 1]);
         let (q, register) = d.state("count");
         let next = d.hold((d.arg(3), off), (d.arg(2), low), (q, false), invert);
         Operation::replace_operand(register, &d.ctx, 1, next);
@@ -476,8 +477,8 @@ fn a_register_that_keeps_its_value_gets_an_enable() {
 
 #[test]
 fn an_enable_is_used_only_where_it_makes_the_area_smaller() {
-    // 5 for the flop and 8 for the multiplexer.
-    for (area, count) in [(12, 1), (13, 0), (14, 0)] {
+    // 5 for the flop and 6 for the multiplexer.
+    for (area, count) in [(10, 1), (11, 0), (12, 0)] {
         let mut d = Design::new(&with_enable(area), &[1, 1]);
         let (q, register) = d.state("q");
         let next = d.hold((d.arg(3), false), (d.arg(2), false), (q, false), false);
@@ -490,7 +491,7 @@ fn an_enable_is_used_only_where_it_makes_the_area_smaller() {
 #[test]
 fn a_multiplexer_that_is_needed_or_different_stays() {
     for case in 0..4 {
-        let mut d = Design::new(&with_enable(12), &[1, 1]);
+        let mut d = Design::new(&with_enable(10), &[1, 1]);
         let (q, register) = d.state("q");
         let (data, enable) = ((d.arg(2), false), (d.arg(3), false));
         let next = match case {
@@ -511,8 +512,61 @@ fn a_multiplexer_that_is_needed_or_different_stays() {
 }
 
 #[test]
+fn registers_with_enables_can_feed_each_other() {
+    // A shift register, whose bits are replaced one after the other. Also with a register
+    // that is the enable of the next, and with bits of one word.
+    let mut d = Design::new(&with_enable(10), &[1, 1]);
+    let enable = (d.arg(3), false);
+    let (first, a) = d.state("first");
+    let (second, b) = d.state("second");
+    let (third, c) = d.state("third");
+    let next = d.hold(enable, (d.arg(2), false), (first, false), false);
+    Operation::replace_operand(a, &d.ctx, 1, next);
+    let next = d.hold(enable, (first, true), (second, false), false);
+    Operation::replace_operand(b, &d.ctx, 1, next);
+    let next = d.hold((first, false), (second, false), (third, false), false);
+    Operation::replace_operand(c, &d.ctx, 1, next);
+    d.finish(&[third]);
+    assert_eq!(d.enables(RegisterOptions::default()), 3);
+    let cells = d.all::<CellOp>();
+    let state = |cell: &CellOp| cell.get_operation().deref(&d.ctx).get_result(0);
+    let [first, second, third] = cells[..] else {
+        panic!("three flops");
+    };
+    let nets = d.operands(&third);
+    assert!(nets.contains(&state(&first)) && nets.contains(&state(&second)));
+}
+
+#[test]
+fn the_bits_of_a_word_with_enables_can_shift() {
+    let mut d = Design::new(&with_enable(10), &[1, 1, 2]);
+    let q = d.register(d.arg(4), "shift");
+    let register = q.defining_op().unwrap();
+    let i1 = int_ty(&d.ctx, 1);
+    let mut bits = vec![];
+    for bit in 0..2 {
+        let bit = index_attr(&d.ctx, bit);
+        let bit = ExtractOp::new(&mut d.ctx, q, bit, i1);
+        d.append(&bit);
+        bits.push((bit.result(&d.ctx), false));
+    }
+    let enable = (d.arg(3), false);
+    let low = d.hold(enable, (d.arg(2), false), bits[0], false);
+    let high = d.hold(enable, bits[0], bits[1], false);
+    let ty = int_ty(&d.ctx, 2);
+    let word = ConcatOp::new(&mut d.ctx, vec![high, low], ty);
+    d.append(&word);
+    Operation::replace_operand(register, &d.ctx, 1, word.result(&d.ctx));
+    d.finish(&[q]);
+    assert_eq!(d.enables(RegisterOptions::default()), 2);
+    let cells = d.all::<CellOp>();
+    let low = cells[0].get_operation().deref(&d.ctx).get_result(0);
+    assert!(d.operands(&cells[1]).contains(&low));
+}
+
+#[test]
 fn a_word_can_have_both_kinds_of_flops() {
-    let mut d = Design::new(&with_enable(12), &[1, 1, 2]);
+    let mut d = Design::new(&with_enable(10), &[1, 1, 2]);
     let (q, register) = {
         let q = d.register(d.arg(4), "count");
         (q, q.defining_op().unwrap())
@@ -524,7 +578,8 @@ fn a_word_can_have_both_kinds_of_flops() {
     let state = (high.result(&d.ctx), false);
     let next = d.hold((d.arg(3), false), (d.arg(2), false), state, false);
     let ty = int_ty(&d.ctx, 2);
-    let word = ConcatOp::new(&mut d.ctx, vec![next, d.arg(2)], ty);
+    let bits = vec![next, d.arg(2)];
+    let word = ConcatOp::new(&mut d.ctx, bits, ty);
     d.append(&word);
     Operation::replace_operand(register, &d.ctx, 1, word.result(&d.ctx));
     d.finish(&[q]);
@@ -584,11 +639,12 @@ fn a_clock_gate_is_a_cell_and_comes_back() {
         let cells = plain() + &gate("icg_big", "9", "") + &cells;
         let mut d = Design::new(&cells, &[1, 1]);
         let (clock, ty) = (d.arg(0), d.arg(0).get_type(&d.ctx));
-        let gated = ClockGateOp::new(&mut d.ctx, clock, d.arg(3), ty);
+        let (data, enable) = (d.arg(2), d.arg(3));
+        let gated = ClockGateOp::new(&mut d.ctx, clock, enable, ty);
         d.append(&gated);
         let gated = d.name(gated.result(&d.ctx), "slow");
         let i1 = int_ty(&d.ctx, 1);
-        let q = CompRegOp::new(&mut d.ctx, gated, d.arg(2), i1);
+        let q = CompRegOp::new(&mut d.ctx, gated, data, i1);
         d.append(&q);
         let q = d.name(q.result(&d.ctx), "q");
         d.finish(&[q]);
@@ -614,7 +670,8 @@ fn a_clock_gate_is_a_cell_and_comes_back() {
 fn a_clock_gate_never_becomes_logic() {
     let mut d = Design::new(&plain(), &[1]);
     let (clock, ty) = (d.arg(0), d.arg(0).get_type(&d.ctx));
-    let gated = ClockGateOp::new(&mut d.ctx, clock, d.arg(2), ty);
+    let enable = d.arg(2);
+    let gated = ClockGateOp::new(&mut d.ctx, clock, enable, ty);
     d.append(&gated);
     d.finish(&[d.arg(2)]);
     let (module, library) = (d.module, d.library);

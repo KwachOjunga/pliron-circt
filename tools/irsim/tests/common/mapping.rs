@@ -6,10 +6,10 @@ use pliron::{context::Context, linked_list::ContainsLinkedList, op::Op, operatio
 use pliron_circt::{
     hw::ModuleOp,
     netlist::{
-        Abc, ClockPeriod, CoverEffort, DelayGoal, GateDelays, GateSet, LibraryOp, LibraryTiming,
-        RegisterDelays, RegisterOptions, Sizing, TimerOptions, Timing, buffer_fanout, map_enables,
-        map_for_area, map_for_delay, map_registers, map_ties, map_with_abc, read_liberty,
-        read_timing, size_cells, write_sdc,
+        Abc, CellDefOp, CellOp, ClockPeriod, CoverEffort, DelayGoal, GateDelays, GateSet,
+        LibraryOp, LibraryTiming, RegisterDelays, RegisterOptions, Sizing, TimerOptions, Timing,
+        buffer_fanout, map_clock_gates, map_enables, map_for_area, map_for_delay, map_registers,
+        map_ties, map_with_abc, read_liberty, read_timing, size_cells, write_sdc,
     },
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
@@ -43,8 +43,9 @@ pub fn all<T: Op>(ctx: &Context, module: &ModuleOp) -> Vec<T> {
 pub struct Counts {
     pub logic: usize,
     pub flops: usize,
-    /// Bits with an enable, whose flops are not in `flops` with the rest of their register.
+    /// Those of `flops` that have an enable.
     pub enables: usize,
+    pub clock_gates: usize,
     pub ties: usize,
     pub buffers: usize,
     pub sizing: Sizing,
@@ -153,7 +154,13 @@ pub fn map_all(
         }
     };
     let logic = logic.expect("map the logic");
-    let flops = map_registers(ctx, module, library).expect("map the registers");
+    let clock_gates = map_clock_gates(ctx, module, library).expect("map the clock gates");
+    map_registers(ctx, module, library).expect("map the registers");
+    // Those of `map_enables` too, which makes flops of whole registers.
+    let flops = all::<CellOp>(ctx, module)
+        .into_iter()
+        .filter(|cell| definition(ctx, library, cell).flop(ctx).is_some())
+        .count();
     let ties = map_ties(ctx, module, library).expect("map the constants");
     let buffer = format!("{LIBRARY}__buf_4");
     let buffers = buffer_fanout(ctx, module, library, &buffer, MAX_FANOUT).expect("buffer");
@@ -172,10 +179,26 @@ pub fn map_all(
         logic,
         flops,
         enables,
+        clock_gates,
         ties,
         buffers: buffers + sizing.buffers,
         sizing,
     }
+}
+
+/// The definition of a cell in a module.
+pub fn definition(ctx: &Context, library: &LibraryOp, cell: &CellOp) -> CellDefOp {
+    let name: String = cell.cell(ctx).expect("a cell").cell.into();
+    library.cell(ctx, &name).expect("a cell of the library")
+}
+
+/// The area of all cells of a module, in µm².
+pub fn area(ctx: &Context, module: &ModuleOp, library: &LibraryOp) -> f64 {
+    let area = |cell: CellOp| {
+        let area = definition(ctx, library, &cell).get_attr_area(ctx);
+        area.map_or(0.0, |a| f64::from(a.clone()))
+    };
+    all::<CellOp>(ctx, module).into_iter().map(area).sum()
 }
 
 /// The mapper with sizes, for the clock of `design`.

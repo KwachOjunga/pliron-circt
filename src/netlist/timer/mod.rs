@@ -12,7 +12,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use pliron::{
     builtin::op_interfaces::SymbolOpInterface, context::Context, linked_list::ContainsLinkedList,
-    op::Op, operation::Operation, result::Result, value::Value, verify_err, verify_error,
+    op::Op, operation::Operation, result::Result, r#type::Typed, value::Value, verify_err,
+    verify_error,
 };
 
 use super::{
@@ -22,7 +23,10 @@ use super::{
 };
 pub use sizing::{Sizing, size_cells};
 
-use crate::hw::{ModuleOp, OutputOp};
+use crate::{
+    hw::{ModuleOp, OutputOp},
+    seq::ClockType,
+};
 use model::{Arc, Model};
 
 /// Something for a rising and for a falling edge.
@@ -34,7 +38,8 @@ const ALWAYS: Edges = [f64::INFINITY; 2];
 /// What is outside of the netlist. Times are in ns, and capacitances in pF.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TimerOptions {
-    /// The period of the only clock. Its edges are at every flop at the same time.
+    /// The period of the only clock. Its edges are at every flop and every clock gate at the
+    /// same time, also behind a clock gate.
     pub period: f64,
     pub clock_slew: f64,
     /// When the inputs of the module have their value, after the edge of the clock.
@@ -76,6 +81,8 @@ struct NetState {
     readers: Vec<(usize, usize)>,
     /// How many outputs of the module it is.
     ports: usize,
+    /// A clock is not timed: its tree is built during place and route.
+    is_clock: bool,
     load: Edges,
     arrival: Edges,
     slew: Edges,
@@ -152,6 +159,7 @@ impl<'t> Timer<'t> {
                 driver,
                 readers: vec![],
                 ports: 0,
+                is_clock: false,
                 load: [0.0; 2],
                 arrival: NEVER,
                 slew: [0.0; 2],
@@ -184,6 +192,10 @@ impl<'t> Timer<'t> {
                     }
                 }
             }
+        }
+        let clock = ClockType::get(ctx).into();
+        for state in &mut self.nets {
+            state.is_clock = state.net.0.get_type(ctx) == clock;
         }
         Ok(())
     }
@@ -370,6 +382,9 @@ impl<'t> Timer<'t> {
 
     /// The arrival and the slew at a net.
     fn evaluate(&self, net: &NetState) -> (Edges, Edges) {
+        if net.is_clock {
+            return (NEVER, [self.options.clock_slew; 2]);
+        }
         let (instance, output) = match net.driver {
             Driver::Outside => {
                 let options = &self.options;
@@ -638,7 +653,8 @@ impl<'t> Timer<'t> {
         found
     }
 
-    /// The limits that a net does not keep. One that no cell drives keeps all.
+    /// The limits that a net does not keep. One that no cell drives keeps all, and so does
+    /// a clock, whose buffers come with its tree.
     fn broken(&self, net: usize) -> Vec<Violation> {
         let mut found = vec![];
         let Some(net) = self.nets.get(net) else {
@@ -647,6 +663,9 @@ impl<'t> Timer<'t> {
         let Driver::Cell(instance, output) = net.driver else {
             return found;
         };
+        if net.is_clock {
+            return found;
+        }
         let model = self.model_of(instance).and_then(|m| m.outputs.get(output));
         let Some(output) = model else {
             return found;

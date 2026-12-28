@@ -28,8 +28,8 @@ use crate::{
 /// there are.
 ///
 /// This is done where it makes the area smaller: a flop with an enable must be smaller than
-/// a flop and the cheapest cells of `gates` for the multiplexer together, and nothing else
-/// may read the multiplexer. A register with one such bit becomes flops as a whole, and the
+/// a flop and the cheapest cells of `gates` for the multiplexer together, even if the
+/// inverses of its inputs cost nothing, and nothing else may read the multiplexer. A register with one such bit becomes flops as a whole, and the
 /// others stay for [`map_registers`](super::map_registers).
 ///
 /// The module must be a strict AIG, and comes before the mapping of its logic. The mappers
@@ -78,21 +78,38 @@ pub fn map_enables(
     Ok(count)
 }
 
-/// The area of the cheapest cells for a multiplexer. `None` if the gates cannot make one.
+/// The least area that a multiplexer in front of a flop can take. `None` if the gates cannot
+/// make one.
+///
+/// The enable and the data count as there in both polarities. The bits of a word share the
+/// inverse of their enable, words share that of their data, and logic can often be mapped to
+/// give the inverse at no cost. With a multiplexer on its own as the measure, the area of
+/// real designs becomes larger.
 fn multiplexer_area(gates: &GateSet) -> Option<f64> {
-    let lit = AigLit::new;
-    let (enable, data, state) = (lit(1)?, lit(2)?, lit(3)?);
-    let aig = Aig {
-        inputs: vec![None; 3],
-        ands: vec![[data, enable], [state, !enable], [!lit(5)?, !lit(4)?]],
-        outputs: vec![AigOutput {
-            lit: !lit(6)?,
-            name: None,
-        }],
-        ..Aig::default()
-    };
-    let cover = Cover::new(&aig, gates, CoverEffort::default()).ok()?;
-    Some(cover.area())
+    let input = AigLit::new;
+    let (enable, disable) = (input(1)?, input(2)?);
+    let (data, inverse, state) = (input(3)?, input(4)?, input(5)?);
+    let mut least: Option<f64> = None;
+    for enable_of_load in [enable, !disable] {
+        for enable_of_keep in [!enable, disable] {
+            for data in [data, !inverse] {
+                let load = [data, enable_of_load];
+                let keep = [state, enable_of_keep];
+                let aig = Aig {
+                    inputs: vec![None; 5],
+                    ands: vec![load, keep, [!input(7)?, !input(6)?]],
+                    outputs: vec![AigOutput {
+                        lit: !input(8)?,
+                        name: None,
+                    }],
+                    ..Aig::default()
+                };
+                let cover = Cover::new(&aig, gates, CoverEffort::default()).ok()?;
+                least = Some(least.map_or(cover.area(), |area| area.min(cover.area())));
+            }
+        }
+    }
+    least
 }
 
 /// What bit `bit` of the register `op` loads and when, if it keeps its value otherwise and

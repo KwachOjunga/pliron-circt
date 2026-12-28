@@ -118,6 +118,7 @@ pub(super) fn replace_registers(
         inverted: HashMap::new(),
         ties: HashMap::new(),
         complements: HashMap::new(),
+        replaced: HashMap::new(),
         count: 0,
     };
     for plan in plans {
@@ -257,6 +258,9 @@ struct Mapper<'a> {
     ties: HashMap<bool, Value>,
     /// The inverse of each net of logic that has been needed so far.
     complements: HashMap<Value, Value>,
+    /// The net of each bit of a register that is gone. The holds of the plans still name
+    /// the old bits, as they were found before any register was replaced.
+    replaced: HashMap<Value, Value>,
     count: usize,
 }
 
@@ -346,6 +350,7 @@ impl Mapper<'_> {
 
     /// The net of a literal, with a node if it is inverted.
     fn literal(&mut self, (v, inverted): Literal, at: Ptr<Operation>, loc: &Location) -> Value {
+        let v = self.replaced.get(&v).copied().unwrap_or(v);
         if !inverted {
             return v;
         }
@@ -426,6 +431,7 @@ impl Mapper<'_> {
     fn replace(&mut self, old: Value, bits: &[Value], at: Ptr<Operation>) -> Result<()> {
         if let [bit] = bits {
             old.replace_all_uses_with(self.ctx, bit);
+            self.replaced.insert(old, *bit);
             return Ok(());
         }
         let users: Vec<Ptr<Operation>> = old
@@ -454,6 +460,7 @@ impl Mapper<'_> {
             };
             let result = user.deref(self.ctx).get_result(0);
             result.replace_all_uses_with(self.ctx, &new);
+            self.replaced.insert(result, new);
             Operation::erase(user, self.ctx);
         }
         if old.is_used(self.ctx) {

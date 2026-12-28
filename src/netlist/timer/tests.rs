@@ -83,6 +83,16 @@ fn liberty() -> String {
            pin (Q) {{ direction : output; function : \"IQ\";
              timing () {{ related_pin : C; timing_type : rising_edge;
                timing_sense : non_unate; cell_rise {edge} cell_fall {edge}
+               rise_transition {edge} fall_transition {edge} }} }} }}
+         cell (icg) {{ area : 5; clock_gating_integrated_cell : \"latch_posedge\";
+           pin (C) {{ direction : input; clock : true; clock_gate_clock_pin : true;
+             capacitance : 1; }}
+           pin (E) {{ direction : input; clock_gate_enable_pin : true; capacitance : 1;
+             timing () {{ related_pin : C; timing_type : setup_rising;
+               rise_constraint {setup} fall_constraint {setup} }} }}
+           pin (G) {{ direction : output; clock_gate_out_pin : true; max_capacitance : 2;
+             timing () {{ related_pin : C; timing_sense : positive_unate;
+               cell_rise {edge} cell_fall {edge}
                rise_transition {edge} fall_transition {edge} }} }} }} }}"
     )
 }
@@ -225,6 +235,29 @@ fn a_flop_can_feed_itself_but_a_gate_cannot() {
     let (ctx, timing) = (&d.ctx, &d.timing);
     let error = Timer::new(ctx, &d.module, &d.library, timing, OPTIONS).err();
     assert!(error.unwrap().to_string().contains("loop"));
+}
+
+#[test]
+fn a_clock_gate_ends_a_path_and_its_clock_is_left_alone() {
+    let mut d = Design::new(2);
+    let enable = d.cell("inv_1", &[d.arg(2)]);
+    let gated = d.cell("icg", &[d.arg(0), enable]);
+    // Much more than the gate can drive.
+    let states: Vec<Value> = (0..9).map(|_| d.cell("dff", &[gated, d.arg(1)])).collect();
+    d.finish(&states[..1]);
+    let options = TimerOptions {
+        input_delay: 7.0,
+        ..OPTIONS
+    };
+    // The inverter takes 2 + 1, and the enable must be there 0.5 before the edge.
+    let timer = d.timer(options);
+    assert!(close(timer.worst_slack(), 100.0 - 10.5));
+    assert!(timer.violations().is_empty());
+    // The flops start at the edge, as those on the clock do.
+    let arrival = timer.arrivals().last().unwrap().2;
+    assert_eq!(arrival, [3.0; 2]);
+    let sizing = d.size(options);
+    assert_eq!((sizing.buffers, sizing.violations), (0, [0, 0]));
 }
 
 /// Random gates, and flops between them.

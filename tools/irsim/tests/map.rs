@@ -26,13 +26,16 @@ mod common;
 
 use std::collections::{BTreeMap, HashMap};
 
-use common::mapping::{CORNER, LIBRARY, MAX_FANOUT, Mapper, all, library, map_all};
+use common::mapping::{
+    CORNER, Counts, LIBRARY, MAX_FANOUT, Mapper, all, area, definition, library, map_all,
+};
 use common::tools::{Tools, liberty_files};
 use common::{SMALL, config, lower, sources};
 use pliron::{
     builtin::{attributes::IntegerAttr, op_interfaces::SymbolOpInterface, types::IntegerType},
     context::Context,
     linked_list::ContainsLinkedList,
+    op::Op,
     operation::Operation,
     r#type::Typed,
     value::Value,
@@ -41,10 +44,10 @@ use pliron_circt::{
     comb::ExtractOp,
     hw::{ConstantOp, ModuleOp},
     netlist::{
-        Abc, CellOp, CellRefAttr, LibraryOp, NetlistForm, TieOp, check_netlist, expand_cells,
-        write_verilog,
+        Abc, CellOp, CellRefAttr, ClockPeriod, LibraryOp, NetlistForm, TieOp, Timing,
+        check_netlist, expand_cells, write_sdc, write_verilog,
     },
-    seq::{ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
+    seq::{ClockGateOp, ClockType, CompRegOp, FirRegOp, FromResetOp, ToResetOp},
     synth::{Aig, AndInvOp, InitialState, lower_to_strict_aig, module_to_aig},
 };
 use v_parser::{driver::compile_sources, link::DesignConfig};
@@ -103,9 +106,7 @@ fn register_bits(ctx: &Context, module: &ModuleOp) -> Bits {
 fn flop_bits(ctx: &Context, module: &ModuleOp, library: &LibraryOp) -> Bits {
     let mut bits = [0; 3];
     for cell in all::<CellOp>(ctx, module) {
-        let name: String = cell.cell(ctx).expect("a cell").cell.into();
-        let def = library.cell(ctx, &name).expect("a cell of the library");
-        if let Some(flop) = def.flop(ctx) {
+        if let Some(flop) = definition(ctx, library, &cell).flop(ctx) {
             let kind = match (flop.clear, flop.preset) {
                 (None, None) => 0,
                 (Some(_), None) => 1,
@@ -190,13 +191,38 @@ fn check(design: &str) {
 
 fn check_module(design: &str, import: impl Fn(&mut Context) -> ModuleOp + Sync) {
     for mapper in [Mapper::Abc, Mapper::Own, Mapper::OwnDelay] {
-        check_mapper(design, mapper, &import);
+        let counts = check_mapper(design, mapper, &import, &|_| true);
+        // A multiplexer of complex gates is smaller than what an enable adds to a flop.
+        assert!(counts.is_none_or(|c| c.enables == 0), "{design}");
     }
 }
 
-fn check_mapper(design: &str, mapper: Mapper, import: &(impl Fn(&mut Context) -> ModuleOp + Sync)) {
+/// With only simple gates, flops with an enable are worth it. R3 has 16 words of 8 bits.
+#[test]
+fn r3_with_enables() {
+    let simple = |cell: &str| {
+        let kinds = [
+            "nand2_", "nor2_", "inv_", "buf_", "conb_", "dfxtp_", "edfxtp_",
+        ];
+        let name = cell.trim_start_matches(LIBRARY).trim_start_matches('_');
+        kinds.iter().any(|kind| name.starts_with(kind))
+    };
+    for mapper in [Mapper::Own, Mapper::OwnDelay] {
+        let counts = check_mapper("R3-enables", mapper, &|ctx| import(ctx, "R3"), &simple);
+        assert!(counts.is_none_or(|c| c.enables == 128));
+    }
+}
+
+/// Check what `mapper` makes of a design with the cells for which `may_use` holds. Returns
+/// `None` without the tools.
+fn check_mapper(
+    design: &str,
+    mapper: Mapper,
+    import: &(impl Fn(&mut Context) -> ModuleOp + Sync),
+    may_use: &(impl Fn(&str) -> bool + Sync),
+) -> Option<Counts> {
     let (Some(tools), Some(lib)) = (Tools::find("map", design), liberty_files()) else {
-        return;
+        return None;
     };
     let abc = Abc {
         program: tools.abc.clone().into(),
@@ -206,6 +232,12 @@ fn check_mapper(design: &str, mapper: Mapper, import: &(impl Fn(&mut Context) ->
         let mut ctx = Context::new();
         pliron_circt::register_all(&mut ctx);
         let library = library(&mut ctx, &abc);
+        for cell in library.cells(&ctx) {
+            let name = cell.get_symbol_name(&ctx).to_string();
+            if !may_use(&name) {
+                library.mark_dont_use(&ctx, &name).expect("a cell");
+            }
+        }
         let module = import(&mut ctx);
         let source = graph(&ctx, &module);
         let bits = register_bits(&ctx, &module);
@@ -221,7 +253,7 @@ fn check_mapper(design: &str, mapper: Mapper, import: &(impl Fn(&mut Context) ->
         let used = histogram(&ctx, &module);
         // An inverter on a reset is in no count.
         let cells = used.values().sum::<usize>();
-        let counted = counts.logic + counts.flops + counts.buffers;
+        let counted = counts.logic + counts.flops + counts.buffers + counts.clock_gates;
         assert!(cells == counted || cells == counted + 1, "{design}");
         assert_eq!(all::<TieOp>(&ctx, &module).len(), counts.ties, "{design}");
         if !wrong {
@@ -241,16 +273,18 @@ fn check_mapper(design: &str, mapper: Mapper, import: &(impl Fn(&mut Context) ->
             exchange(&ctx, &module);
         } else {
             println!(
-                "{design}: {} ANDs, {counts:?}, async resets to 0 and 1: {:?}, {} kinds of cell",
+                "{design}, {mapper:?}: {} ANDs, area {:.1}, {counts:?}, async resets to 0 and 1: \
+                 {:?}, {} kinds of cell",
                 source.ands.len(),
+                area(&ctx, &module, &library),
                 &bits[1..],
                 used.len()
             );
         }
-        (source, expanded(&mut ctx, &module, &library))
+        (source, expanded(&mut ctx, &module, &library), counts)
     };
     // Each has its own context, so they can run at the same time.
-    let ((source, mapped), (_, wrong)) = std::thread::scope(|scope| {
+    let ((source, mapped, counts), (_, wrong, _)) = std::thread::scope(|scope| {
         let wrong = scope.spawn(|| map(true));
         (map(false), wrong.join().expect("the wrong netlist"))
     });
@@ -259,6 +293,7 @@ fn check_mapper(design: &str, mapper: Mapper, import: &(impl Fn(&mut Context) ->
     assert!(tools.equivalent("source.aig", "mapped.aig"), "{design}");
     tools.write("wrong.aig", &wrong);
     assert!(!tools.equivalent("source.aig", "wrong.aig"), "{design}");
+    Some(counts)
 }
 
 /// Check the text of a netlist: it is only structure, it has the cells of the
@@ -355,6 +390,81 @@ fn an_inverted_reset_and_constants() {
         assert_eq!(register_bits(ctx, &res.modules[0]), [0, 38, 2]);
         res.modules[0]
     });
+}
+
+/// None of R1–R5 has a clock gate. The register keeps its value while the gate is off, so
+/// the cell must stay on the clock through every step.
+#[test]
+fn a_clock_gate_goes_through_the_flow() {
+    let source = "module gated(input logic clk, input logic en, input logic [39:0] d,
+                               output logic [39:0] q, output logic busy);
+          assign busy = en;
+          always_ff @(posedge clk) q <= d ^ q;
+        endmodule";
+    let config = DesignConfig {
+        top: Some("gated".into()),
+        clock: Some("clk".into()),
+        ..DesignConfig::default()
+    };
+    let (Some(tools), Some(lib)) = (Tools::find("map", "gated"), liberty_files()) else {
+        return;
+    };
+    let abc = Abc {
+        program: tools.abc.clone().into(),
+        liberty: lib.join(CORNER),
+    };
+    for mapper in [Mapper::Abc, Mapper::Own, Mapper::Sized(10_000)] {
+        let ctx = &mut Context::new();
+        pliron_circt::register_all(ctx);
+        let library = library(ctx, &abc);
+        let res = compile_sources(ctx, &[("gated.sv", source)], &config);
+        assert!(!res.has_errors, "{}", res.render_diagnostics());
+        lower(ctx, &res.modules, SMALL);
+        let module = res.modules[0];
+        let body = module.get_body(ctx);
+        let (clock, enable) = (
+            body.deref(ctx).get_argument(0),
+            body.deref(ctx).get_argument(1),
+        );
+        let clock_type = clock.get_type(ctx);
+        let gate = ClockGateOp::new(ctx, clock, enable, clock_type);
+        gate.get_operation().insert_at_front(body, ctx);
+        let gated = gate.result(ctx);
+        for register in all::<CompRegOp>(ctx, &module) {
+            Operation::replace_operand(register.get_operation(), ctx, 0, gated);
+        }
+
+        let counts = map_all(ctx, &module, &library, &abc, mapper);
+        assert_eq!((counts.clock_gates, counts.flops), (1, 40));
+        assert_eq!(counts.sizing.violations[1], 0);
+        check_netlist(ctx, &module, &[library], NetlistForm::Mapped).expect("fully mapped");
+        let used = histogram(ctx, &module);
+        assert_eq!(used[&format!("{LIBRARY}__dlclkp_1")], 1);
+        let netlist = write_verilog(ctx, &[module], &[], &[library]).expect("a netlist");
+        check_verilog(&tools, "gated", &netlist, &used);
+        let timing = Timing {
+            clocks: vec![ClockPeriod {
+                port: "clk".into(),
+                period_ps: 10_000,
+            }],
+            io_delay_percent: 20,
+        };
+        // Only the port has a clock: tools take it through the gate on their own.
+        let constraints = write_sdc(ctx, &module, &[library], &timing).expect("constraints");
+        assert_eq!(constraints.matches("create_clock").count(), 1);
+
+        // No buffer came between the gate and the flops.
+        expand_cells(ctx, &module, &[library]).expect("expand the cells");
+        let [gate] = all::<ClockGateOp>(ctx, &module)[..] else {
+            panic!("one clock gate");
+        };
+        let registers = all::<CompRegOp>(ctx, &module);
+        assert_eq!(registers.len(), 40);
+        for register in registers {
+            let clock = register.get_operation().deref(ctx).get_operand(0);
+            assert_eq!(clock, gate.result(ctx));
+        }
+    }
 }
 
 /// ABC does choose other cells when the library says not to use the ones that
