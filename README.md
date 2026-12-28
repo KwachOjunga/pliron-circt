@@ -33,3 +33,7 @@ Lower structurally only after these semantic analyses have run.
 
 - [CIRCT website](https://circt.llvm.org)
 - [CIRCT repository](https://github.com/llvm/circt)
+
+# License
+
+Apache License, Version 2.0. See [LICENSE](LICENSE).

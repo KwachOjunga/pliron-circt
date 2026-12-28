@@ -53,7 +53,7 @@ jobs:
         mkdir -p "$name" dist
         cp "target/${{ matrix.target }}/release/v-parser"* "$name/"
         rm -f "$name"/*.d "$name"/*.pdb
-        cp -r v-parser/README.md v-parser/examples CHANGELOG.md "$name/"
+        cp -r v-parser/README.md v-parser/examples CHANGELOG.md LICENSE "$name/"
         if [ "$RUNNER_OS" = Windows ]; then
           7z a "dist/$name.zip" "$name"
         else

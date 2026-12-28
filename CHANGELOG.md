@@ -15,6 +15,7 @@ default.
 
 ## Added
 
+  - The text of the Apache License 2.0, which the crate already declared, as `LICENSE`.
   - Releases on GitHub have `v-parser`, the SystemVerilog importer, as a binary for
     Linux, macOS and Windows.
   - `netlist::Timer` is a static timing analysis of a mapped module, with the slews and loads that
