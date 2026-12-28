@@ -10,12 +10,14 @@
 # For Debian, Ubuntu or Kali on x86_64, also in WSL. Without a checkout around it, it clones
 # the repository into $PLIRON_CIRCT_DIR (default: ~/compilers/pliron-circt).
 #
-# It compiles nothing. It asks for the password only to install packages with apt.
+# It compiles nothing. It asks for the password only to install packages with apt, and gh.
 
 set -euo pipefail
 
 TARPAULIN=0.39.0
 TARPAULIN_SHA256=96be1112b5ed416d325e02039fed6f6d6b6f30ef2e88c2f7863b01dc09a22091
+GH=2.108.0
+GH_SHA256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
 REPOSITORY=https://github.com/KwachOjunga/pliron-circt.git
 
 image=0 fpga=0 check=0
@@ -43,8 +45,8 @@ has() { command -v "$1" > /dev/null 2>&1; }
 [ "$(id -u)" != 0 ] || die "run it as your own user, not as root"
 export PATH="$HOME/.cargo/bin:$PATH"
 
-# gcc links, and Verilator uses it too. gh is for pull requests.
-packages=(build-essential ca-certificates curl gh git python3 verilator zstd)
+# gcc links, and Verilator uses it too.
+packages=(build-essential ca-certificates curl git python3 verilator zstd)
 if [ "$image" = 1 ] && ! has docker; then
     packages+=(podman)
 fi
@@ -93,10 +95,7 @@ step "Packages"
 installed() { dpkg-query -W -f '${Status}' "$1" 2> /dev/null | grep -q 'ok installed'; }
 wanted=()
 for package in "${packages[@]}"; do
-    # gh is often installed without apt.
-    if ! installed "$package" && ! { [ "$package" = gh ] && has gh; }; then
-        wanted+=("$package")
-    fi
+    installed "$package" || wanted+=("$package")
 done
 if [ "${#wanted[@]}" = 0 ]; then
     echo "all there"
@@ -108,6 +107,16 @@ fi
 
 downloads="$(mktemp -d)"
 trap 'rm -rf "$downloads"' EXIT
+
+# For pull requests. Kali has no package for it.
+if ! has gh; then
+    archive="$downloads/gh.tar.gz"
+    curl -fsSL --retry 3 -o "$archive" \
+        "https://github.com/cli/cli/releases/download/v$GH/gh_${GH}_linux_amd64.tar.gz"
+    echo "$GH_SHA256  $archive" | sha256sum --check --quiet
+    tar -xzf "$archive" -C "$downloads"
+    sudo install "$downloads/gh_${GH}_linux_amd64/bin/gh" /usr/local/bin/gh
+fi
 
 step "Rust"
 # The stable toolchain, as in CI. The minimal profile leaves out 700 MB of documentation.

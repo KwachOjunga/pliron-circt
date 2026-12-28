@@ -7,7 +7,7 @@ Written on 28 December 2026, before a move to a new machine. Delete or rewrite t
 On Debian, Ubuntu or Kali, also in WSL:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y git gh
+sudo apt-get update && sudo apt-get install -y git
 ```
 
 ```bash
