@@ -9,7 +9,7 @@ use pliron::{
     common_traits::Named,
     context::{Context, Ptr},
     linked_list::ContainsLinkedList,
-    location::Located,
+    location::{Located, Location},
     op::Op,
     operation::Operation,
     result::Result,
@@ -57,9 +57,41 @@ pub fn buffer_fanout(
         Some(max) if max_fanout >= 2 => max,
         _ => return arg_err!(loc, "the maximal fanout must be at least 2"),
     };
+    let def = buffer_cell(ctx, library, buffer, &loc)?;
+    let nets = all_nets(ctx, module);
+    let limits: Vec<(Value, NonZero<usize>)> = nets.into_iter().map(|net| (net, max)).collect();
+    add_buffers(ctx, module, library, def, &limits)
+}
+
+/// Halve the readers of each of `nets`, which come with the number of their readers: two
+/// buffers read the net, and drive half of them each. A net with fewer than three readers
+/// stays as it is. Returns the number of buffers.
+pub(super) fn split_nets(
+    ctx: &mut Context,
+    module: &ModuleOp,
+    library: &LibraryOp,
+    buffer: &str,
+    nets: &[(Value, usize)],
+) -> Result<usize> {
+    let def = buffer_cell(ctx, library, buffer, &module.loc(ctx))?;
+    let half = |(net, readers): &(Value, usize)| {
+        let half = NonZero::new(readers.div_ceil(2)).filter(|h| h.get() >= 2)?;
+        Some((*net, half))
+    };
+    let limits: Vec<(Value, NonZero<usize>)> = nets.iter().filter_map(half).collect();
+    add_buffers(ctx, module, library, def, &limits)
+}
+
+/// The definition of the cell `buffer`, which must be a data buffer to use.
+fn buffer_cell(
+    ctx: &Context,
+    library: &LibraryOp,
+    buffer: &str,
+    loc: &Location,
+) -> Result<CellDefOp> {
     let Some(def) = library.cell(ctx, buffer) else {
         return arg_err!(
-            loc,
+            loc.clone(),
             "library @{} has no cell '{}'",
             library.get_symbol_name(ctx),
             buffer
@@ -68,36 +100,52 @@ pub fn buffer_fanout(
     let pins = def.pins(ctx)?.into_iter().filter(|p| !p.kind.is_supply());
     let is_data = pins.map(|p| p.kind).all(|k| k == PinKind::Data);
     if def.class(ctx)? != CellClass::Buffer || !is_data || def.is_dont_use(ctx) {
-        return arg_err!(loc, "cell '{}' is not a data buffer to use", buffer);
+        return arg_err!(loc.clone(), "cell '{}' is not a data buffer to use", buffer);
     }
+    Ok(def)
+}
 
+/// The nets of `module`, in its order.
+fn all_nets(ctx: &Context, module: &ModuleOp) -> Vec<Value> {
+    let body = module.get_body(ctx);
+    let mut nets: Vec<Value> = body.deref(ctx).arguments().collect();
+    for op in body.deref(ctx).iter(ctx) {
+        if !is_alias(ctx, op) {
+            nets.extend(op.deref(ctx).results());
+        }
+    }
+    nets
+}
+
+/// Put buffers at each of `limits`, a net and the most readers that it may have.
+fn add_buffers(
+    ctx: &mut Context,
+    module: &ModuleOp,
+    library: &LibraryOp,
+    def: CellDefOp,
+    limits: &[(Value, NonZero<usize>)],
+) -> Result<usize> {
     let body = module.get_body(ctx);
     let ops: Vec<Ptr<Operation>> = body.deref(ctx).iter(ctx).collect();
     let Some(end) = ops.last().copied() else {
         return Ok(0);
     };
     // The order of the uses of a value is not fixed, but that of the ops is.
-    let positions: HashMap<Ptr<Operation>, usize> = ops.iter().copied().zip(0..).collect();
-    let mut nets: Vec<Value> = body.deref(ctx).arguments().collect();
-    for op in ops {
-        if !is_alias(ctx, op) {
-            nets.extend(op.deref(ctx).results());
-        }
-    }
+    let positions: HashMap<Ptr<Operation>, usize> = ops.into_iter().zip(0..).collect();
     let names = InstanceNames::new(ctx, module);
+    let nets = all_nets(ctx, module);
+    merge_extracts(ctx, &nets);
     let mut b = Buffers {
         ctx,
         library,
         def,
-        max,
         end,
         positions,
         names,
         count: 0,
     };
-    merge_extracts(b.ctx, &nets);
-    for net in nets {
-        b.net(net)?;
+    for (net, max) in limits {
+        b.net(*net, *max)?;
     }
     let count = b.count;
     erase_unused_aliases(ctx, module);
@@ -162,7 +210,6 @@ struct Buffers<'a> {
     ctx: &'a mut Context,
     library: &'a LibraryOp,
     def: CellDefOp,
-    max: NonZero<usize>,
     /// The terminator. Buffers go before it.
     end: Ptr<Operation>,
     positions: HashMap<Ptr<Operation>, usize>,
@@ -203,12 +250,12 @@ impl Buffers<'_> {
         readers
     }
 
-    fn net(&mut self, net: Value) -> Result<()> {
+    fn net(&mut self, net: Value, max: NonZero<usize>) -> Result<()> {
         if !self.is_net(net) {
             return Ok(());
         }
         let mut readers = self.readers(net);
-        if readers.len() <= self.max.get() {
+        if readers.len() <= max.get() {
             return Ok(());
         }
         let level = self.as_level(net);
@@ -218,8 +265,8 @@ impl Buffers<'_> {
         };
         // From the readers towards the driver. Each round makes the buffers that
         // the next round has to drive.
-        while readers.len() > self.max.get() {
-            let groups = readers.len().div_ceil(self.max.get());
+        while readers.len() > max.get() {
+            let groups = readers.len().div_ceil(max.get());
             let mut next = Vec::new();
             let mut rest = readers.as_slice();
             for left in (1..=groups).rev() {

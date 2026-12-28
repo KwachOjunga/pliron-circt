@@ -11,6 +11,8 @@ Status: **partly implemented**, in `src/netlist/` (feature `netlist`).
 | Mapping combinational logic with ABC | implemented (`map_with_abc`), see [Mapping with ABC](#mapping-with-abc) |
 | Mapping combinational logic without ABC, for the least area | implemented (`map_for_area`), see [The cover](#the-cover) |
 | The same for the least delay | implemented (`map_for_delay`), see [Covering for delay](#covering-for-delay) |
+| Timing analysis | implemented (`Timer`), see [Timing](#timing) |
+| Drive strengths, and the limits of the library | implemented (`size_cells`), see [Sizing](#sizing) |
 | Mapping registers to flops | implemented (`map_registers`), see [Mapping registers](#mapping-registers) |
 | Mapping constants to tie cells, and buffering | implemented (`map_ties`, `buffer_fanout`), see [Constants and fanout](#constants-and-fanout) |
 | Writing the Verilog netlist | implemented (`write_verilog`), see [The Verilog netlist](#the-verilog-netlist) |
@@ -511,7 +513,46 @@ register ──clock to output──► cells ──────────► 
   covers, and OpenSTA has the last word on whether a design is fast enough.
 - **Registers** are borders: `DelayGoal::registers` has the delay from the clock to the output, and the setup time. A
   port adds nothing, and an instance of another module is not counted.
-- **Not done here:** drive strengths and buffers. A net with many readers is slower than this mapper believes.
+- **Not done here:** drive strengths and buffers. A net with many readers is slower than this mapper believes. That is
+  for [Sizing](#sizing).
+
+## Timing
+
+`Timer` is a static timing analysis of a mapped module. For each net it finds the latest arrival, the slew and the
+required time, for the rising and for the falling edge.
+
+```text
+flop: tables(clock slew, load) ─► net: arrival, slew ─► cell: tables(slew, load) ─► … ─► flop: setup(slews)
+```
+
+- **Load:** the input capacitances of all readers, plus `wire_load` for each of them. Nothing is placed yet, so
+  the wires are an estimate, and their resistance is not counted.
+- **Several inputs:** the latest arrival and the largest slew count, even if they come from different inputs. That is
+  never too early.
+- **Paths** start at a port or a flop, and end there. There is one clock, which reaches every flop at the same time.
+  A path from an asynchronous reset is not timed, as in [the constraints](#timing-constraints). Hold times are not
+  checked, as they depend on the clock tree.
+- **After a change of one cell**, only the nets that can change are computed again: those that it reads, and what
+  comes after them until nothing differs.
+- **Limits:** `Timer::violations` lists the outputs that drive more than `max_capacitance`, and the nets with an edge
+  slower than `max_transition`.
+- **Accuracy:** the delay is that of ABC to 0.01 ps on ISCAS'85, without the cells that have several arcs between two
+  pins. For those, such as an XOR, ABC makes one arc of them. `tools/irsim/tests/timer.rs` compares with OpenSTA.
+
+### Sizing
+
+`size_cells` changes only how strong the cells are, and never what they compute: a cell can become another one with the
+same pins, class and truth tables. Names do not matter. It works in this order:
+
+1. **Limits.** A cell that breaks one gets the smallest strength that keeps it. If there is none, two buffers share
+   the readers of the net. This is done again until every net is within the limits.
+2. **Speed.** While the slack is negative, the change that helps the slowest path the most is tried. It stays if
+   the whole module gets faster.
+3. **Area.** From the outputs back, each cell gets the smallest strength with which no path is late.
+
+- **It is greedy**, so the result need not be the best one.
+- **Buffers only fix limits.** They are not used to make a path faster.
+- **`dont_touch`** keeps an instance as it is, and `dont_use` a cell of the library out.
 
 ## Mapping with ABC
 

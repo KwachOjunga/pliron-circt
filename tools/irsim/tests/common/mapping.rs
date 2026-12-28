@@ -6,9 +6,9 @@ use pliron::{context::Context, linked_list::ContainsLinkedList, op::Op, operatio
 use pliron_circt::{
     hw::ModuleOp,
     netlist::{
-        Abc, ClockPeriod, CoverEffort, DelayGoal, GateDelays, GateSet, LibraryOp, RegisterDelays,
-        Timing, buffer_fanout, map_for_area, map_for_delay, map_registers, map_ties, map_with_abc,
-        read_liberty, read_timing, write_sdc,
+        Abc, ClockPeriod, CoverEffort, DelayGoal, GateDelays, GateSet, LibraryOp, LibraryTiming,
+        RegisterDelays, Sizing, TimerOptions, Timing, buffer_fanout, map_for_area, map_for_delay,
+        map_registers, map_ties, map_with_abc, read_liberty, read_timing, size_cells, write_sdc,
     },
     synth::{lower_sync_resets, lower_to_strict_aig},
 };
@@ -44,7 +44,11 @@ pub struct Counts {
     pub flops: usize,
     pub ties: usize,
     pub buffers: usize,
+    pub sizing: Sizing,
 }
+
+/// The part of the period that is outside, at the inputs and at the outputs.
+const IO_DELAY_PERCENT: u8 = 20;
 
 pub const MAX_FANOUT: usize = 16;
 
@@ -62,10 +66,33 @@ pub enum Mapper {
     Own,
     /// `map_for_delay`
     OwnDelay,
+    /// `map_for_delay`, and at the end `size_cells` for a clock with this period in ps.
+    Sized(u64),
 }
 
 /// The slew in ns and the load in pF for which our mapper takes the delays.
 pub const NOMINAL: (f64, f64) = (0.2, 0.004);
+
+/// The delays of the library in a Liberty file.
+pub fn timing(liberty: &Path) -> LibraryTiming {
+    let text = std::fs::read_to_string(liberty).expect("the Liberty file");
+    read_timing(&text).expect("the delays")
+}
+
+/// What `constraints` says, for a clock with this period.
+pub fn timer_options(period_ps: u64) -> TimerOptions {
+    let period = period_ps as f64 / 1000.0;
+    let io_delay = period * f64::from(IO_DELAY_PERCENT) / 100.0;
+    TimerOptions {
+        period,
+        clock_slew: 0.0,
+        input_delay: io_delay,
+        input_slew: 0.0,
+        output_delay: io_delay,
+        output_load: 0.0,
+        wire_load: 0.0,
+    }
+}
 
 /// The delays of `gates` at [`NOMINAL`], and those of a flop.
 pub fn delays(
@@ -74,8 +101,7 @@ pub fn delays(
     gates: &GateSet,
     liberty: &Path,
 ) -> (GateDelays, RegisterDelays) {
-    let text = std::fs::read_to_string(liberty).expect("the Liberty file");
-    let timing = read_timing(&text).expect("the delays");
+    let timing = timing(liberty);
     let (slew, load) = NOMINAL;
     let delays = GateDelays::new(ctx, library, gates, &timing, slew, load);
     let flop = RegisterDelays::of_cell(&timing, &format!("{LIBRARY}__dfxtp_1"), slew, load);
@@ -100,7 +126,7 @@ pub fn map_all(
             let gates = GateSet::new(ctx, library);
             map_for_area(ctx, module, library, &gates, CoverEffort::default())
         }
-        Mapper::OwnDelay => {
+        Mapper::OwnDelay | Mapper::Sized(_) => {
             let gates = GateSet::new(ctx, library);
             let (delays, registers) = delays(ctx, library, &gates, &abc.liberty);
             let goal = DelayGoal {
@@ -118,12 +144,30 @@ pub fn map_all(
     let ties = map_ties(ctx, module, library).expect("map the constants");
     let buffer = format!("{LIBRARY}__buf_4");
     let buffers = buffer_fanout(ctx, module, library, &buffer, MAX_FANOUT).expect("buffer");
+    let sizing = match mapper {
+        Mapper::Sized(period_ps) => {
+            let timing = timing(&abc.liberty);
+            let options = timer_options(period_ps);
+            let sizing = size_cells(ctx, module, library, &timing, options, &buffer);
+            let sizing = sizing.expect("size the cells");
+            println!("{sizing:?}");
+            sizing
+        }
+        _ => Sizing::default(),
+    };
     Counts {
         logic,
         flops,
         ties,
-        buffers,
+        buffers: buffers + sizing.buffers,
+        sizing,
     }
+}
+
+/// The mapper with sizes, for the clock of `design`.
+pub fn sized(design: &str) -> Mapper {
+    let period = config(design).clock_period_ps;
+    Mapper::Sized(period.expect("clock_period_ns in config.toml"))
 }
 
 /// Import `design` in synth form.
@@ -171,7 +215,7 @@ pub fn constraints(ctx: &Context, module: &ModuleOp, library: &LibraryOp, design
             port: config.clock.expect("clock in config.toml"),
             period_ps: config.clock_period_ps.expect("clock_period_ns"),
         }],
-        io_delay_percent: 20,
+        io_delay_percent: IO_DELAY_PERCENT,
     };
     write_sdc(ctx, module, &[*library], &timing).expect("constraints")
 }
